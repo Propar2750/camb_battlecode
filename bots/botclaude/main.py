@@ -38,6 +38,64 @@ ROLE_SCOUT = 1
 ROLE_ASSAULT = 2
 
 # ---------------------------------------------------------------------------
+# Terrain codes (for bytearray local map)
+# ---------------------------------------------------------------------------
+
+T_UNKNOWN = 0
+T_EMPTY = 1
+T_WALL = 2
+T_ORE_TI = 3
+T_ORE_AX = 4
+
+_ENV_TO_TERRAIN = {
+    Environment.EMPTY: T_EMPTY,
+    Environment.WALL: T_WALL,
+    Environment.ORE_TITANIUM: T_ORE_TI,
+    Environment.ORE_AXIONITE: T_ORE_AX,
+}
+
+# ---------------------------------------------------------------------------
+# Entity codes (for bytearray entity layer)
+# ---------------------------------------------------------------------------
+
+E_NONE = 0
+E_CORE = 1
+E_BUILDER_BOT = 2
+E_CONVEYOR = 3
+E_SPLITTER = 4
+E_ARMOURED_CONVEYOR = 5
+E_BRIDGE = 6
+E_HARVESTER = 7
+E_FOUNDRY = 8
+E_ROAD = 9
+E_BARRIER = 10
+E_GUNNER = 11
+E_SENTINEL = 12
+E_BREACH = 13
+E_LAUNCHER = 14
+E_MARKER = 15
+
+ENEMY_OFFSET = 16  # add to base code for enemy entities
+
+_ETYPE_TO_CODE = {
+    EntityType.CORE: E_CORE,
+    EntityType.BUILDER_BOT: E_BUILDER_BOT,
+    EntityType.CONVEYOR: E_CONVEYOR,
+    EntityType.SPLITTER: E_SPLITTER,
+    EntityType.ARMOURED_CONVEYOR: E_ARMOURED_CONVEYOR,
+    EntityType.BRIDGE: E_BRIDGE,
+    EntityType.HARVESTER: E_HARVESTER,
+    EntityType.FOUNDRY: E_FOUNDRY,
+    EntityType.ROAD: E_ROAD,
+    EntityType.BARRIER: E_BARRIER,
+    EntityType.GUNNER: E_GUNNER,
+    EntityType.SENTINEL: E_SENTINEL,
+    EntityType.BREACH: E_BREACH,
+    EntityType.LAUNCHER: E_LAUNCHER,
+    EntityType.MARKER: E_MARKER,
+}
+
+# ---------------------------------------------------------------------------
 # Marker helpers
 # ---------------------------------------------------------------------------
 
@@ -59,15 +117,14 @@ def decode_marker(value):
 
 _CARDINAL_DELTAS = ((0, -1), (0, 1), (1, 0), (-1, 0))  # N, S, E, W
 
-def bfs_cardinal_path(start, goal_set, known_map, map_w, map_h, blocked=None):
+def bfs_cardinal_path(start, goal_set, terrain, entities, map_w, map_h):
     """BFS from *start* using cardinal moves. *goal_set* is a set of (x,y).
-    *blocked* is an optional set of (x,y) tiles to avoid (e.g. existing buildings).
+    *terrain* and *entities* are bytearrays indexed by y*map_w+x.
+    Avoids walls and tiles with entities (unless the tile is a goal).
     Returns list[Position] from start (exclusive) to goal (inclusive), or None."""
     sx, sy = start.x, start.y
     if (sx, sy) in goal_set:
         return []
-    if blocked is None:
-        blocked = set()
     queue = deque()
     queue.append((sx, sy))
     parent = {(sx, sy): None}
@@ -79,10 +136,10 @@ def bfs_cardinal_path(start, goal_set, known_map, map_w, map_h, blocked=None):
                 continue
             if (nx, ny) in parent:
                 continue
-            env = known_map.get((nx, ny))
-            if env == Environment.WALL:
+            idx = ny * map_w + nx
+            if terrain[idx] == T_WALL:
                 continue
-            if (nx, ny) in blocked and (nx, ny) not in goal_set:
+            if entities[idx] != E_NONE and (nx, ny) not in goal_set:
                 continue
             parent[(nx, ny)] = (cx, cy)
             if (nx, ny) in goal_set:
@@ -143,7 +200,8 @@ class Player:
 
         # builder
         self.role = None
-        self.known_map = {}          # (x,y) → Environment
+        self.terrain = None          # bytearray(map_w*map_h), T_* codes
+        self.entities = None         # bytearray(map_w*map_h), E_* codes
         self.target_ore = None
         self.task = None
         self.conv_path = None
@@ -157,7 +215,6 @@ class Player:
         self.turrets_built = 0
         self.marker_placed_this_round = False
         self.enemy_spotted = False
-        self.known_buildings = set()  # (x,y) of tiles with non-marker buildings
 
         # core
         self.spawn_count = 0
@@ -201,6 +258,8 @@ class Player:
         self.map_w = c.get_map_width()
         self.map_h = c.get_map_height()
         self.my_team = c.get_team()
+        self.terrain = bytearray(self.map_w * self.map_h)
+        self.entities = bytearray(self.map_w * self.map_h)
 
         if self.entity_type == EntityType.CORE:
             self.core_pos = c.get_position()
@@ -312,43 +371,47 @@ class Player:
     def _update_vision(self, c: Controller):
         my_pos = c.get_position()
         self.enemy_spotted = False
-        for pos in c.get_nearby_tiles():
-            self.known_map[(pos.x, pos.y)] = c.get_tile_env(pos)
+        w = self.map_w
 
-        # refresh building positions in vision (remove stale, add new)
-        visible_set = set()
+        # -- Terrain layer --
+        visible_positions = c.get_nearby_tiles()
+        for pos in visible_positions:
+            self.terrain[pos.y * w + pos.x] = _ENV_TO_TERRAIN[c.get_tile_env(pos)]
+
+        # -- Clear entity layer for all visible tiles --
+        for pos in visible_positions:
+            self.entities[pos.y * w + pos.x] = E_NONE
+
+        # -- Populate entities from buildings --
         for bid in c.get_nearby_buildings():
             etype = c.get_entity_type(bid)
             eteam = c.get_team(bid)
             epos = c.get_position(bid)
-
-            if etype != EntityType.MARKER:
-                visible_set.add((epos.x, epos.y))
-                self.known_buildings.add((epos.x, epos.y))
-
-            if eteam == self.my_team and etype == EntityType.MARKER:
+            code = _ETYPE_TO_CODE.get(etype, 0)
+            if eteam != self.my_team:
+                code += ENEMY_OFFSET
+                if etype != EntityType.MARKER:
+                    self.enemy_spotted = True
+                if etype == EntityType.CORE:
+                    self.enemy_core_pos = epos
+            elif etype == EntityType.MARKER:
                 mt, sub, mx, my = decode_marker(c.get_marker_value(bid))
                 if mt == M_HARVESTER_BUILT:
                     self.claimed_ores.add((mx, my))
                 elif mt == M_ENEMY_CORE:
                     self.enemy_core_pos = Position(mx, my)
-            elif eteam != self.my_team:
-                self.enemy_spotted = True
-                if etype == EntityType.CORE:
-                    self.enemy_core_pos = epos
+            self.entities[epos.y * w + epos.x] = code
 
-        # remove destroyed buildings from known set (visible tile, no building)
-        for pos in c.get_nearby_tiles():
-            key = (pos.x, pos.y)
-            if key not in visible_set and key in self.known_buildings:
-                # tile is in vision but has no building — it was destroyed
-                if c.get_tile_building_id(pos) is None:
-                    self.known_buildings.discard(key)
-
-        # check for enemy builder bots
+        # -- Populate entities from units --
         for uid in c.get_nearby_units():
-            if c.get_team(uid) != self.my_team:
+            etype = c.get_entity_type(uid)
+            eteam = c.get_team(uid)
+            epos = c.get_position(uid)
+            code = _ETYPE_TO_CODE.get(etype, 0)
+            if eteam != self.my_team:
+                code += ENEMY_OFFSET
                 self.enemy_spotted = True
+            self.entities[epos.y * w + epos.x] = code
 
     def _check_stuck(self, c: Controller):
         my_pos = c.get_position()
@@ -438,8 +501,8 @@ class Player:
             # plan conveyor chain — avoid existing buildings
             goals = core_adjacent_goals(self.core_pos)
             self.conv_path = bfs_cardinal_path(
-                self.target_ore, goals, self.known_map, self.map_w, self.map_h,
-                blocked=self.known_buildings)
+                self.target_ore, goals, self.terrain, self.entities,
+                self.map_w, self.map_h)
             if self.conv_path is not None and len(self.conv_path) > 0:
                 self.conv_idx = 0
                 self.task = 'build_chain'
@@ -564,7 +627,7 @@ class Player:
             next_pos = my_pos.add(d)
             if next_pos.x < 0 or next_pos.x >= self.map_w or next_pos.y < 0 or next_pos.y >= self.map_h:
                 continue
-            if self.known_map.get((next_pos.x, next_pos.y)) == Environment.WALL:
+            if self.terrain[next_pos.y * self.map_w + next_pos.x] == T_WALL:
                 continue
             if c.can_move(d):
                 c.move(d)
@@ -577,7 +640,7 @@ class Player:
                 next_pos = my_pos.add(d)
                 if next_pos.x < 0 or next_pos.x >= self.map_w or next_pos.y < 0 or next_pos.y >= self.map_h:
                     continue
-                if self.known_map.get((next_pos.x, next_pos.y)) == Environment.WALL:
+                if self.terrain[next_pos.y * self.map_w + next_pos.x] == T_WALL:
                     continue
                 if c.can_build_road(next_pos):
                     c.build_road(next_pos)
@@ -599,10 +662,10 @@ class Player:
         # place markers for discovered ore / enemies
         best_marker = None
         for pos in c.get_nearby_tiles():
-            env = self.known_map.get((pos.x, pos.y))
-            if env in (Environment.ORE_TITANIUM, Environment.ORE_AXIONITE):
+            t = self.terrain[pos.y * self.map_w + pos.x]
+            if t in (T_ORE_TI, T_ORE_AX):
                 if (pos.x, pos.y) not in self.claimed_ores:
-                    sub = 0 if env == Environment.ORE_TITANIUM else 1
+                    sub = 0 if t == T_ORE_TI else 1
                     best_marker = encode_marker(M_ORE, pos.x, pos.y, sub)
 
         # check if we see the enemy core
@@ -751,7 +814,7 @@ class Player:
             next_pos = my_pos.add(d)
             if next_pos.x < 0 or next_pos.x >= self.map_w or next_pos.y < 0 or next_pos.y >= self.map_h:
                 continue
-            if self.known_map.get((next_pos.x, next_pos.y)) == Environment.WALL:
+            if self.terrain[next_pos.y * self.map_w + next_pos.x] == T_WALL:
                 continue
 
             if c.can_move(d):
@@ -776,15 +839,18 @@ class Player:
         """Find nearest unclaimed ore, preferring titanium and closeness to core."""
         best = None
         best_score = float('inf')
-        for (x, y), env in self.known_map.items():
-            if env not in (Environment.ORE_TITANIUM, Environment.ORE_AXIONITE):
+        w = self.map_w
+        for i in range(len(self.terrain)):
+            t = self.terrain[i]
+            if t != T_ORE_TI and t != T_ORE_AX:
                 continue
+            x = i % w
+            y = i // w
             if (x, y) in self.claimed_ores:
                 continue
             pos = Position(x, y)
             dist_to_core = self.core_pos.distance_squared(pos)
-            # prefer titanium (sub-sort), then closeness to core
-            type_bonus = 0 if env == Environment.ORE_TITANIUM else 10000
+            type_bonus = 0 if t == T_ORE_TI else 10000
             score = dist_to_core + type_bonus
             if score < best_score:
                 best_score = score
@@ -811,10 +877,14 @@ class Player:
             return
 
         # broadcast nearest unclaimed ore
-        for (x, y), env in self.known_map.items():
-            if env in (Environment.ORE_TITANIUM, Environment.ORE_AXIONITE):
+        w = self.map_w
+        for i in range(len(self.terrain)):
+            t = self.terrain[i]
+            if t in (T_ORE_TI, T_ORE_AX):
+                x = i % w
+                y = i // w
                 if (x, y) not in self.claimed_ores:
-                    sub = 0 if env == Environment.ORE_TITANIUM else 1
+                    sub = 0 if t == T_ORE_TI else 1
                     c.place_marker(my_pos, encode_marker(M_ORE, x, y, sub))
                     self.marker_placed_this_round = True
                     return

@@ -1,7 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "Bash(cambc run:*)"
+      "Bash(cambc run:*)",
+      "Bash(python -c \"import py_compile; py_compile.compile\\('bots/botclaude/main.py', doraise=True\\); print\\('Syntax OK'\\)\")"
     ]
   }
 }
