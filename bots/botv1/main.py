@@ -11,6 +11,7 @@ Marker encoding (2 bits of the u32 value):
   0 = idle (no spawn this turn)
 """
 
+import heapq
 import random
 
 from cambc import Controller, Direction, EntityType, Environment, Position
@@ -90,6 +91,83 @@ _ENV_TO_TERRAIN = {
     Environment.ORE_TITANIUM: T_ORE_TI,
     Environment.ORE_AXIONITE: T_ORE_AX,
 }
+
+# ---------------------------------------------------------------------------
+# A* pathfinding (next-step only)
+# ---------------------------------------------------------------------------
+
+_DELTAS = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
+
+_IMPASSABLE_TERRAIN = frozenset((T_WALL,))
+
+_IMPASSABLE_ENTITIES = frozenset((
+    E_BARRIER, E_HARVESTER, E_FOUNDRY,
+    E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER,
+    E_BARRIER + ENEMY_OFFSET, E_HARVESTER + ENEMY_OFFSET,
+    E_FOUNDRY + ENEMY_OFFSET, E_CORE + ENEMY_OFFSET,
+    E_GUNNER + ENEMY_OFFSET, E_SENTINEL + ENEMY_OFFSET,
+    E_BREACH + ENEMY_OFFSET, E_LAUNCHER + ENEMY_OFFSET,
+    E_CONVEYOR + ENEMY_OFFSET, E_SPLITTER + ENEMY_OFFSET,
+    E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
+))
+
+
+def astar_next_step(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h):
+    """A* from (sx,sy) to (gx,gy). Returns (x,y) of the next step, or None."""
+    if sx == gx and sy == gy:
+        return None
+
+    t_get = terrain_map.get
+    e_get = entity_map.get
+    impass_t = _IMPASSABLE_TERRAIN
+    impass_e = _IMPASSABLE_ENTITIES
+    deltas = _DELTAS
+    heap = []
+    push = heapq.heappush
+    pop = heapq.heappop
+
+    h = max(abs(gx - sx), abs(gy - sy))
+    push(heap, (h, 0, sx, sy))
+    g_score = {(sx, sy): 0}
+    came_from = {}
+    counter = 1
+
+    while heap:
+        f, _, cx, cy = pop(heap)
+
+        if cx == gx and cy == gy:
+            # Walk came_from back to find the first step from start
+            nx, ny = gx, gy
+            while True:
+                px, py = came_from[(nx, ny)]
+                if px == sx and py == sy:
+                    return (nx, ny)
+                nx, ny = px, py
+
+        cg = g_score.get((cx, cy))
+        if cg is None or f > cg + max(abs(gx - cx), abs(gy - cy)):
+            continue  # stale heap entry
+
+        ng = cg + 1
+        for dx, dy in deltas:
+            nx, ny = cx + dx, cy + dy
+            if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                continue
+            key = (nx, ny)
+            if t_get(key, 0) in impass_t:
+                continue
+            if e_get(key, 0) in impass_e:
+                continue
+            old = g_score.get(key)
+            if old is not None and ng >= old:
+                continue
+            g_score[key] = ng
+            came_from[key] = (cx, cy)
+            h = max(abs(gx - nx), abs(gy - ny))
+            push(heap, (ng + h, counter, nx, ny))
+            counter += 1
+
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -249,7 +327,7 @@ class Player:
 
     def _decide_role(self, ct: Controller) -> int:
         # Placeholder text
-        return random.choice(VALID_ROLES)
+        return VALID_ROLES[0]
         # TODO : ADD real logic 
 
     def _pick_spawn_direction(self, ct: Controller):
@@ -322,21 +400,27 @@ class Player:
     # ------------------------------------------------------------------
 
     def _run_harvester(self, ct: Controller):
-        move_dir = Direction.WEST
-        move_pos = ct.get_position().add(move_dir)
-        if move_pos.x < 0 or move_pos.x >= ct.get_map_width() or move_pos.y < 0 or move_pos.y >= ct.get_map_height():
+        pos = ct.get_position()
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        goal_x, goal_y = map_w // 2, map_h // 2
+
+        nxt = astar_next_step(pos.x, pos.y, goal_x, goal_y,
+                               self.terrain_map, self.entity_map,
+                               map_w, map_h)
+        if nxt is None:
             return
-        # we need to place a conveyor or road to stand on, before we can move onto a tile
-        # Skip if the target tile has a marker on it
-        bid = ct.get_tile_building_id(move_pos)
-        if bid is not None and ct.get_entity_type(bid) == EntityType.MARKER:
-            return
+
+        move_pos = Position(nxt[0], nxt[1])
+        move_dir = pos.direction_to(move_pos)
+
         if ct.can_build_road(move_pos):
             ct.build_road(move_pos)
         if ct.can_move(move_dir):
             ct.move(move_dir)
 
     def _run_attacker(self, ct: Controller):
+        
         move_dir = Direction.SOUTH 
         move_pos = ct.get_position().add(move_dir)
         # we need to place a conveyor or road to stand on, before we can move onto a tile
