@@ -1,9 +1,14 @@
-"""Bot v1 — role-based bot with marker communication.
+"""Bot v1 — role-based bot with fixed bulletin-board marker.
 
-Core spawns builder bots and assigns roles via markers.
-Each bot reads its role marker on its first turn, cleans it up, and exits the core.
+The core reserves one tile ("bulletin board") to the WEST (left) of its
+footprint.  Every spawn turn the core writes the new bot's ROLE to that
+marker.  Bots read it on their first run() and store their role.
 
-Roles: 1 = harvester builder, 2 = attacker, 3 = defender (future).
+Marker encoding (2 bits of the u32 value):
+  1 = harvester builder
+  2 = attacker
+  3 = defender
+  0 = idle (no spawn this turn)
 """
 
 import random
@@ -30,59 +35,82 @@ VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER)
 
 
 # ---------------------------------------------------------------------------
+# Bulletin-board tile selection
+# ---------------------------------------------------------------------------
+
+def _pick_bulletin_tile(core_pos: Position, ct: Controller) -> Position:
+    """Pick the bulletin tile — west of core, with fallbacks.
+
+    Both core and bots call this with the same core_pos so they always agree.
+    Prefers west; falls back east / north / south if tile is wall or ore.
+    """
+    candidates = [
+        Position(core_pos.x - 2, core_pos.y),   # west  (primary — "left")
+        Position(core_pos.x + 2, core_pos.y),   # east
+        Position(core_pos.x, core_pos.y - 2),   # north
+        Position(core_pos.x, core_pos.y + 2),   # south
+    ]
+    for pos in candidates:
+        env = ct.get_tile_env(pos)
+        if env == Environment.EMPTY:
+            return pos
+    return candidates[0]
+
+
+# ---------------------------------------------------------------------------
 # Player
 # ---------------------------------------------------------------------------
 
 class Player:
     def __init__(self):
-        # Set once on first run()
         self.entity_type = None
-        self.core_pos = None  # center tile of allied core
+        self.core_pos = None
+        self.bulletin_tile = None
 
-        # --- Core-only state ---
-        self.spawn_order = []   # pre-built list of 8 directions
+        # --- Core-only ---
+        self.spawn_order = []
         self.num_spawned = 0
 
-        # --- Bot-only state ---
-        self.role = None            # int: 1, 2, or 3
-        self.marker_pos = None      # tile of the role marker (until cleaned up)
-        self.exiting_core = True    # True until the bot has left the core footprint
+        # --- Bot-only ---
+        self.role = None
+        self.forbidden_tiles = set()
 
     # ------------------------------------------------------------------
-    # Initialization helpers (called once, on first run)
+    # One-time init
     # ------------------------------------------------------------------
 
     def _init_core(self, ct: Controller):
-        self.core_pos = ct.get_position()  # center of 3×3
+        self.core_pos = ct.get_position()
+        self.bulletin_tile = _pick_bulletin_tile(self.core_pos, ct)
 
-        # Spawn order per strategy: random cardinal, its opposite, then the
-        # other two cardinals shuffled, followed by shuffled diagonals.
+        # Spawn order: random cardinal first, its opposite, remaining two, then diags
         first = random.choice(CARDINALS)
         second = first.opposite()
         rest = [d for d in CARDINALS if d not in (first, second)]
         random.shuffle(rest)
-
         diags = list(DIAGONALS)
         random.shuffle(diags)
-
-        self.spawn_order = [first, second] + rest + diags  # length 8
+        self.spawn_order = [first, second] + rest + diags
 
     def _init_bot(self, ct: Controller):
-        # Bot spawns on a core tile.  Locate the allied core so we can
-        # record its center (needed for outward-direction calculations).
         my_team = ct.get_team()
         for eid in ct.get_nearby_units():
             if (ct.get_entity_type(eid) == EntityType.CORE
                     and ct.get_team(eid) == my_team):
                 self.core_pos = ct.get_position(eid)
-                return
+                break
+
+        if self.core_pos is not None:
+            self.bulletin_tile = _pick_bulletin_tile(self.core_pos, ct)
+            self.forbidden_tiles.add(
+                (self.bulletin_tile.x, self.bulletin_tile.y)
+            )
 
     # ------------------------------------------------------------------
-    # Main entry point
+    # Entry point
     # ------------------------------------------------------------------
 
     def run(self, ct: Controller) -> None:
-        # One-time init on first call
         if self.entity_type is None:
             self.entity_type = ct.get_entity_type()
             if self.entity_type == EntityType.CORE:
@@ -96,7 +124,7 @@ class Player:
             self._run_bot(ct)
 
     # ==================================================================
-    #  CORE LOGIC
+    #  CORE
     # ==================================================================
 
     def _decide_role(self, ct: Controller) -> int:
@@ -106,66 +134,43 @@ class Player:
         return ROLE_ATTACKER
 
     def _pick_spawn_direction(self, ct: Controller):
-        """Return the best available spawn direction, or None."""
-        # Preferred: next in the pre-built order (wraps around after 8)
+        """Next available spawn direction, or None."""
         idx = self.num_spawned % len(self.spawn_order)
         preferred = self.spawn_order[idx]
         if ct.can_spawn(self.core_pos.add(preferred)):
             return preferred
-
-        # Fallback: first available in spawn_order
         for d in self.spawn_order:
             if ct.can_spawn(self.core_pos.add(d)):
                 return d
         return None
 
     def _run_core(self, ct: Controller):
-        if ct.get_action_cooldown() > 0:
-            return
+        can_act = ct.get_action_cooldown() == 0
+        spawn_dir = self._pick_spawn_direction(ct) if can_act else None
 
-        # --- Pick spawn direction & tile ---
-        spawn_dir = self._pick_spawn_direction(ct)
-        if spawn_dir is None:
-            return  # every tile blocked
+        if spawn_dir is not None:
+            role = self._decide_role(ct)
 
-        spawn_tile = self.core_pos.add(spawn_dir)
-        role = self._decide_role(ct)
+            # Write role to bulletin BEFORE spawning so bot reads it same round
+            if ct.can_place_marker(self.bulletin_tile):
+                ct.place_marker(self.bulletin_tile, role)
 
-        # --- Place role marker on the "mailbox" tile ---
-        # Primary mailbox: one step further in spawn_dir (just outside core).
-        # This is the tile the bot will road-over and step onto to exit.
-        mailbox = spawn_tile.add(spawn_dir)
-        placed = ct.can_place_marker(mailbox)
-        if placed:
-            ct.place_marker(mailbox, role)
+            ct.spawn_builder(self.core_pos.add(spawn_dir))
+            self.num_spawned += 1
         else:
-            # Mailbox occupied (road from a previous bot).  Try other tiles
-            # adjacent to the spawn tile that sit outside the core footprint
-            # (distance² > 2 from core center).
-            for d in DIRECTIONS:
-                alt = spawn_tile.add(d)
-                if (alt.distance_squared(self.core_pos) > 2
-                        and ct.can_place_marker(alt)):
-                    ct.place_marker(alt, role)
-                    placed = True
-                    break
-            # If still not placed the bot will default to ROLE_HARVESTER.
-
-        # --- Spawn the bot ---
-        ct.spawn_builder(spawn_tile)
-        self.num_spawned += 1
+            # Idle — clear bulletin
+            if ct.can_place_marker(self.bulletin_tile):
+                ct.place_marker(self.bulletin_tile, 0)
 
     # ==================================================================
-    #  BOT LOGIC
+    #  BOT
     # ==================================================================
 
     def _run_bot(self, ct: Controller):
-        # Phase 1: read role marker and leave the core
-        if self.exiting_core:
-            self._phase_exit_core(ct)
-            return
+        # Read bulletin once on first run
+        if self.role is None:
+            self._read_bulletin(ct)
 
-        # Phase 2: role-specific behaviour
         if self.role == ROLE_HARVESTER:
             self._run_harvester(ct)
         elif self.role == ROLE_ATTACKER:
@@ -174,89 +179,60 @@ class Player:
             self._run_defender(ct)
 
     # ------------------------------------------------------------------
-    # Phase 1 — Read marker → clean up → walk off the core
+    # Bulletin reading
     # ------------------------------------------------------------------
 
-    def _phase_exit_core(self, ct: Controller):
-        my_pos = ct.get_position()
+    def _read_bulletin(self, ct: Controller):
+        """Read the bulletin-board marker to learn role."""
+        if self.bulletin_tile is not None and ct.is_in_vision(self.bulletin_tile):
+            bid = ct.get_tile_building_id(self.bulletin_tile)
+            if bid is not None:
+                if (ct.get_entity_type(bid) == EntityType.MARKER
+                        and ct.get_team(bid) == ct.get_team()):
+                    value = ct.get_marker_value(bid)
+                    if value in VALID_ROLES:
+                        self.role = value
+                        return
 
-        # --- A: Read the role marker (once) ---
-        if self.role is None:
-            self._read_role_marker(ct)
-            # Role is now set (or defaulted to HARVESTER).
-
-        # --- B: Destroy marker by building a road over it ---
-        if self.marker_pos is not None:
-            if ct.can_build_road(self.marker_pos):
-                ct.build_road(self.marker_pos)  # overwrites marker
-                self.marker_pos = None
-            else:
-                # Can't build yet (action cooldown or insufficient Ti).
-                # Role is already stored — just wait for next turn.
-                return
-
-        # --- C: Move outward off the core ---
-        if ct.get_move_cooldown() > 0:
-            return
-
-        outward = self._outward_from_core(my_pos)
-        target = my_pos.add(outward)
-
-        # Ensure the target tile is walkable
-        if not ct.is_tile_passable(target):
-            if ct.get_action_cooldown() == 0 and ct.can_build_road(target):
-                ct.build_road(target)
-            else:
-                return  # wait for next turn
-
-        if ct.can_move(outward):
-            ct.move(outward)
-            my_pos = ct.get_position()
-
-        # --- D: Check if we've cleared the core footprint ---
-        if my_pos.distance_squared(self.core_pos) > 2:
-            self.exiting_core = False
-
-    def _outward_from_core(self, my_pos: Position) -> Direction:
-        """Cardinal/diagonal direction from core center through my_pos."""
-        d = self.core_pos.direction_to(my_pos)
-        if d == Direction.CENTRE:
-            # Bot is exactly on the core center — pick a random cardinal
-            d = random.choice(CARDINALS)
-        return d
-
-    def _read_role_marker(self, ct: Controller):
-        """Scan adjacent tiles for a friendly role marker and store the role."""
-        my_pos = ct.get_position()
-        my_team = ct.get_team()
-
-        for d in DIRECTIONS:
-            adj = my_pos.add(d)
-            bid = ct.get_tile_building_id(adj)
-            if bid is None:
-                continue
-            if ct.get_entity_type(bid) != EntityType.MARKER:
-                continue
-            if ct.get_team(bid) != my_team:
-                continue
-            value = ct.get_marker_value(bid)
-            if value in VALID_ROLES:
-                self.role = value
-                self.marker_pos = adj
-                return
-
-        # No valid marker found — safe default
+        # Fallback — no readable bulletin
         self.role = ROLE_HARVESTER
 
     # ------------------------------------------------------------------
-    # Phase 2 — Role behaviours (stubs for now)
+    # Role behaviors (stubs)
     # ------------------------------------------------------------------
 
     def _run_harvester(self, ct: Controller):
-        pass  # TODO: Problem 2 — explore, seek ore, build harvester, conveyors
+        move_dir = Direction.NORTH 
+        move_pos = ct.get_position().add(move_dir)
+        # we need to place a conveyor or road to stand on, before we can move onto a tile
+        if ct.can_build_road(move_pos):
+            ct.build_road(move_pos)
+        if ct.can_move(move_dir):
+            ct.move(move_dir)
 
     def _run_attacker(self, ct: Controller):
-        pass  # TODO: Problem 3 — seek and disrupt enemy
+        move_dir = Direction.SOUTH 
+        move_pos = ct.get_position().add(move_dir)
+        # we need to place a conveyor or road to stand on, before we can move onto a tile
+        if ct.can_build_road(move_pos):
+            ct.build_road(move_pos)
+        if ct.can_move(move_dir):
+            ct.move(move_dir)
 
     def _run_defender(self, ct: Controller):
-        pass  # TODO: future role
+        move_dir = Direction.EAST 
+        move_pos = ct.get_position().add(move_dir)
+        # we need to place a conveyor or road to stand on, before we can move onto a tile
+        if ct.can_build_road(move_pos):
+            ct.build_road(move_pos)
+        if ct.can_move(move_dir):
+            ct.move(move_dir)
+
+    def _random_walk(self, ct: Controller):
+        """Simple random walk — placeholder for real role logic."""
+        move_dir = random.choice(DIRECTIONS)
+        move_pos = ct.get_position().add(move_dir)
+        if ct.can_build_road(move_pos):
+            ct.build_road(move_pos)
+        if ct.can_move(move_dir):
+            ct.move(move_dir)

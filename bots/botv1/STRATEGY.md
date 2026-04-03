@@ -29,63 +29,64 @@ Decide **where** and **when** the core spawns builder bots, and which role each 
 - **Titanium >= 2000** → role 2 (attacker)
 - Role 3 (defender) — future, TBD trigger
 
-### Role Communication via Marker
+### Role Communication — Fixed Bulletin Board
 
-Each `Player` instance is isolated — the core and the bot share no memory. Markers (free, no action cooldown, 1 per round) are the communication channel.
+Each `Player` instance is isolated — the core and the bot share no memory. A single permanent marker tile ("bulletin board") is the communication channel.
+
+#### Bulletin Tile Location
+
+Fixed tile **2 tiles west** of core center: `(cx-2, cy)`.
+- Within core's action radius (distance² = 4 ≤ 8 ✓).
+- Within any bot's vision from any core tile (worst case distance² = 10 ≤ 20 ✓).
+- Fallback: if west tile is a wall/ore, tries east → north → south (deterministic — both core and bots run the same selection logic so they always agree).
+
+#### Marker Encoding (role only)
+
+```
+Value 0 : idle — no spawn this turn
+Value 1 : harvester builder
+Value 2 : attacker
+Value 3 : defender
+
+encode: value = role
+decode: role = value (if 1-3, else idle)
+```
+
+No direction is encoded — bots determine their own exit direction by moving outward from core.
 
 #### Protocol
 
-**Core's turn (same round):**
-1. Core decides role R (1, 2, or 3) and picks spawn tile S (a core tile).
-2. Compute mailbox tile M = the tile one step outward from S away from core center.
-   - e.g., if core center is `(cx, cy)` and S is `(cx+1, cy)`, then M = `(cx+2, cy)`.
-   - M is within core's action radius (distance² from center ≤ 8 ✓).
-3. `place_marker(M, R)` — free, no cooldown.
-4. `spawn_builder(S)` — uses action cooldown.
+**Every core turn:**
+- **Spawning:** `place_marker(bulletin, role)` then `spawn_builder(tile)`.
+  Marker is written BEFORE spawn so the new bot can read it in the same round
+  (units act in spawn order — core first, then bots).
+- **Not spawning:** `place_marker(bulletin, 0)` — clears the bulletin.
 
-Both happen in the **same turn** because marker placement is separate from action cooldown.
+**Bot's first run():**
+1. Read bulletin marker at the known fixed position.
+2. Store `self.role` (1, 2, or 3).
+3. Add bulletin tile to `self.forbidden_tiles` — bot will never walk on or build over this tile.
+4. Bot determines its own exit direction by moving outward from core center.
+5. If marker is 0 or unreadable → default to role 1 (harvester).
 
-**Bot's first turn (next round):**
-1. Bot wakes up on core tile S. It scans adjacent tiles for a friendly marker:
-   ```
-   for d in DIRECTIONS:
-       adj = my_pos.add(d)
-       bid = ct.get_tile_building_id(adj)
-       if bid is not None and ct.get_entity_type(bid) == EntityType.MARKER:
-           self.role = ct.get_marker_value(bid)
-           self.marker_pos = adj
-           break
-   ```
-   If no marker found → default to role 1 (harvester builder). This handles edge cases where the marker was destroyed by an enemy.
-2. Store `self.role` — persists for the bot's lifetime.
+#### Timing — Same-Round Read
 
-**Bot's next action (same turn or next turn depending on cooldown):**
-1. Bot builds a road on M: `build_road(self.marker_pos)`. This **destroys the marker** (buildings overwrite markers) and creates the walkable tile the bot needs to leave the core.
-2. Bot moves onto M and begins its role behavior.
+```
+Round N (all in spawn order):
+  Core: place_marker(bulletin, role=2)   ← free, no cooldown
+  Core: spawn_builder(S)                 ← action cooldown
+  ...existing bots act...
+  Bot:  first run() → reads bulletin → role=2 ✓
+```
 
-This is zero-waste: the road the bot needs to step onto is the same tile as the marker. Reading + destroying happens in one natural action sequence.
+The bot acts in the same round it's spawned (end of spawn order), so it reads the correct marker value before the core can overwrite it next round.
 
 #### Why This Works
-- **No wasted turns**: The marker is on the tile the bot would road anyway as its first move out.
-- **Self-cleaning**: Building the road destroys the marker. No dedicated cleanup step.
-- **Robust**: If marker is missing (enemy destroyed it), bot defaults to role 1. If the bot can't build road yet (cooldown), it reads the marker first and builds road whenever ready.
-- **No collision**: Core places one marker per spawn. Bots read promptly. By the time the core wants to spawn the next bot, the previous marker is already gone (roaded over).
-
-#### Timing Diagram
-```
-Round N:
-  Core: place_marker(M, role=2)    ← free
-  Core: spawn_builder(S)           ← action cooldown
-
-Round N+1:
-  Bot:  reads marker on M → self.role = 2
-  Bot:  build_road(M)              ← destroys marker, creates walkable tile
-  Bot:  move onto M                ← leaves core, begins role behavior
-
-Round N+2+:
-  Core: ready to spawn again (action cooldown reset)
-        marker tile M is now a road — clean for reuse
-```
+- **Permanent tile**: No cleanup needed. The bulletin is never built over.
+- **Deterministic**: Both core and bots compute the same tile position.
+- **Bots avoid it**: `forbidden_tiles` set prevents accidental road/conveyor placement.
+- **Robust**: If bulletin is unreadable (wall, enemy destroyed it, out of bounds), bots default to harvester + outward direction.
+- **Low cost**: Markers are free. One placement per round regardless of spawning.
 
 ### Open Questions
 - [ ] Should spawn order adapt to scouting info (e.g., enemy nearby → prioritize attackers early)?
