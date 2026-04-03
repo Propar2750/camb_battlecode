@@ -34,6 +34,9 @@ ROLE_ATTACKER = 2
 ROLE_DEFENDER = 3
 VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER)
 
+STATE_EXPLORE = 0
+STATE_SEEK_ORE = 1
+
 # ---------------------------------------------------------------------------
 # Entity codes (for local map entity layer)
 # ---------------------------------------------------------------------------
@@ -223,6 +226,8 @@ class Player:
         self.role = None
         self.forbidden_tiles = set()
         self.goal = None  # (x, y) target position
+        self.state = STATE_EXPLORE
+        self.ore_target = None  # (x, y) of the ore tile we're seeking
 
     # ------------------------------------------------------------------
     # One-time init
@@ -432,19 +437,97 @@ class Player:
 
         self.goal = (gx, gy)
 
-    def _run_harvester(self, ct: Controller):
-        if self.goal is None:
-            self._calculate_goal(ct)
+    def _scan_for_ore(self, ct: Controller):
+        """Find the closest visible titanium ore tile. Returns (x, y) or None."""
+        pos = ct.get_position()
+        best = None
+        best_dist = float('inf')
+        for key, terrain in self.terrain_map.items():
+            if terrain != T_ORE_TI:
+                continue
+            if not ct.is_in_vision(Position(key[0], key[1])):
+                continue
+            # Skip ore that already has a harvester on it
+            ent = self.entity_map.get(key, E_NONE)
+            if ent in (E_HARVESTER, E_HARVESTER + ENEMY_OFFSET):
+                continue
+            dist = (key[0] - pos.x) ** 2 + (key[1] - pos.y) ** 2
+            if dist < best_dist:
+                best_dist = dist
+                best = key
+        return best
 
+    def _pick_ore_adjacent(self, ore_x, ore_y):
+        """Pick the best cardinal-adjacent tile to stand on next to ore.
+
+        Prefers the tile closest to core. Returns (x, y) or None.
+        """
+        candidates = []
+        for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):  # N, E, S, W
+            nx, ny = ore_x + dx, ore_y + dy
+            key = (nx, ny)
+            terrain = self.terrain_map.get(key, T_UNKNOWN)
+            if terrain in (T_WALL, T_ORE_TI, T_ORE_AX):
+                continue
+            ent = self.entity_map.get(key, E_NONE)
+            if ent in _IMPASSABLE_ENTITIES:
+                continue
+            candidates.append(key)
+
+        if not candidates:
+            return None
+
+        if self.core_pos is not None:
+            cx, cy = self.core_pos.x, self.core_pos.y
+            candidates.sort(key=lambda k: (k[0] - cx) ** 2 + (k[1] - cy) ** 2)
+        return candidates[0]
+
+    def _run_harvester(self, ct: Controller):
         pos = ct.get_position()
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
-        goal_x, goal_y = self.goal
 
-        # Already at goal — stop
-        if pos.x == goal_x and pos.y == goal_y:
+        # --- Ore scanning (runs every turn regardless of state) ---
+        ore = self._scan_for_ore(ct)
+        if ore is not None and self.state == STATE_EXPLORE:
+            adj = self._pick_ore_adjacent(ore[0], ore[1])
+            if adj is not None:
+                self.state = STATE_SEEK_ORE
+                self.ore_target = ore
+                self.goal = adj
+
+        # --- SEEK_ORE state ---
+        if self.state == STATE_SEEK_ORE:
+            # Validate ore target still viable
+            if self.ore_target is not None:
+                ent = self.entity_map.get(self.ore_target, E_NONE)
+                if ent in (E_HARVESTER, E_HARVESTER + ENEMY_OFFSET):
+                    # Ore is taken — revert to explore
+                    self.state = STATE_EXPLORE
+                    self.ore_target = None
+                    self._calculate_goal(ct)
+
+        # --- EXPLORE: ensure we have a goal ---
+        if self.state == STATE_EXPLORE and self.goal is None:
+            self._calculate_goal(ct)
+
+        if self.goal is None:
             return
 
+        goal_x, goal_y = self.goal
+
+        # --- Arrived at goal ---
+        if pos.x == goal_x and pos.y == goal_y:
+            if self.state == STATE_SEEK_ORE and self.ore_target is not None:
+                ore_pos = Position(self.ore_target[0], self.ore_target[1])
+                if ct.can_build_harvester(ore_pos):
+                    ct.build_harvester(ore_pos)
+                # Whether we built or can't afford it, stay put and retry
+                return
+            # EXPLORE goal reached — stop
+            return
+
+        # --- Pathfind toward goal ---
         nxt = astar_next_step(pos.x, pos.y, goal_x, goal_y,
                                self.terrain_map, self.entity_map,
                                map_w, map_h)
