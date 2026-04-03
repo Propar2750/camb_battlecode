@@ -224,6 +224,7 @@ class Player:
         # --- Bot-only ---
         self.role = None
         self.forbidden_tiles = set()
+        self.goal = None  # (x, y) target position
 
     # ------------------------------------------------------------------
     # One-time init
@@ -342,23 +343,25 @@ class Player:
         return None
 
     def _run_core(self, ct: Controller):
+        # Stop after trying all 8 directions
+        if self.num_spawned >= len(self.spawn_order):
+            return
+
         can_act = ct.get_action_cooldown() == 0
-        spawn_dir = self._pick_spawn_direction(ct) if can_act else None
-        # TODO : Add logic to decide when to spawn 
-        # TODO : Add a backup option 
-        if spawn_dir is not None:
-            role = self._decide_role(ct)
+        if not can_act:
+            return
 
-            # Write role to bulletin BEFORE spawning so bot reads it same round
-            if ct.can_place_marker(self.bulletin_tile):
-                ct.place_marker(self.bulletin_tile, role)
+        # Spawn in the next direction in order
+        spawn_dir = self.spawn_order[self.num_spawned]
+        spawn_pos = self.core_pos.add(spawn_dir)
 
-            ct.spawn_builder(self.core_pos.add(spawn_dir))
-            self.num_spawned += 1
-        else:
-            # Idle — clear bulletin
-            if ct.can_place_marker(self.bulletin_tile):
-                ct.place_marker(self.bulletin_tile, 0)
+        role = self._decide_role(ct)
+        if ct.can_place_marker(self.bulletin_tile):
+            ct.place_marker(self.bulletin_tile, role)
+
+        if ct.can_spawn(spawn_pos):
+            ct.spawn_builder(spawn_pos)
+        self.num_spawned += 1
 
     # ==================================================================
     #  BOT
@@ -399,11 +402,50 @@ class Player:
     # Role behaviors (stubs)
     # ------------------------------------------------------------------
 
-    def _run_harvester(self, ct: Controller):
+    def _calculate_goal(self, ct: Controller):
+        """Calculate goal: extend direction from core outward to map edge."""
         pos = ct.get_position()
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
-        goal_x, goal_y = map_w // 2, map_h // 2
+
+        if self.core_pos is None:
+            self.goal = (map_w // 2, map_h // 2)
+            return
+
+        # Direction vector from core to current position
+        dx = pos.x - self.core_pos.x
+        dy = pos.y - self.core_pos.y
+
+        # Normalize to -1/0/1
+        dx = (dx > 0) - (dx < 0)
+        dy = (dy > 0) - (dy < 0)
+
+        # If somehow on the core, default outward
+        if dx == 0 and dy == 0:
+            dx, dy = 1, 0
+
+        # Walk from core in that direction until hitting map edge
+        gx, gy = pos.x, pos.y
+        while True:
+            nx, ny = gx + dx, gy + dy
+            if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                break
+            gx, gy = nx, ny
+
+        self.goal = (gx, gy)
+
+    def _run_harvester(self, ct: Controller):
+        if self.goal is None:
+            self._calculate_goal(ct)
+
+        pos = ct.get_position()
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        goal_x, goal_y = self.goal
+
+        # Already at goal — stop
+        if pos.x == goal_x and pos.y == goal_y:
+            return
 
         nxt = astar_next_step(pos.x, pos.y, goal_x, goal_y,
                                self.terrain_map, self.entity_map,
