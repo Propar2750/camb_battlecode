@@ -14,9 +14,9 @@ Future change: Defenders as a new player or harvester acts as a defender
 Decide **where** and **when** the core spawns builder bots, and which role each bot gets.
 
 ### Constraints
-- Core is a 3×3 footprint. Spawns happen on tiles adjacent to the core (the ring just outside the 3×3).
+- Core is a 3×3 footprint. Bots spawn on one of the 9 core tiles via `spawn_builder(pos)`.
 - `can_spawn(pos)` must be checked before spawning.
-- Each spawned bot needs to know its role (harvester builder vs attacker).
+- Each spawned bot needs to know its role: **1** = harvester builder, **2** = attacker, **3** = defender (future).
 
 ### Spawn Placement Strategy
 1. **Cardinal-first spawning** — Spawn the first 4 bots on the N/S/E/W edges of the core. These directions give the best straight-line exploration coverage.
@@ -25,9 +25,67 @@ Decide **where** and **when** the core spawns builder bots, and which role each 
 2. **Later spawns** — After the initial 4, fill diagonals or re-use cardinals as tiles free up.
 
 ### Role Assignment
-- **Titanium < 2000** → spawn harvester builders (build economy first)
-- **Titanium >= 2000** → spawn attackers
-- Role is decided at spawn time by the core and communicated via marker on the spawn tile
+- **Titanium < 2000** → role 1 (harvester builder)
+- **Titanium >= 2000** → role 2 (attacker)
+- Role 3 (defender) — future, TBD trigger
+
+### Role Communication via Marker
+
+Each `Player` instance is isolated — the core and the bot share no memory. Markers (free, no action cooldown, 1 per round) are the communication channel.
+
+#### Protocol
+
+**Core's turn (same round):**
+1. Core decides role R (1, 2, or 3) and picks spawn tile S (a core tile).
+2. Compute mailbox tile M = the tile one step outward from S away from core center.
+   - e.g., if core center is `(cx, cy)` and S is `(cx+1, cy)`, then M = `(cx+2, cy)`.
+   - M is within core's action radius (distance² from center ≤ 8 ✓).
+3. `place_marker(M, R)` — free, no cooldown.
+4. `spawn_builder(S)` — uses action cooldown.
+
+Both happen in the **same turn** because marker placement is separate from action cooldown.
+
+**Bot's first turn (next round):**
+1. Bot wakes up on core tile S. It scans adjacent tiles for a friendly marker:
+   ```
+   for d in DIRECTIONS:
+       adj = my_pos.add(d)
+       bid = ct.get_tile_building_id(adj)
+       if bid is not None and ct.get_entity_type(bid) == EntityType.MARKER:
+           self.role = ct.get_marker_value(bid)
+           self.marker_pos = adj
+           break
+   ```
+   If no marker found → default to role 1 (harvester builder). This handles edge cases where the marker was destroyed by an enemy.
+2. Store `self.role` — persists for the bot's lifetime.
+
+**Bot's next action (same turn or next turn depending on cooldown):**
+1. Bot builds a road on M: `build_road(self.marker_pos)`. This **destroys the marker** (buildings overwrite markers) and creates the walkable tile the bot needs to leave the core.
+2. Bot moves onto M and begins its role behavior.
+
+This is zero-waste: the road the bot needs to step onto is the same tile as the marker. Reading + destroying happens in one natural action sequence.
+
+#### Why This Works
+- **No wasted turns**: The marker is on the tile the bot would road anyway as its first move out.
+- **Self-cleaning**: Building the road destroys the marker. No dedicated cleanup step.
+- **Robust**: If marker is missing (enemy destroyed it), bot defaults to role 1. If the bot can't build road yet (cooldown), it reads the marker first and builds road whenever ready.
+- **No collision**: Core places one marker per spawn. Bots read promptly. By the time the core wants to spawn the next bot, the previous marker is already gone (roaded over).
+
+#### Timing Diagram
+```
+Round N:
+  Core: place_marker(M, role=2)    ← free
+  Core: spawn_builder(S)           ← action cooldown
+
+Round N+1:
+  Bot:  reads marker on M → self.role = 2
+  Bot:  build_road(M)              ← destroys marker, creates walkable tile
+  Bot:  move onto M                ← leaves core, begins role behavior
+
+Round N+2+:
+  Core: ready to spawn again (action cooldown reset)
+        marker tile M is now a road — clean for reuse
+```
 
 ### Open Questions
 - [ ] Should spawn order adapt to scouting info (e.g., enemy nearby → prioritize attackers early)?
