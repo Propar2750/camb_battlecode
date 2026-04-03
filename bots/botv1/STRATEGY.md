@@ -25,9 +25,8 @@ Decide **where** and **when** the core spawns builder bots, and which role each 
 2. **Later spawns** — After the initial 4, fill diagonals or re-use cardinals as tiles free up.
 
 ### Role Assignment
-- **Titanium < 2000** → role 1 (harvester builder)
-- **Titanium >= 2000** → role 2 (attacker)
-- Role 3 (defender) — future, TBD trigger
+- Currently: **random choice** among all valid roles (1, 2, 3) — placeholder logic.
+- Planned: titanium-based thresholds or scouting-driven decisions (TODO in code).
 
 ### Role Communication — Fixed Bulletin Board
 
@@ -108,10 +107,11 @@ The bot operates as a **state machine** with three modes:
 
 #### Local Map Memory (foundation for everything)
 
-Each bot maintains a personal `known_map: dict[Position, Environment]`:
-- Updated **every turn** by scanning `get_nearby_tiles()` + `get_tile_env()`.
-- Tiles are recorded as: EMPTY, WALL, ORE_TITANIUM, ORE_AXIONITE.
-- Any position NOT in `known_map` is **unknown** territory.
+Each bot maintains two personal maps keyed by `(x, y)` tuples:
+- `terrain_map: dict[(int,int), int]` — terrain codes: `T_UNKNOWN=0`, `T_EMPTY=1`, `T_WALL=2`, `T_ORE_TI=3`, `T_ORE_AX=4`. Only written once per tile (unknown tiles filled on first sight).
+- `entity_map: dict[(int,int), int]` — entity codes (`E_CORE`, `E_CONVEYOR`, etc.). Enemy entities use `code + ENEMY_OFFSET (16)`. Refreshed every turn (cleared then repopulated from `get_nearby_buildings()` + `get_nearby_units()`).
+- Updated **every turn** by scanning `get_nearby_tiles()`, `get_nearby_buildings()`, `get_nearby_units()`.
+- Any position NOT in `terrain_map` is **unknown** territory.
 - This is instance-level state (persists across rounds for this bot).
 - Also store `core_pos` (saved at spawn) for outward-bias calculations.
 

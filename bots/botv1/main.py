@@ -121,6 +121,7 @@ def _pick_bulletin_tile(core_pos: Position, ct: Controller) -> Position:
         if 0 <= pos.x < map_w and 0 <= pos.y < map_h:
             return pos
     return candidates[0]
+# TODO : Fix enviornment check . 
 
 
 # ---------------------------------------------------------------------------
@@ -247,10 +248,9 @@ class Player:
     # ==================================================================
 
     def _decide_role(self, ct: Controller) -> int:
-        ti, _ax = ct.get_global_resources()
-        if ti < 2000:
-            return ROLE_HARVESTER
-        return ROLE_ATTACKER
+        # Placeholder text
+        return random.choice(VALID_ROLES)
+        # TODO : ADD real logic 
 
     def _pick_spawn_direction(self, ct: Controller):
         """Next available spawn direction, or None."""
@@ -266,7 +266,8 @@ class Player:
     def _run_core(self, ct: Controller):
         can_act = ct.get_action_cooldown() == 0
         spawn_dir = self._pick_spawn_direction(ct) if can_act else None
-
+        # TODO : Add logic to decide when to spawn 
+        # TODO : Add a backup option 
         if spawn_dir is not None:
             role = self._decide_role(ct)
 
