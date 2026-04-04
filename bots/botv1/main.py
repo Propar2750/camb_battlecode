@@ -372,7 +372,11 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
                     if (px, py) == (sx, sy):
                         break
                     grandparent = came_from[(px, py)]
-                    nx, ny = grandparent[0], grandparent[1]
+                    if grandparent[2] == EDGE_BRIDGE:
+                        # Consecutive bridge — don't skip, let next iteration handle it
+                        nx, ny = px, py
+                    else:
+                        nx, ny = grandparent[0], grandparent[1]
             path.reverse()
             # For merge: remove the merge tile from path — bot should NOT build on it
             if is_merge and path and path[-1][0] == cur_x and path[-1][1] == cur_y:
