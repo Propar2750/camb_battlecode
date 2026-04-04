@@ -262,6 +262,7 @@ class Player:
         self.role = None
         self.init_dir = (0, 0)  # direction from core at spawn time
         self.forbidden_tiles = set()
+        self.unreachable_tiles = set()  # tiles A* failed to reach — skipped in goal selection
         self.goal = None  # (x, y) target position
         self._recalc_goal = False
         self._goal_is_ore = False  # True once goal is set to a titanium tile
@@ -336,6 +337,7 @@ class Player:
             entity_map.pop(key, None)
 
         # Populate entities from buildings
+        unreachable = self.unreachable_tiles
         for bid in ct.get_nearby_buildings():
             code = etype_to_code.get(get_entity_type(bid), 0)
             if code == 0:
@@ -343,7 +345,11 @@ class Player:
             if get_team(bid) != my_team:
                 code += ENEMY_OFFSET
             epos = get_position(bid)
+            old_code = entity_map.get((epos.x, epos.y), E_NONE)
             entity_map[(epos.x, epos.y)] = code
+            # If entity changed, tile may now be reachable — clear stale entry
+            if old_code != code:
+                unreachable.discard((epos.x, epos.y))
 
         # Populate temporary entities from units (transient — rebuilt each turn)
         temp_entity_map = self.temp_entity_map
@@ -472,6 +478,11 @@ class Player:
         best_dist = float('inf')
         for (tx, ty), t_code in self.terrain_map.items():
             if t_code == T_ORE_TI:
+                if (tx, ty) in self.unreachable_tiles:
+                    continue
+                ent = self.entity_map.get((tx, ty), E_NONE)
+                if ent == E_HARVESTER or ent == E_HARVESTER + ENEMY_OFFSET:
+                    continue
                 dist = (tx - pos.x) ** 2 + (ty - pos.y) ** 2
                 if dist < best_dist:
                     best_dist = dist
@@ -552,7 +563,7 @@ class Player:
         map_h = ct.get_map_height()
         goal_x, goal_y = self.goal
 
-        #TODO : Add logic if the goal is unreachable. For now, we just do nothing( IF num of steps trying to get there is > 100 ).
+        #TODO : Add logic if the goal is unreachable(Either wall or ore). For now, we just do nothing( IF num of steps trying to get there . LEADS to oscillation is > 100 ).
         # Reached the ore tile — step off onto an adjacent road, then build harvester next turn
         if pos.x == goal_x and pos.y == goal_y:
             if self._goal_is_ore:
@@ -571,6 +582,8 @@ class Player:
                                self.terrain_map, self.entity_map,
                                map_w, map_h, self.temp_entity_map)
         if nxt is None:
+            self.unreachable_tiles.add(self.goal)
+            self._recalc_goal = True
             return
 
         move_pos = Position(nxt[0], nxt[1])
