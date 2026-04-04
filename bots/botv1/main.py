@@ -110,6 +110,40 @@ _IMPASSABLE_ENTITIES = frozenset((
     E_BREACH + ENEMY_OFFSET, E_LAUNCHER + ENEMY_OFFSET,
 ))
 
+# ---------------------------------------------------------------------------
+# Conveyor pathfinding constants
+# ---------------------------------------------------------------------------
+
+_CARDINAL_DELTAS = ((1, 0), (-1, 0), (0, 1), (0, -1))
+
+_DELTA_TO_DIRECTION = {
+    (0, -1): Direction.NORTH,
+    (0, 1): Direction.SOUTH,
+    (1, 0): Direction.EAST,
+    (-1, 0): Direction.WEST,
+}
+
+EDGE_CONVEYOR = 0
+EDGE_BRIDGE = 1
+
+CONV_COST_EMPTY = 1
+CONV_COST_UNKNOWN = 2
+CONV_COST_ROAD = 1
+CONV_COST_FRIENDLY_CONV = 15
+CONV_COST_BRIDGE = 7
+
+_CONV_IMPASSABLE = frozenset((
+    E_CORE, E_HARVESTER, E_FOUNDRY, E_BARRIER, E_MARKER,
+    E_CORE + ENEMY_OFFSET, E_HARVESTER + ENEMY_OFFSET,
+    E_FOUNDRY + ENEMY_OFFSET, E_BARRIER + ENEMY_OFFSET,
+    E_BRIDGE, E_BRIDGE + ENEMY_OFFSET,
+    E_CONVEYOR + ENEMY_OFFSET, E_SPLITTER + ENEMY_OFFSET,
+    E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
+    E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER,
+    E_GUNNER + ENEMY_OFFSET, E_SENTINEL + ENEMY_OFFSET,
+    E_BREACH + ENEMY_OFFSET, E_LAUNCHER + ENEMY_OFFSET,
+))
+
 
 def astar_next_step(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_entity_map=None):
     """A* from (sx,sy) to (gx,gy). Returns (x,y) of the next step, or None."""
@@ -207,6 +241,178 @@ def astar_next_step(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_
 
 
 # ---------------------------------------------------------------------------
+# Conveyor A* pathfinding (cardinal + bridge edges, full path)
+# ---------------------------------------------------------------------------
+
+def _get_core_adjacent_goals(cx, cy, terrain_map, entity_map, map_w, map_h, forbidden):
+    """Return set of (x, y) tiles cardinally adjacent to the core 3x3 that can receive conveyors."""
+    core_tiles = set()
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            core_tiles.add((cx + dx, cy + dy))
+
+    goals = set()
+    for (tx, ty) in core_tiles:
+        for ddx, ddy in _CARDINAL_DELTAS:
+            nx, ny = tx + ddx, ty + ddy
+            if (nx, ny) in core_tiles:
+                continue
+            if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                continue
+            if (nx, ny) in forbidden:
+                continue
+            t = terrain_map.get((nx, ny), T_UNKNOWN)
+            if t in (T_WALL, T_ORE_TI, T_ORE_AX):
+                continue
+            e = entity_map.get((nx, ny), E_NONE)
+            if e in _CONV_IMPASSABLE:
+                continue
+            goals.add((nx, ny))
+    return goals
+
+
+def _has_wall_between(x1, y1, x2, y2, terrain_map):
+    """Return True if at least one tile on the line between endpoints is a wall."""
+    dx = x2 - x1
+    dy = y2 - y1
+    steps = max(abs(dx), abs(dy))
+    if steps <= 1:
+        return False
+    for i in range(1, steps):
+        t = i / steps
+        ix = round(x1 + dx * t)
+        iy = round(y1 + dy * t)
+        if terrain_map.get((ix, iy), T_UNKNOWN) == T_WALL:
+            return True
+    return False
+
+
+def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidden):
+    """Cardinal + bridge A* from (sx, sy) to any tile in goals.
+
+    Returns full path as list of tuples:
+      (x, y, EDGE_CONVEYOR) for conveyor steps
+      (x, y, EDGE_BRIDGE, target_x, target_y) for bridge steps
+    Returns None if no path found.  Path[0] is the first tile after start.
+    """
+    if not goals:
+        return None
+    if (sx, sy) in goals:
+        return []
+
+    # Pre-compute heuristic targets for speed
+    goal_list = list(goals)
+
+    def h(x, y):
+        return min(abs(x - gx) + abs(y - gy) for gx, gy in goal_list)
+
+    t_get = terrain_map.get
+    e_get = entity_map.get
+    impass = _CONV_IMPASSABLE
+
+    def tile_cost(nx, ny):
+        if (nx, ny) in forbidden:
+            return -1
+        t = t_get((nx, ny), T_UNKNOWN)
+        if t in (T_WALL, T_ORE_TI, T_ORE_AX):
+            return -1
+        e = e_get((nx, ny), E_NONE)
+        if e in impass:
+            return -1
+        if e == E_CONVEYOR:
+            return CONV_COST_FRIENDLY_CONV
+        if t == T_UNKNOWN:
+            return CONV_COST_UNKNOWN
+        if e == E_ROAD:
+            return CONV_COST_ROAD
+        return CONV_COST_EMPTY
+
+    push = heapq.heappush
+    pop = heapq.heappop
+    heap = [(h(sx, sy), 0, sx, sy)]
+    g_score = {(sx, sy): 0}
+    # came_from: (nx, ny) -> (px, py, edge_type, extra...)
+    # extra is (target_x, target_y) for bridge edges
+    came_from = {}
+    counter = 1
+    expansions = 0
+
+    while heap:
+        expansions += 1
+        if expansions > 800:
+            return None
+        f, _, cx, cy = pop(heap)
+
+        if (cx, cy) in goals:
+            # Reconstruct full path
+            path = []
+            nx, ny = cx, cy
+            while (nx, ny) != (sx, sy):
+                info = came_from[(nx, ny)]
+                px, py = info[0], info[1]
+                edge = info[2]
+                if edge == EDGE_CONVEYOR:
+                    path.append((nx, ny, EDGE_CONVEYOR))
+                    nx, ny = px, py
+                else:
+                    # Bridge at (px, py) targeting (nx, ny)
+                    path.append((px, py, EDGE_BRIDGE, nx, ny))
+                    # Skip the bridge source — it's part of this step
+                    if (px, py) == (sx, sy):
+                        break
+                    grandparent = came_from[(px, py)]
+                    nx, ny = grandparent[0], grandparent[1]
+            path.reverse()
+            return path
+
+        cg = g_score.get((cx, cy))
+        if cg is None or f > cg + h(cx, cy):
+            continue
+
+        # --- Cardinal conveyor edges ---
+        for ddx, ddy in _CARDINAL_DELTAS:
+            nx, ny = cx + ddx, cy + ddy
+            if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                continue
+            tc = tile_cost(nx, ny)
+            if tc < 0:
+                continue
+            ng = cg + tc
+            if ng < g_score.get((nx, ny), 999999):
+                g_score[(nx, ny)] = ng
+                came_from[(nx, ny)] = (cx, cy, EDGE_CONVEYOR)
+                push(heap, (ng + h(nx, ny), counter, nx, ny))
+                counter += 1
+
+        # --- Bridge edges ---
+        for ddx in range(-3, 4):
+            for ddy in range(-3, 4):
+                if ddx == 0 and ddy == 0:
+                    continue
+                if ddx * ddx + ddy * ddy > 9:
+                    continue
+                # Skip pure cardinal adjacents (already handled above, cheaper)
+                if (ddx == 0 or ddy == 0) and abs(ddx) + abs(ddy) == 1:
+                    continue
+                nx, ny = cx + ddx, cy + ddy
+                if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                    continue
+                tc = tile_cost(nx, ny)
+                if tc < 0:
+                    continue
+                if not _has_wall_between(cx, cy, nx, ny, terrain_map):
+                    continue
+                ng = cg + CONV_COST_BRIDGE
+                if ng < g_score.get((nx, ny), 999999):
+                    g_score[(nx, ny)] = ng
+                    came_from[(nx, ny)] = (cx, cy, EDGE_BRIDGE, nx, ny)
+                    push(heap, (ng + h(nx, ny), counter, nx, ny))
+                    counter += 1
+
+    return None
+
+
+# ---------------------------------------------------------------------------
 # Bulletin-board tile selection
 # ---------------------------------------------------------------------------
 
@@ -268,6 +474,8 @@ class Player:
         self._goal_is_ore = False  # True once goal is set to a titanium tile
         self._conveyor_mode = False # True if we are currently building a conveyor to the goal
         self._harvester_target = None  # (x, y) of ore tile to place harvester on
+        self._conveyor_path = None    # cached conveyor A* path
+        self._walk_waypoint = None    # (x, y) walking to bridge target
 
     # ------------------------------------------------------------------
     # One-time init
@@ -547,6 +755,11 @@ class Player:
             # Keep retrying next turn if can't build yet
             return
 
+        # --- Conveyor building mode ---
+        if self._conveyor_mode:
+            self._run_conveyor_build(ct)
+            return
+
         #TODO : Change logic to recalculate goal when you see an ore in the way
         if self.goal is None or self._recalc_goal:
             self._calculate_goal(ct)
@@ -588,6 +801,173 @@ class Player:
             ct.build_road(move_pos)
         if ct.can_move(move_dir):
             ct.move(move_dir)
+
+    # ------------------------------------------------------------------
+    # Conveyor chain building (RETURN_TO_CORE)
+    # ------------------------------------------------------------------
+
+    def _run_conveyor_build(self, ct: Controller):
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        cx, cy = self.core_pos.x, self.core_pos.y
+
+        # --- Walking to bridge target ---
+        if self._walk_waypoint is not None:
+            wx, wy = self._walk_waypoint
+            if px == wx and py == wy:
+                self._walk_waypoint = None
+            else:
+                nxt = astar_next_step(px, py, wx, wy,
+                                       self.terrain_map, self.entity_map,
+                                       map_w, map_h, self.temp_entity_map)
+                if nxt is not None:
+                    move_pos = Position(nxt[0], nxt[1])
+                    move_dir = pos.direction_to(move_pos)
+                    if ct.can_build_road(move_pos):
+                        ct.build_road(move_pos)
+                    if ct.can_move(move_dir):
+                        ct.move(move_dir)
+                return
+
+        # --- Compute core-adjacent goal tiles ---
+        goals = _get_core_adjacent_goals(cx, cy, self.terrain_map,
+                                          self.entity_map, map_w, map_h,
+                                          self.forbidden_tiles)
+        if not goals:
+            return
+
+        # --- Compute conveyor A* path (empty list if already at goal) ---
+        path = conveyor_astar(px, py, goals, self.terrain_map,
+                               self.entity_map, map_w, map_h,
+                               self.forbidden_tiles)
+        if path is None:
+            return
+
+        # --- Determine direction for conveyor at current tile ---
+        # path[0] is the next tile toward core; if at goal, point at core
+        if len(path) > 0:
+            next_x, next_y = path[0][0], path[0][1]
+        else:
+            # At goal tile — find adjacent core tile to point at
+            next_x, next_y = px, py
+            for ddx, ddy in _CARDINAL_DELTAS:
+                ct_x, ct_y = px + ddx, py + ddy
+                if cx - 1 <= ct_x <= cx + 1 and cy - 1 <= ct_y <= cy + 1:
+                    next_x, next_y = ct_x, ct_y
+                    break
+
+        ddx = next_x - px
+        ddy = next_y - py
+        conv_dir = _DELTA_TO_DIRECTION.get((ddx, ddy))
+
+        # --- Build conveyor at current tile if needed ---
+        cur_ent = self.entity_map.get((px, py), E_NONE)
+        if cur_ent != E_CONVEYOR and conv_dir is not None:
+            my_pos = Position(px, py)
+            # Destroy existing road/building first (free — no action cooldown)
+            if cur_ent != E_NONE:
+                if ct.can_destroy(my_pos):
+                    ct.destroy(my_pos)
+                else:
+                    return
+            if ct.can_build_conveyor(my_pos, conv_dir):
+                ct.build_conveyor(my_pos, conv_dir)
+                # If at goal, chain is complete
+                if len(path) == 0:
+                    self._conveyor_mode = False
+                    self._conveyor_path = None
+                    self._walk_waypoint = None
+            return
+
+        # --- Current tile already has conveyor, advance to next tile ---
+        if len(path) == 0:
+            # At goal and already has conveyor — done
+            self._conveyor_mode = False
+            self._conveyor_path = None
+            self._walk_waypoint = None
+            return
+
+        self._conveyor_path = path
+        step = path[0]
+        edge_type = step[2]
+
+        if edge_type == EDGE_CONVEYOR:
+            self._advance_to_next(ct, pos, step, map_w, map_h)
+        elif edge_type == EDGE_BRIDGE:
+            self._execute_bridge_step(ct, pos, step, path, map_w, map_h)
+
+    def _advance_to_next(self, ct, pos, step, map_w, map_h):
+        """Move toward the next tile in the conveyor path. Build road if needed."""
+        step_x, step_y = step[0], step[1]
+        target_pos = Position(step_x, step_y)
+
+        # Check adjacency (action radius² ≤ 2)
+        dist_sq = (pos.x - step_x) ** 2 + (pos.y - step_y) ** 2
+        if dist_sq > 2:
+            nxt = astar_next_step(pos.x, pos.y, step_x, step_y,
+                                   self.terrain_map, self.entity_map,
+                                   map_w, map_h, self.temp_entity_map)
+            if nxt is not None:
+                move_pos = Position(nxt[0], nxt[1])
+                move_dir = pos.direction_to(move_pos)
+                if ct.can_build_road(move_pos):
+                    ct.build_road(move_pos)
+                if ct.can_move(move_dir):
+                    ct.move(move_dir)
+            return
+
+        ent = self.entity_map.get((step_x, step_y), E_NONE)
+
+        # Need a walkable surface to move onto
+        if ent == E_NONE:
+            if ct.can_build_road(target_pos):
+                ct.build_road(target_pos)
+            # Move onto road in same turn (move uses move_cooldown, not action_cooldown)
+            move_dir = pos.direction_to(target_pos)
+            if ct.can_move(move_dir):
+                ct.move(move_dir)
+            return
+
+        # Tile already walkable (road, conveyor, etc.) — just move
+        move_dir = pos.direction_to(target_pos)
+        if ct.can_move(move_dir):
+            ct.move(move_dir)
+
+    def _execute_bridge_step(self, ct, pos, step, path, map_w, map_h):
+        # Bridge step: (bridge_x, bridge_y, EDGE_BRIDGE, target_x, target_y)
+        bridge_x, bridge_y = step[0], step[1]
+        target_x, target_y = step[3], step[4]
+        bridge_pos = Position(bridge_x, bridge_y)
+        target_pos = Position(target_x, target_y)
+
+        # Check adjacency to bridge position
+        dist_sq = (pos.x - bridge_x) ** 2 + (pos.y - bridge_y) ** 2
+        if dist_sq > 2:
+            nxt = astar_next_step(pos.x, pos.y, bridge_x, bridge_y,
+                                   self.terrain_map, self.entity_map,
+                                   map_w, map_h, self.temp_entity_map)
+            if nxt is not None:
+                move_pos = Position(nxt[0], nxt[1])
+                move_dir = pos.direction_to(move_pos)
+                if ct.can_build_road(move_pos):
+                    ct.build_road(move_pos)
+                if ct.can_move(move_dir):
+                    ct.move(move_dir)
+            return
+
+        ent = self.entity_map.get((bridge_x, bridge_y), E_NONE)
+
+        # Destroy existing building first (free — no action cooldown)
+        if ent != E_NONE:
+            if ct.can_destroy(bridge_pos):
+                ct.destroy(bridge_pos)
+
+        # Build bridge
+        if ct.can_build_bridge(bridge_pos, target_pos):
+            ct.build_bridge(bridge_pos, target_pos)
+            self._walk_waypoint = (target_x, target_y)
 
     def _run_attacker(self, ct: Controller):
 
