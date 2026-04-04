@@ -278,14 +278,7 @@ class Player:
         self.my_team = ct.get_team()
         self.bulletin_tile = _pick_bulletin_tile(self.core_pos, ct)
 
-        # Spawn order: random cardinal first, its opposite, remaining two, then diags
-        first = random.choice(CARDINALS)
-        second = first.opposite()
-        rest = [d for d in CARDINALS if d not in (first, second)]
-        random.shuffle(rest)
-        diags = list(DIAGONALS)
-        random.shuffle(diags)
-        self.spawn_order = [first, second] + rest + diags
+        self.spawn_order = list(CARDINALS)  # N, E, S, W
 
     def _init_bot(self, ct: Controller):
         self.my_team = ct.get_team()
@@ -534,6 +527,7 @@ class Player:
 
     def _run_harvester(self, ct: Controller):
         # If we stepped off the ore tile last turn, build the harvester now
+        # TODO : Build barriers around the harvester
         if self._harvester_target is not None:
             tx, ty = self._harvester_target
             # Give up if something was already built there (harvester, conveyor, etc.)
