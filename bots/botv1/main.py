@@ -531,9 +531,10 @@ class Player:
                 self._goal_is_ore = False
                 return
             target_pos = Position(tx, ty)
+            # TODO: Improve this logic do not break road before building harvester
+            if ct.can_destroy(target_pos):
+                ct.destroy(target_pos)
             if ct.can_build_harvester(target_pos):
-                if ct.can_destroy(target_pos):
-                    ct.destroy(target_pos)
                 ct.build_harvester(target_pos)
                 self._harvester_target = None
                 self._conveyor_mode = True
