@@ -260,6 +260,7 @@ class Player:
 
         # --- Bot-only ---
         self.role = None
+        self.init_dir = (0, 0)  # direction from core at spawn time
         self.forbidden_tiles = set()
         self.goal = None  # (x, y) target position
         self._recalc_goal = False
@@ -292,6 +293,13 @@ class Player:
                 break
 
         if self.core_pos is not None:
+            bot_pos = ct.get_position()
+            dx = bot_pos.x - self.core_pos.x
+            dy = bot_pos.y - self.core_pos.y
+            self.init_dir = ((dx > 0) - (dx < 0), (dy > 0) - (dy < 0))
+            if self.init_dir == (0, 0):
+                self.init_dir = (1, 0)
+
             self.bulletin_tile = _pick_bulletin_tile(self.core_pos, ct)
             self.forbidden_tiles.add(
                 (self.bulletin_tile.x, self.bulletin_tile.y)
@@ -471,18 +479,9 @@ class Player:
             self.goal = best
             self._goal_is_ore = True
             return
-        # TODO : Make an initial Variable of Direction 
-        # Fallback: extend direction from core outward to map edge
-        if self.core_pos is None:
-            self.goal = (map_w // 2, map_h // 2)
-            return
 
-        dx = pos.x - self.core_pos.x
-        dy = pos.y - self.core_pos.y
-
-        dx = (dx > 0) - (dx < 0)
-        dy = (dy > 0) - (dy < 0)
-
+        # Fallback: extend init_dir from current position outward
+        dx, dy = self.init_dir
         if dx == 0 and dy == 0:
             dx, dy = 1, 0
 
