@@ -122,6 +122,36 @@ def astar_next_step(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_
     impass_t = _IMPASSABLE_TERRAIN
     impass_e = _IMPASSABLE_ENTITIES
     deltas = _DELTAS
+
+    # --- Early check: if goal is impassable, retarget to nearest passable neighbor ---
+    goal_key = (gx, gy)
+    goal_blocked = (t_get(goal_key, 0) in impass_t
+                    or e_get(goal_key, 0) in impass_e
+                    or (te_get is not None and te_get(goal_key, 0) in impass_e))
+    if goal_blocked:
+        best_nb = None
+        best_dist = float('inf')
+        for dx, dy in deltas:
+            nx, ny = gx + dx, gy + dy
+            if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                continue
+            nk = (nx, ny)
+            if t_get(nk, 0) in impass_t:
+                continue
+            if e_get(nk, 0) in impass_e:
+                continue
+            if te_get is not None and te_get(nk, 0) in impass_e:
+                continue
+            dist = (nx - sx) ** 2 + (ny - sy) ** 2
+            if dist < best_dist:
+                best_dist = dist
+                best_nb = (nx, ny)
+        if best_nb is None:
+            return None  # TODO: all neighbors of goal are also impassable — recalculate goal?
+        gx, gy = best_nb
+        if sx == gx and sy == gy:
+            return None
+
     heap = []
     push = heapq.heappush
     pop = heapq.heappop
@@ -131,8 +161,12 @@ def astar_next_step(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_
     g_score = {(sx, sy): 0}
     came_from = {}
     counter = 1
+    expansions = 0
 
     while heap:
+        expansions += 1
+        if expansions > 500:
+            return None  # TODO: expansion cap hit — goal may be unreachable, trigger goal recalc?
         f, _, cx, cy = pop(heap)
 
         if cx == gx and cy == gy:
@@ -169,7 +203,7 @@ def astar_next_step(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_
             push(heap, (ng + h, counter, nx, ny))
             counter += 1
 
-    return None
+    return None  # TODO: no path found — goal is walled off, trigger goal recalc?
 
 
 # ---------------------------------------------------------------------------
@@ -286,6 +320,7 @@ class Player:
             if key not in terrain_map:
                 t_code = env_to_terrain[get_tile_env(pos)]
                 terrain_map[key] = t_code
+                # TODO : Checkout why are we checking self.entity_type here ?
                 if t_code == T_ORE_TI and self.entity_type == EntityType.BUILDER_BOT and not self._goal_is_ore:
                     self._recalc_goal = True
             entity_map.pop(key, None)
@@ -436,7 +471,7 @@ class Player:
             self.goal = best
             self._goal_is_ore = True
             return
-
+        # TODO : Make an initial Variable of Direction 
         # Fallback: extend direction from core outward to map edge
         if self.core_pos is None:
             self.goal = (map_w // 2, map_h // 2)
@@ -475,8 +510,15 @@ class Player:
         if dist_sq <= 16 and not self._goal_is_ore:
             self._recalc_goal = True
 
+        '''     
+        if dist_sq >= 225:
+            # Then store the final goal . and calculate an intermediate goal at distance square 100 from us.
+            # TODO : Add logic to change goal optimally
+            self._recalc_goal = True
+        '''
 
     def _run_harvester(self, ct: Controller):
+        #TODO : Change logic to recalculate goal when you see an ore in the way 
         if self.goal is None or self._recalc_goal:
             self._calculate_goal(ct)
             self._recalc_goal = False
