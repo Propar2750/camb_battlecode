@@ -324,10 +324,9 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
         e = e_get((nx, ny), E_NONE)
         if e in impass:
             return -1
-        # Friendly conveyors that are merge candidates get merge cost (cheaper)
+        # Friendly conveyors: merge candidates are cheap (goal tiles),
+        # non-merge conveyors are expensive to pass through
         if e == E_CONVEYOR:
-            if (nx, ny) in merge_tiles:
-                return CONV_COST_MERGE_PENALTY
             return CONV_COST_FRIENDLY_CONV
         if t == T_UNKNOWN:
             return CONV_COST_UNKNOWN
@@ -392,6 +391,9 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
             tc = tile_cost(nx, ny)
             if tc < 0:
                 continue
+            # Merge tiles: cheap to reach as a goal, but we won't expand past them
+            if (nx, ny) in merge_tiles:
+                tc = CONV_COST_MERGE_PENALTY
             ng = cg + tc
             if ng < g_score.get((nx, ny), 999999):
                 g_score[(nx, ny)] = ng
@@ -943,10 +945,12 @@ class Player:
                 return
             if self._is_merge_chain:
                 # At last tile before merge — find the adjacent merge conveyor
+                # (must NOT be one we built ourselves in this chain)
                 next_x, next_y = px, py
                 for ddx_m, ddy_m in _CARDINAL_DELTAS:
                     mx, my = px + ddx_m, py + ddy_m
-                    if self.entity_map.get((mx, my), E_NONE) == E_CONVEYOR:
+                    if (self.entity_map.get((mx, my), E_NONE) == E_CONVEYOR
+                            and (mx, my) not in self._my_chain_tiles):
                         next_x, next_y = mx, my
                         break
             else:
