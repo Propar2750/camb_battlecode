@@ -300,6 +300,7 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
     path tile should build a conveyor pointing at the merge tile.
     Returns (None, False) if no path found.  Path[0] is the first tile after start.
     cx, cy = core center for O(1) heuristic (manhattan to core underestimates by ≤2).
+    Uses flat arrays for g_score/came_from instead of dicts for speed.
     """
     if merge_tiles is None:
         merge_tiles = set()
@@ -307,9 +308,6 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
         return None, False
     if (sx, sy) in goals:
         return [], False
-
-    def h(x, y):
-        return abs(x - cx) + abs(y - cy)
 
     t_get = terrain_map.get
     e_get = entity_map.get
@@ -319,13 +317,11 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
         if (nx, ny) in forbidden:
             return -1
         t = t_get((nx, ny), T_UNKNOWN)
-        if t in (T_WALL, T_ORE_TI, T_ORE_AX):
+        if t >= T_WALL:  # T_WALL=2, T_ORE_TI=3, T_ORE_AX=4
             return -1
         e = e_get((nx, ny), E_NONE)
         if e in impass:
             return -1
-        # Friendly conveyors: merge candidates are cheap (goal tiles),
-        # non-merge conveyors are expensive to pass through
         if e == E_CONVEYOR:
             return CONV_COST_FRIENDLY_CONV
         if t == T_UNKNOWN:
@@ -337,13 +333,19 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
     # Combined goal check: core-adjacent goals OR merge tiles
     all_goals = goals | merge_tiles if merge_tiles else goals
 
+    # --- Flat arrays for g_score and came_from ---
+    size = map_w * map_h
+    g_score = [999999] * size
+    cf_parent = [-1] * size       # parent as flat index
+    cf_is_bridge = bytearray(size)  # 0=conveyor, 1=bridge
+
+    si = sy * map_w + sx
+    g_score[si] = 0
+
     push = heapq.heappush
     pop = heapq.heappop
-    heap = [(h(sx, sy), 0, sx, sy)]
-    g_score = {(sx, sy): 0}
-    # came_from: (nx, ny) -> (px, py, edge_type, extra...)
-    # extra is (target_x, target_y) for bridge edges
-    came_from = {}
+    h_cx, h_cy = cx, cy  # heuristic target (core center)
+    heap = [(abs(sx - h_cx) + abs(sy - h_cy), 0, sx, sy)]
     counter = 1
     expansions = 0
 
@@ -352,40 +354,42 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
         if expansions > 800:
             return None, False
         f, _, cur_x, cur_y = pop(heap)
+        ci = cur_y * map_w + cur_x
 
         if (cur_x, cur_y) in all_goals:
             is_merge = (cur_x, cur_y) in merge_tiles and (cur_x, cur_y) not in goals
-            # Reconstruct full path
+            # --- Reconstruct path from flat arrays ---
             path = []
-            nx, ny = cur_x, cur_y
-            while (nx, ny) != (sx, sy):
-                info = came_from[(nx, ny)]
-                px, py = info[0], info[1]
-                edge = info[2]
-                if edge == EDGE_CONVEYOR:
-                    path.append((nx, ny, EDGE_CONVEYOR))
-                    nx, ny = px, py
-                else:
-                    # Bridge at (px, py) targeting (nx, ny)
-                    path.append((px, py, EDGE_BRIDGE, nx, ny))
-                    # Skip the bridge source — it's part of this step
-                    if (px, py) == (sx, sy):
+            ni = ci
+            while ni != si:
+                pi = cf_parent[ni]
+                if cf_is_bridge[ni]:
+                    # Bridge: source is parent (pi), target is this node (ni)
+                    bx, by = pi % map_w, pi // map_w
+                    tx, ty = ni % map_w, ni // map_w
+                    path.append((bx, by, EDGE_BRIDGE, tx, ty))
+                    if pi == si:
                         break
-                    grandparent = came_from[(px, py)]
-                    if grandparent[2] == EDGE_BRIDGE:
-                        # Consecutive bridge — don't skip, let next iteration handle it
-                        nx, ny = px, py
+                    # Jump to grandparent — node before bridge source
+                    gp = cf_parent[pi]
+                    if cf_is_bridge[pi]:
+                        # Consecutive bridge — let next iteration handle it
+                        ni = pi
                     else:
-                        nx, ny = grandparent[0], grandparent[1]
+                        ni = gp
+                else:
+                    nx, ny = ni % map_w, ni // map_w
+                    path.append((nx, ny, EDGE_CONVEYOR))
+                    ni = pi
             path.reverse()
             # For merge: remove the merge tile from path — bot should NOT build on it
             if is_merge and path and path[-1][0] == cur_x and path[-1][1] == cur_y:
                 path.pop()
             return path, is_merge
 
-        cg = g_score.get((cur_x, cur_y))
-        if cg is None or f > cg + h(cur_x, cur_y):
-            continue
+        cg = g_score[ci]
+        if f > cg + abs(cur_x - h_cx) + abs(cur_y - h_cy):
+            continue  # stale heap entry
 
         # --- Cardinal conveyor edges ---
         for ddx, ddy in _CARDINAL_DELTAS:
@@ -395,14 +399,15 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
             tc = tile_cost(nx, ny)
             if tc < 0:
                 continue
-            # Merge tiles: cheap to reach as a goal, but we won't expand past them
             if (nx, ny) in merge_tiles:
                 tc = CONV_COST_MERGE_PENALTY
             ng = cg + tc
-            if ng < g_score.get((nx, ny), 999999):
-                g_score[(nx, ny)] = ng
-                came_from[(nx, ny)] = (cur_x, cur_y, EDGE_CONVEYOR)
-                push(heap, (ng + h(nx, ny), counter, nx, ny))
+            ni = ny * map_w + nx
+            if ng < g_score[ni]:
+                g_score[ni] = ng
+                cf_parent[ni] = ci
+                cf_is_bridge[ni] = 0
+                push(heap, (ng + abs(nx - h_cx) + abs(ny - h_cy), counter, nx, ny))
                 counter += 1
 
         # --- Bridge edges (skip if no adjacent wall) ---
@@ -418,7 +423,6 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
                         continue
                     if ddx * ddx + ddy * ddy > 9:
                         continue
-                    # Skip pure cardinal adjacents (already handled above, cheaper)
                     if (ddx == 0 or ddy == 0) and abs(ddx) + abs(ddy) == 1:
                         continue
                     nx, ny = cur_x + ddx, cur_y + ddy
@@ -430,10 +434,12 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
                     if not _has_wall_between(cur_x, cur_y, nx, ny, terrain_map):
                         continue
                     ng = cg + CONV_COST_BRIDGE
-                    if ng < g_score.get((nx, ny), 999999):
-                        g_score[(nx, ny)] = ng
-                        came_from[(nx, ny)] = (cur_x, cur_y, EDGE_BRIDGE, nx, ny)
-                        push(heap, (ng + h(nx, ny), counter, nx, ny))
+                    ni = ny * map_w + nx
+                    if ng < g_score[ni]:
+                        g_score[ni] = ng
+                        cf_parent[ni] = ci
+                        cf_is_bridge[ni] = 1
+                        push(heap, (ng + abs(nx - h_cx) + abs(ny - h_cy), counter, nx, ny))
                         counter += 1
 
     return None, False
@@ -743,6 +749,39 @@ class Player:
         self.goal = (gx, gy)
 
 
+    def _at_map_edge(self, ct: Controller):
+        """Return True if current position is at the map edge in init_dir direction."""
+        pos = ct.get_position()
+        dx, dy = self.init_dir
+        nx, ny = pos.x + dx, pos.y + dy
+        return nx < 0 or nx >= ct.get_map_width() or ny < 0 or ny >= ct.get_map_height()
+
+    def _least_explored_dir(self, ct: Controller):
+        """Return the direction delta with the most unexplored tiles along a 15-tile ray."""
+        pos = ct.get_position()
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        terrain_map = self.terrain_map
+        best_count = -1
+        best_dirs = []
+        for d in DIRECTIONS:
+            dx, dy = d.delta()
+            count = 0
+            x, y = pos.x, pos.y
+            for _ in range(15):
+                x += dx
+                y += dy
+                if x < 0 or x >= map_w or y < 0 or y >= map_h:
+                    break
+                if (x, y) not in terrain_map:
+                    count += 1
+            if count > best_count:
+                best_count = count
+                best_dirs = [d]
+            elif count == best_count:
+                best_dirs.append(d)
+        return random.choice(best_dirs).delta()
+
     def update_goal_check(self, ct: Controller):
         # If we are in distance^2 16 of the goal and the goal is not ore, we recalculate the goal as in our exploring algorithm.
         # TODO : Also checks if goal was ore and we are near ore. then we execute build ore and change state to
@@ -752,9 +791,10 @@ class Player:
         goal_x, goal_y = self.goal
         dist_sq = (pos.x - goal_x) ** 2 + (pos.y - goal_y) ** 2
         if dist_sq <= 16 and not self._goal_is_ore:
-            # Pick a random direction for the next exploration leg
-            d = random.choice(DIRECTIONS)
-            self.init_dir = d.delta()
+            if self._at_map_edge(ct):
+                # Hit the edge — pick least-explored direction
+                self.init_dir = self._least_explored_dir(ct)
+            # Otherwise keep init_dir, just recalculate next intermediate goal
             self._recalc_goal = True
 
 
@@ -885,7 +925,7 @@ class Player:
         # --- Fix 4: Intermediate targets for long distances ---
         manhattan = abs(px - cx) + abs(py - cy)
         using_intermediate = False
-        if manhattan > 15:
+        if manhattan > 10:
             dx = cx - px
             dy = cy - py
             mag = max(abs(dx), abs(dy), 1)
