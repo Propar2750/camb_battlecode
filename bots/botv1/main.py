@@ -101,7 +101,7 @@ _DELTAS = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
 _IMPASSABLE_TERRAIN = frozenset((T_WALL,))
 
 _IMPASSABLE_ENTITIES = frozenset((
-    E_BARRIER, E_HARVESTER, E_FOUNDRY,
+    E_BARRIER, E_HARVESTER, E_FOUNDRY,E_MARKER,
     E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER,
     E_BARRIER + ENEMY_OFFSET, E_HARVESTER + ENEMY_OFFSET,
     E_FOUNDRY + ENEMY_OFFSET, E_CORE + ENEMY_OFFSET,
@@ -225,6 +225,7 @@ class Player:
         self.forbidden_tiles = set()
         self.goal = None  # (x, y) target position
         self._recalc_goal = False
+        self._goal_is_ore = False  # True once goal is set to a titanium tile
 
     # ------------------------------------------------------------------
     # One-time init
@@ -281,7 +282,7 @@ class Player:
             if key not in terrain_map:
                 t_code = env_to_terrain[get_tile_env(pos)]
                 terrain_map[key] = t_code
-                if t_code == T_ORE_TI and self.entity_type == EntityType.BUILDER_BOT and self.goal is None:
+                if t_code == T_ORE_TI and self.entity_type == EntityType.BUILDER_BOT and not self._goal_is_ore:
                     self._recalc_goal = True
             entity_map.pop(key, None)
 
@@ -423,6 +424,7 @@ class Player:
 
         if best is not None:
             self.goal = best
+            self._goal_is_ore = True
             return
 
         # Fallback: extend direction from core outward to map edge
