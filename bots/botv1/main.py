@@ -265,6 +265,8 @@ class Player:
         self.goal = None  # (x, y) target position
         self._recalc_goal = False
         self._goal_is_ore = False  # True once goal is set to a titanium tile
+        self._conveyor_mode = False # True if we are currently building a conveyor to the goal
+        self._harvester_target = None  # (x, y) of ore tile to place harvester on
 
     # ------------------------------------------------------------------
     # One-time init
@@ -501,6 +503,7 @@ class Player:
 
     def update_goal_check(self, ct: Controller):
         # If we are in distance^2 16 of the goal and the goal is not ore, we recalculate the goal as in our exploring algorithm.
+        # TODO : Also checks if goal was ore and we are near ore. then we execute build ore and change state to 
         if self.goal is None:
             return
         pos = ct.get_position()
@@ -508,6 +511,7 @@ class Player:
         dist_sq = (pos.x - goal_x) ** 2 + (pos.y - goal_y) ** 2
         if dist_sq <= 16 and not self._goal_is_ore:
             self._recalc_goal = True
+            
 
         '''     
         if dist_sq >= 225:
@@ -516,8 +520,28 @@ class Player:
             self._recalc_goal = True
         '''
 
+
     def _run_harvester(self, ct: Controller):
-        #TODO : Change logic to recalculate goal when you see an ore in the way 
+        # If we stepped off the ore tile last turn, build the harvester now
+        if self._harvester_target is not None:
+            tx, ty = self._harvester_target
+            # Give up if something was already built there (harvester, conveyor, etc.)
+            if self.entity_map.get((tx, ty), E_NONE) in _IMPASSABLE_ENTITIES:
+                self._harvester_target = None
+                self._goal_is_ore = False
+                return
+            target_pos = Position(tx, ty)
+            if ct.can_build_harvester(target_pos):
+                if ct.can_destroy(target_pos):
+                    ct.destroy(target_pos)
+                ct.build_harvester(target_pos)
+                self._harvester_target = None
+                self._conveyor_mode = True
+                self._goal_is_ore = False
+            # Keep retrying next turn if can't build yet
+            return
+
+        #TODO : Change logic to recalculate goal when you see an ore in the way
         if self.goal is None or self._recalc_goal:
             self._calculate_goal(ct)
             self._recalc_goal = False
@@ -528,9 +552,18 @@ class Player:
         goal_x, goal_y = self.goal
 
         #TODO : Add logic if the goal is unreachable. For now, we just do nothing( IF num of steps trying to get there is > 100 ).
-        # Already at goal — stop
+        # Reached the ore tile — step off onto an adjacent road, then build harvester next turn
         if pos.x == goal_x and pos.y == goal_y:
-            # TODO : Add logic. 
+            if self._goal_is_ore:
+                dirs = list(DIRECTIONS)
+                random.shuffle(dirs)
+                for d in dirs:
+                    adj = pos.add(d)
+                    if self.entity_map.get((adj.x, adj.y)) == E_ROAD and ct.can_move(d):
+                        self._harvester_target = (goal_x, goal_y)
+                        ct.move(d)
+                        return
+                # No road-adjacent movable tile found — wait (placeholder)
             return
 
         nxt = astar_next_step(pos.x, pos.y, goal_x, goal_y,
