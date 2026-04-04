@@ -101,23 +101,24 @@ _DELTAS = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
 _IMPASSABLE_TERRAIN = frozenset((T_WALL,))
 
 _IMPASSABLE_ENTITIES = frozenset((
-    E_BARRIER, E_HARVESTER, E_FOUNDRY,E_MARKER,
+    E_BARRIER, E_HARVESTER, E_FOUNDRY, E_MARKER,
+    E_BUILDER_BOT, E_BUILDER_BOT + ENEMY_OFFSET,
     E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER,
     E_BARRIER + ENEMY_OFFSET, E_HARVESTER + ENEMY_OFFSET,
     E_FOUNDRY + ENEMY_OFFSET, E_CORE + ENEMY_OFFSET,
     E_GUNNER + ENEMY_OFFSET, E_SENTINEL + ENEMY_OFFSET,
     E_BREACH + ENEMY_OFFSET, E_LAUNCHER + ENEMY_OFFSET,
-
 ))
 
 
-def astar_next_step(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h):
+def astar_next_step(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_entity_map=None):
     """A* from (sx,sy) to (gx,gy). Returns (x,y) of the next step, or None."""
     if sx == gx and sy == gy:
         return None
 
     t_get = terrain_map.get
     e_get = entity_map.get
+    te_get = temp_entity_map.get if temp_entity_map else None
     impass_t = _IMPASSABLE_TERRAIN
     impass_e = _IMPASSABLE_ENTITIES
     deltas = _DELTAS
@@ -156,6 +157,8 @@ def astar_next_step(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h):
             if t_get(key, 0) in impass_t:
                 continue
             if e_get(key, 0) in impass_e:
+                continue
+            if te_get is not None and te_get(key, 0) in impass_e:
                 continue
             old = g_score.get(key)
             if old is not None and ng >= old:
@@ -218,6 +221,7 @@ class Player:
         # --- Local map ---
         self.my_team = None
         self.entity_map = {}   # dict[(x,y)] -> entity code (E_* or E_*+ENEMY_OFFSET)
+        self.temp_entity_map = {}  # transient units (builder bots etc.) — rebuilt each turn
         self.terrain_map = {}  # dict[(x,y)] -> terrain code (T_*)
 
         # --- Bot-only ---
@@ -296,7 +300,9 @@ class Player:
             epos = get_position(bid)
             entity_map[(epos.x, epos.y)] = code
 
-        # Populate entities from units
+        # Populate temporary entities from units (transient — rebuilt each turn)
+        temp_entity_map = self.temp_entity_map
+        temp_entity_map.clear()
         for uid in ct.get_nearby_units():
             code = etype_to_code.get(get_entity_type(uid), 0)
             if code == 0:
@@ -304,7 +310,11 @@ class Player:
             if get_team(uid) != my_team:
                 code += ENEMY_OFFSET
             epos = get_position(uid)
-            entity_map[(epos.x, epos.y)] = code
+            # Cores are stationary — store permanently
+            if code == E_CORE or code == E_CORE + ENEMY_OFFSET:
+                entity_map[(epos.x, epos.y)] = code
+            else:
+                temp_entity_map[(epos.x, epos.y)] = code
 
     # ------------------------------------------------------------------
     # Entry point
@@ -454,6 +464,18 @@ class Player:
 
         self.goal = (gx, gy)
 
+
+    def update_goal_check(self, ct: Controller):
+        # If we are in distance^2 16 of the goal and the goal is not ore, we recalculate the goal as in our exploring algorithm.
+        if self.goal is None:
+            return
+        pos = ct.get_position()
+        goal_x, goal_y = self.goal
+        dist_sq = (pos.x - goal_x) ** 2 + (pos.y - goal_y) ** 2
+        if dist_sq <= 16 and not self._goal_is_ore:
+            self._recalc_goal = True
+
+
     def _run_harvester(self, ct: Controller):
         if self.goal is None or self._recalc_goal:
             self._calculate_goal(ct)
@@ -472,12 +494,13 @@ class Player:
 
         nxt = astar_next_step(pos.x, pos.y, goal_x, goal_y,
                                self.terrain_map, self.entity_map,
-                               map_w, map_h)
+                               map_w, map_h, self.temp_entity_map)
         if nxt is None:
             return
 
         move_pos = Position(nxt[0], nxt[1])
         move_dir = pos.direction_to(move_pos)
+        self.update_goal_check(ct)
 
         if ct.can_build_road(move_pos):
             ct.build_road(move_pos)
