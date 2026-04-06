@@ -31,7 +31,8 @@ cambc status
 ## Architecture
 
 - **`bots/`** -- Each subdirectory is a self-contained bot. A bot must have a `main.py` with a `Player` class exposing `def run(self, ct: Controller) -> None`.
-- **`bots/botclaude/`** -- Main production bot (~825 lines). Role-based economy/combat with marker communication, 5-phase strategy, BFS pathfinding.
+- **`bots/botclaude/`** -- Earlier production bot (~825 lines). Role-based economy/combat with marker communication, 5-phase strategy, BFS pathfinding.
+- **`bots/botv3/`** -- **Latest bot** (~1170 lines). Role-based (harvester/attacker/defender) with bulletin-board marker communication, A* pathfinding, conveyor chain building with merge support, bridge pathfinding, local map caching (terrain + entity layers), intermediate waypoints for long conveyor routes.
 - **`bots/botv1/`** -- Strategy planned in STRATEGY.md but no implementation yet.
 - **`bots/starter/`** -- Minimal reference bot (~60 lines).
 - **`maps/`** -- 41 map files (`.map26`), sizes 20x20 to 50x50, all rotationally/reflectionally symmetric.
