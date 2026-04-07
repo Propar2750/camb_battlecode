@@ -14,6 +14,7 @@ Marker encoding (2 bits of the u32 value):
   1 = harvester builder
   2 = attacker
   3 = defender
+  4 = scout
   0 = idle (no spawn this turn)
 """
 # DONE : Handle if another bot came and built a harvester while you were reaching there.
@@ -39,7 +40,8 @@ DIAGONALS = [
 ROLE_HARVESTER = 1
 ROLE_ATTACKER = 2
 ROLE_DEFENDER = 3
-VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER)
+ROLE_SCOUT = 4
+VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT)
 
 # ---------------------------------------------------------------------------
 # Entity codes (for local map entity layer)
@@ -142,7 +144,6 @@ EDGE_BRIDGE = 1    # bridge hop over walls (dist² ≤ 9)
 CONV_COST_EMPTY = 1
 CONV_COST_UNKNOWN = 2       # slightly penalize unexplored tiles
 CONV_COST_ROAD = 1
-CONV_COST_FRIENDLY_CONV = -1  # impassable — never route through existing friendly conveyors
 CONV_COST_BRIDGE = 7         # bridges are expensive but bypass walls
 CONV_COST_MERGE_PENALTY = 5  # extra cost when merging into existing chain
 
@@ -409,11 +410,12 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
             nx, ny = cur_x + ddx, cur_y + ddy
             if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
                 continue
-            tc = tile_cost(nx, ny)
-            if tc < 0:
-                continue
             if (nx, ny) in merge_tiles:
                 tc = CONV_COST_MERGE_PENALTY
+            else:
+                tc = tile_cost(nx, ny)
+                if tc < 0:
+                    continue
             ng = cg + tc
             ni = ny * map_w + nx
             if ng < g_score[ni]:
@@ -441,9 +443,12 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
                     nx, ny = cur_x + ddx, cur_y + ddy
                     if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
                         continue
-                    tc = tile_cost(nx, ny)
-                    if tc < 0:
-                        continue
+                    if (nx, ny) in merge_tiles:
+                        tc = CONV_COST_MERGE_PENALTY
+                    else:
+                        tc = tile_cost(nx, ny)
+                        if tc < 0:
+                            continue
                     if not _has_wall_between(cur_x, cur_y, nx, ny, terrain_map):
                         continue
                     ng = cg + CONV_COST_BRIDGE
@@ -505,6 +510,7 @@ class Player:
         self.num_spawned = 0
         self.num_harvesters_spawned = 0
         self.num_attackers_spawned = 0
+        self.num_scouts_spawned = 0
         self.spawn_queue = []
 
         # --- Local map ---
@@ -666,6 +672,11 @@ class Player:
             self.spawn_queue.extend([ROLE_HARVESTER] * needed)
             return
 
+        # Scouts (up to 2) when Ti > 900
+        if ti > 900 and self.num_scouts_spawned < 2:
+            needed = 2 - self.num_scouts_spawned
+            self.spawn_queue.extend([ROLE_SCOUT] * needed)
+
         # Additional harvesters (up to 8 total) when Ti > 1000
         if ti > 1000 and self.num_harvesters_spawned < 8:
             needed = 8 - self.num_harvesters_spawned
@@ -715,6 +726,8 @@ class Player:
                 self.num_harvesters_spawned += 1
             elif role == ROLE_ATTACKER:
                 self.num_attackers_spawned += 1
+            elif role == ROLE_SCOUT:
+                self.num_scouts_spawned += 1
             self.spawn_queue.pop(0)
 
     # ==================================================================
@@ -732,6 +745,8 @@ class Player:
             self._run_attacker(ct)
         elif self.role == ROLE_DEFENDER:
             self._run_defender(ct)
+        elif self.role == ROLE_SCOUT:
+            self._run_scout(ct)
 
     # ------------------------------------------------------------------
     # Bulletin reading
@@ -1232,6 +1247,10 @@ class Player:
             ct.build_road(move_pos)
         if ct.can_move(move_dir):
             ct.move(move_dir)
+
+    def _run_scout(self, ct: Controller):
+        """Scout role — placeholder. TODO: implement scouting logic."""
+        pass
 
     def _random_walk(self, ct: Controller):
         """Simple random walk — placeholder for real role logic."""
