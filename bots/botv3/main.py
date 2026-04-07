@@ -78,6 +78,11 @@ E_MARKER = 15
 
 ENEMY_OFFSET = 16  # add to base code for enemy entities
 
+# Module-level attacker coordination: maps (x, y) -> round_number when claimed.
+# All Player instances in the same process share this, enabling attackers to
+# avoid targeting the same conveyor.
+_atk_claimed_targets = {}  # type: dict[tuple[int,int], int]
+
 _ETYPE_TO_CODE = {
     EntityType.CORE: E_CORE,
     EntityType.BUILDER_BOT: E_BUILDER_BOT,
@@ -546,11 +551,19 @@ class Player:
         self._my_chain_tiles = set()  # tiles THIS bot built in current chain (avoid self-merge)
         self._walk_waypoint = None    # (x, y) walk target after building a bridge
 
+        # --- Attacker-only state ---
+        self._atk_enemy_core = None       # (x, y) computed enemy core position
+        self._atk_intermediate = None     # (x, y) current intermediate waypoint
+        self._atk_target = None           # (x, y) conveyor we're attacking
+        self._atk_phase = "travel"        # "travel" -> "attack"
+        self._atk_explore_dir = None      # exploration direction when no conveyors found
+
         # --- Scout-only state ---
         self._scout_candidates = []       # [(x, y, symmetry_code), ...]
         self._scout_candidate_idx = 0     # which candidate we're heading to
         self._scout_found_symmetry = None # symmetry code once enemy core found
         self._scout_reported = False      # True after marker placed
+        self._scout_intermediate = None   # (x, y) persistent intermediate waypoint
 
     # ------------------------------------------------------------------
     # One-time init
@@ -692,7 +705,7 @@ class Player:
             return
 
         # Scouts (up to 2) when Ti > 900
-        if ti > 1000 and self.num_scouts_spawned < 0:
+        if ti > 1000 and self.num_scouts_spawned < 2:
             needed = 2 - self.num_scouts_spawned
             self.spawn_queue.extend([ROLE_SCOUT] * needed)
 
@@ -701,8 +714,8 @@ class Player:
             needed = 8 - self.num_harvesters_spawned
             self.spawn_queue.extend([ROLE_HARVESTER] * needed)
 
-        # Attackers (up to 8) when Ti > 1500
-        if ti > 1500 and self.num_attackers_spawned < 0:
+        # Attackers (up to 8) when Ti > 1500 and symmetry is known
+        if ti > 1500 and self.num_attackers_spawned < 8 and self._known_symmetry != 0:
             needed = 8 - self.num_attackers_spawned
             self.spawn_queue.extend([ROLE_ATTACKER] * needed)
 
@@ -1296,15 +1309,174 @@ class Player:
                 return
             self._walk_waypoint = (target_x, target_y)
 
+    # ------------------------------------------------------------------
+    # Attacker helpers
+    # ------------------------------------------------------------------
+
+    def _compute_enemy_core(self, ct: Controller):
+        """Derive enemy core position from known symmetry (or assume rotation)."""
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        cx, cy = self.core_pos.x, self.core_pos.y
+        sym = self.known_symmetry if self.known_symmetry != 0 else SYM_ROTATION
+        if sym == SYM_ROTATION:
+            self._atk_enemy_core = (map_w - 1 - cx, map_h - 1 - cy)
+        elif sym == SYM_VERTICAL:
+            self._atk_enemy_core = (cx, map_h - 1 - cy)
+        elif sym == SYM_HORIZONTAL:
+            self._atk_enemy_core = (map_w - 1 - cx, cy)
+        else:
+            self._atk_enemy_core = (map_w - 1 - cx, map_h - 1 - cy)
+
+    def _attacker_move_toward(self, ct: Controller, gx, gy):
+        """Move toward (gx, gy) using A* with intermediate waypoints."""
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+
+        # Reset intermediate goal if we're close enough to it
+        if self._atk_intermediate is not None:
+            ix, iy = self._atk_intermediate
+            if (px - ix) ** 2 + (py - iy) ** 2 <= 4:
+                self._atk_intermediate = None
+
+        # Compute intermediate waypoint if far from final goal
+        target_x, target_y = gx, gy
+        manhattan = abs(px - gx) + abs(py - gy)
+        if manhattan > 10:
+            if self._atk_intermediate is None:
+                dx = gx - px
+                dy = gy - py
+                mag = max(abs(dx), abs(dy), 1)
+                self._atk_intermediate = (
+                    max(0, min(map_w - 1, px + round(dx * 10 / mag))),
+                    max(0, min(map_h - 1, py + round(dy * 10 / mag))),
+                )
+            target_x, target_y = self._atk_intermediate
+
+        nxt = astar_next_step(px, py, target_x, target_y,
+                              self.terrain_map, self.entity_map,
+                              map_w, map_h, self.temp_entity_map)
+        if nxt:
+            move_pos = Position(nxt[0], nxt[1])
+            move_dir = pos.direction_to(move_pos)
+            if ct.can_build_road(move_pos):
+                ct.build_road(move_pos)
+            if ct.can_move(move_dir):
+                ct.move(move_dir)
+
+    def _set_target(self, ct: Controller):
+        """Find an unclaimed enemy conveyor near the enemy core to attack."""
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        cur_round = ct.get_current_round()
+
+        # Purge stale claims (> 20 rounds old)
+        stale = [k for k, v in _atk_claimed_targets.items() if cur_round - v > 20]
+        for k in stale:
+            del _atk_claimed_targets[k]
+
+        # Release our old claim if we're re-targeting
+        if self._atk_target is not None and self._atk_target in _atk_claimed_targets:
+            del _atk_claimed_targets[self._atk_target]
+        self._atk_target = None
+
+        # Scan entity_map for enemy conveyors (including armoured and splitters)
+        enemy_conveyors = []
+        enemy_conv_codes = frozenset((
+            E_CONVEYOR + ENEMY_OFFSET,
+            E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
+            E_SPLITTER + ENEMY_OFFSET,
+        ))
+        for (ex, ey), ecode in self.entity_map.items():
+            if ecode in enemy_conv_codes:
+                if (ex, ey) not in _atk_claimed_targets:
+                    dist = (px - ex) ** 2 + (py - ey) ** 2
+                    enemy_conveyors.append((dist, ex, ey))
+
+        if enemy_conveyors:
+            enemy_conveyors.sort()
+            _, tx, ty = enemy_conveyors[0]
+            self._atk_target = (tx, ty)
+            _atk_claimed_targets[(tx, ty)] = cur_round
+            self._atk_explore_dir = None
+        else:
+            # No conveyors found — explore around enemy core
+            self._atk_target = None
+            if self._atk_explore_dir is None:
+                self._atk_explore_dir = random.choice(DIRECTIONS).delta()
+
     def _run_attacker(self, ct: Controller):
-        # Stub: walks south indefinitely. TODO: implement real attack logic
-        move_dir = Direction.SOUTH 
-        move_pos = ct.get_position().add(move_dir)
-        # we need to place a conveyor or road to stand on, before we can move onto a tile
-        if ct.can_build_road(move_pos):
-            ct.build_road(move_pos)
-        if ct.can_move(move_dir):
-            ct.move(move_dir)
+        """Attacker: navigate to enemy core, then destroy enemy conveyors."""
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        cur_round = ct.get_current_round()
+
+        # First call: compute enemy core position
+        if self._atk_enemy_core is None:
+            self._compute_enemy_core(ct)
+
+        ecx, ecy = self._atk_enemy_core
+
+        # --- TRAVEL phase: move toward enemy core ---
+        if self._atk_phase == "travel":
+            dist_sq = (px - ecx) ** 2 + (py - ecy) ** 2
+            if dist_sq <= 50:
+                self._atk_phase = "attack"
+                self._atk_intermediate = None
+            else:
+                self._attacker_move_toward(ct, ecx, ecy)
+                return
+
+        # --- ATTACK phase: find and destroy enemy conveyors ---
+        # Check if current target still exists
+        if self._atk_target is not None:
+            tx, ty = self._atk_target
+            ecode = self.entity_map.get((tx, ty), E_NONE)
+            enemy_conv_codes = frozenset((
+                E_CONVEYOR + ENEMY_OFFSET,
+                E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
+                E_SPLITTER + ENEMY_OFFSET,
+            ))
+            # If we can see the target tile and it's no longer an enemy conveyor, reset
+            if ct.is_in_vision(Position(tx, ty)) and ecode not in enemy_conv_codes:
+                if self._atk_target in _atk_claimed_targets:
+                    del _atk_claimed_targets[self._atk_target]
+                self._atk_target = None
+
+        # Acquire target if needed
+        if self._atk_target is None:
+            self._set_target(ct)
+
+        if self._atk_target is not None:
+            tx, ty = self._atk_target
+            target_pos = Position(tx, ty)
+            dist_sq = (px - tx) ** 2 + (py - ty) ** 2
+
+            # Refresh claim
+            _atk_claimed_targets[(tx, ty)] = cur_round
+
+            if dist_sq <= 2:
+                # In attack range — fire at the target position
+                if ct.can_fire(target_pos):
+                    ct.fire(target_pos)
+                    return
+            # Move closer to target
+            self._attacker_move_toward(ct, tx, ty)
+        else:
+            # No target found — explore around enemy core
+            if self._atk_explore_dir is None:
+                self._atk_explore_dir = random.choice(DIRECTIONS).delta()
+            map_w = ct.get_map_width()
+            map_h = ct.get_map_height()
+            dx, dy = self._atk_explore_dir
+            ex = max(0, min(map_w - 1, px + dx * 8))
+            ey = max(0, min(map_h - 1, py + dy * 8))
+            self._attacker_move_toward(ct, ex, ey)
+            # Change explore direction when close to target
+            if (px - ex) ** 2 + (py - ey) ** 2 <= 4:
+                self._atk_explore_dir = random.choice(DIRECTIONS).delta()
 
     def _run_defender(self, ct: Controller):
         # Stub: walks east indefinitely. TODO: implement real defense logic
@@ -1383,7 +1555,6 @@ class Player:
 
     def _scout_return_and_report(self, ct, pos, map_w, map_h):
         """Navigate back to core and overwrite bulletin marker with symmetry."""
-        core_x, core_y = self.core_pos.x, self.core_pos.y
         marker_value = self._scout_found_symmetry << 3  # role bits = 0 (scout report)
 
         # If bulletin tile is in range, place the marker
@@ -1394,25 +1565,34 @@ class Player:
                 self._scout_reported = True
                 return
 
-        # Not near bulletin yet — navigate back toward core
-        self._scout_move_toward(ct, pos, core_x, core_y, map_w, map_h)
+        # Navigate toward the bulletin tile directly (not the core)
+        self._scout_move_toward(ct, pos, self.bulletin_tile.x, self.bulletin_tile.y, map_w, map_h)
 
     def _scout_move_toward(self, ct, pos, gx, gy, map_w, map_h):
-        """Move toward (gx, gy) using A*, with intermediate waypoint if far away."""
+        """Move toward (gx, gy) using A*, with persistent intermediate waypoint."""
         px, py = pos.x, pos.y
-        target_x, target_y = gx, gy
 
-        # If manhattan distance > 10, use an intermediate waypoint ~10 tiles toward goal
+        # Reset intermediate waypoint if we've reached it
+        if self._scout_intermediate is not None:
+            ix, iy = self._scout_intermediate
+            if (px - ix) ** 2 + (py - iy) ** 2 <= 4:
+                self._scout_intermediate = None
+
+        # Compute intermediate waypoint if far from final goal
+        target_x, target_y = gx, gy
         manhattan = abs(px - gx) + abs(py - gy)
         if manhattan > 10:
-            dx = gx - px
-            dy = gy - py
-            mag = max(abs(dx), abs(dy), 1)
-            target_x = px + round(dx * 10 / mag)
-            target_y = py + round(dy * 10 / mag)
-            # Clamp to map bounds
-            target_x = max(0, min(map_w - 1, target_x))
-            target_y = max(0, min(map_h - 1, target_y))
+            if self._scout_intermediate is None:
+                dx = gx - px
+                dy = gy - py
+                mag = max(abs(dx), abs(dy), 1)
+                self._scout_intermediate = (
+                    max(0, min(map_w - 1, px + round(dx * 10 / mag))),
+                    max(0, min(map_h - 1, py + round(dy * 10 / mag))),
+                )
+            target_x, target_y = self._scout_intermediate
+        else:
+            self._scout_intermediate = None
 
         nxt = astar_next_step(px, py, target_x, target_y,
                                self.terrain_map, self.entity_map,
@@ -1424,6 +1604,19 @@ class Player:
                 ct.build_road(move_pos)
             if ct.can_move(move_dir):
                 ct.move(move_dir)
+        else:
+            # A* failed — try a random passable direction to get unstuck
+            dirs = list(DIRECTIONS)
+            random.shuffle(dirs)
+            for d in dirs:
+                move_pos = pos.add(d)
+                if ct.can_build_road(move_pos):
+                    ct.build_road(move_pos)
+                if ct.can_move(d):
+                    ct.move(d)
+                    # Reset intermediate so it recalculates from new position
+                    self._scout_intermediate = None
+                    break
 
     def _random_walk(self, ct: Controller):
         """Simple random walk — placeholder for real role logic."""
