@@ -357,7 +357,23 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
     push = heapq.heappush
     pop = heapq.heappop
     h_cx, h_cy = cx, cy  # heuristic target (core center)
-    heap = [(abs(sx - h_cx) + abs(sy - h_cy), 0, sx, sy)]
+
+    # Heuristic: min of manhattan-to-core and manhattan-to-nearest-merge-tile
+    # Keep only the closest merge tiles to the start to limit per-call cost
+    if merge_tiles:
+        _mt_list = sorted(merge_tiles, key=lambda t: abs(t[0] - sx) + abs(t[1] - sy))[:8]
+        def _h(x, y):
+            d = abs(x - h_cx) + abs(y - h_cy)
+            for mx, my in _mt_list:
+                md = abs(x - mx) + abs(y - my)
+                if md < d:
+                    d = md
+            return d
+    else:
+        def _h(x, y):
+            return abs(x - h_cx) + abs(y - h_cy)
+
+    heap = [(_h(sx, sy), 0, sx, sy)]
     counter = 1
     expansions = 0
 
@@ -400,7 +416,7 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
             return path, is_merge
 
         cg = g_score[ci]
-        if f > cg + abs(cur_x - h_cx) + abs(cur_y - h_cy):
+        if f > cg + _h(cur_x, cur_y):
             continue  # stale heap entry
 
         # --- Cardinal conveyor edges ---
@@ -419,7 +435,7 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
                 g_score[ni] = ng
                 cf_parent[ni] = ci
                 cf_is_bridge[ni] = 0
-                push(heap, (ng + abs(nx - h_cx) + abs(ny - h_cy), counter, nx, ny))
+                push(heap, (ng + _h(nx, ny), counter, nx, ny))
                 counter += 1
 
         # --- Bridge edges (skip if no adjacent wall) ---
@@ -451,7 +467,7 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
                         g_score[ni] = ng
                         cf_parent[ni] = ci
                         cf_is_bridge[ni] = 1
-                        push(heap, (ng + abs(nx - h_cx) + abs(ny - h_cy), counter, nx, ny))
+                        push(heap, (ng + _h(nx, ny), counter, nx, ny))
                         counter += 1
 
     return None, False
@@ -502,6 +518,9 @@ class Player:
         # --- Core-only ---
         self.spawn_order = []
         self.num_spawned = 0
+        self.num_harvesters_spawned = 0
+        self.num_attackers_spawned = 0
+        self.spawn_queue = []
 
         # --- Local map ---
         self.my_team = None
@@ -649,10 +668,28 @@ class Player:
     #  CORE
     # ==================================================================
 
-    def _decide_role(self, ct: Controller) -> int:
-        # Placeholder text
-        return VALID_ROLES[0]
-        # TODO : ADD real logic 
+    def _refresh_spawn_queue(self, ct: Controller):
+        """Rebuild spawn queue based on current resources and spawn counts.
+        First 4 spawns are always harvesters (no resource gate).
+        After that, resource thresholds control additional spawns."""
+        self.spawn_queue.clear()
+        ti, _ax = ct.get_global_resources()
+
+        # Initial 4 harvesters spawn unconditionally
+        if self.num_harvesters_spawned < 4:
+            needed = 4 - self.num_harvesters_spawned
+            self.spawn_queue.extend([ROLE_HARVESTER] * needed)
+            return
+
+        # Additional harvesters (up to 8 total) when Ti > 1000
+        if ti > 1000 and self.num_harvesters_spawned < 8:
+            needed = 8 - self.num_harvesters_spawned
+            self.spawn_queue.extend([ROLE_HARVESTER] * needed)
+
+        # Attackers (up to 8) when Ti > 1500
+        if ti > 1500 and self.num_attackers_spawned < 8:
+            needed = 8 - self.num_attackers_spawned
+            self.spawn_queue.extend([ROLE_ATTACKER] * needed)
 
     def _pick_spawn_direction(self, ct: Controller):
         """Next available spawn direction, or None."""
@@ -666,26 +703,34 @@ class Player:
         return None
 
     def _run_core(self, ct: Controller):
-        """Core logic: spawn one builder bot per direction (N/E/S/W), writing its
-        assigned role to the bulletin board before each spawn."""
-        if self.num_spawned >= len(self.spawn_order):
+        """Core logic: maintain a spawn queue and spawn one bot per round."""
+        self._refresh_spawn_queue(ct)
+
+        if not self.spawn_queue:
             return
 
-        can_act = ct.get_action_cooldown() == 0
-        if not can_act:
+        if ct.get_action_cooldown() != 0:
             return
 
-        # Spawn in the next direction in order
-        spawn_dir = self.spawn_order[self.num_spawned]
+        role = self.spawn_queue[0]
+
+        spawn_dir = self._pick_spawn_direction(ct)
+        if spawn_dir is None:
+            return
+
         spawn_pos = self.core_pos.add(spawn_dir)
 
-        role = self._decide_role(ct)
         if ct.can_place_marker(self.bulletin_tile):
             ct.place_marker(self.bulletin_tile, role)
 
         if ct.can_spawn(spawn_pos):
             ct.spawn_builder(spawn_pos)
-        self.num_spawned += 1
+            self.num_spawned += 1
+            if role == ROLE_HARVESTER:
+                self.num_harvesters_spawned += 1
+            elif role == ROLE_ATTACKER:
+                self.num_attackers_spawned += 1
+            self.spawn_queue.pop(0)
 
     # ==================================================================
     #  BOT
