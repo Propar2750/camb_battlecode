@@ -43,6 +43,15 @@ ROLE_DEFENDER = 3
 ROLE_SCOUT = 4
 VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT)
 
+# Symmetry types (stored in bottom 2 bits of scout marker)
+SYM_ROTATION = 1    # 180° rotation: (W-1-x, H-1-y)
+SYM_VERTICAL = 2    # vertical (top-bottom) reflection: (x, H-1-y)
+SYM_HORIZONTAL = 3  # horizontal (left-right) reflection: (W-1-x, y)
+
+# Scout marker encoding: bits 4-2 = role (100 = 4), bits 1-0 = symmetry
+# Value = (role << 2) | symmetry.  Role markers (1-4) never overlap.
+SCOUT_MARKER_BASE = ROLE_SCOUT << 2  # 16
+
 # ---------------------------------------------------------------------------
 # Entity codes (for local map entity layer)
 # ---------------------------------------------------------------------------
@@ -396,9 +405,6 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
                     path.append((nx, ny, EDGE_CONVEYOR))
                     ni = pi
             path.reverse()
-            # For merge: remove the merge tile from path — bot should NOT build on it
-            if is_merge and path and path[-1][0] == cur_x and path[-1][1] == cur_y:
-                path.pop()
             return path, is_merge
 
         cg = g_score[ci]
@@ -512,6 +518,7 @@ class Player:
         self.num_attackers_spawned = 0
         self.num_scouts_spawned = 0
         self.spawn_queue = []
+        self._wait_turn = False        # True = skip one turn after spawn so bot can read bulletin
 
         # --- Local map ---
         self.my_team = None
@@ -535,6 +542,12 @@ class Player:
         self._is_merge_chain = False  # True if chain will merge into an existing conveyor
         self._my_chain_tiles = set()  # tiles THIS bot built in current chain (avoid self-merge)
         self._walk_waypoint = None    # (x, y) walk target after building a bridge
+
+        # --- Scout-only state ---
+        self._scout_candidates = []       # [(x, y, symmetry_code), ...]
+        self._scout_candidate_idx = 0     # which candidate we're heading to
+        self._scout_found_symmetry = None # symmetry code once enemy core found
+        self._scout_reported = False      # True after marker placed
 
     # ------------------------------------------------------------------
     # One-time init
@@ -572,6 +585,9 @@ class Player:
             self.forbidden_tiles.add(
                 (self.bulletin_tile.x, self.bulletin_tile.y)
             )
+
+            # Read role immediately on spawn (before core can overwrite next round)
+            self._read_bulletin(ct)
 
     # ------------------------------------------------------------------
     # Local map
@@ -673,7 +689,7 @@ class Player:
             return
 
         # Scouts (up to 2) when Ti > 900
-        if ti > 900 and self.num_scouts_spawned < 2:
+        if ti > 0 and self.num_scouts_spawned < 2:
             needed = 2 - self.num_scouts_spawned
             self.spawn_queue.extend([ROLE_SCOUT] * needed)
 
@@ -699,13 +715,21 @@ class Player:
         return None
 
     def _run_core(self, ct: Controller):
-        """Core logic: maintain a spawn queue and spawn one bot per round."""
+        """Core logic: spawn one bot every two rounds.
+        Round N  : place marker + spawn bot.
+        Round N+1: skip (let the bot read its marker).
+        Round N+2: place next marker + spawn next bot."""
         self._refresh_spawn_queue(ct)
 
         if not self.spawn_queue:
             return
 
         if ct.get_action_cooldown() != 0:
+            return
+
+        # After spawning, wait one turn so the bot can read the bulletin
+        if self._wait_turn:
+            self._wait_turn = False
             return
 
         role = self.spawn_queue[0]
@@ -721,6 +745,7 @@ class Player:
 
         if ct.can_spawn(spawn_pos):
             ct.spawn_builder(spawn_pos)
+            self._wait_turn = True
             self.num_spawned += 1
             if role == ROLE_HARVESTER:
                 self.num_harvesters_spawned += 1
@@ -735,7 +760,7 @@ class Player:
     # ==================================================================
 
     def _run_bot(self, ct: Controller):
-        # Read bulletin once on first run
+        # Fallback: if role wasn't read during init (e.g., bulletin not in vision)
         if self.role is None:
             self._read_bulletin(ct)
 
@@ -1113,8 +1138,8 @@ class Player:
                 self._my_chain_tiles.add((px, py))
                 self._conveyor_path = None
                 self._conveyor_cache_pos = None
-                # If at real goal (core-adjacent) or merge endpoint, chain is complete
-                if len(path) == 0 and (not using_intermediate or self._is_merge_chain):
+                # If at real goal (core-adjacent), chain is complete
+                if len(path) == 0 and not using_intermediate:
                     self._conveyor_mode = False
                     self._is_merge_chain = False
                     self._my_chain_tiles = set()
@@ -1122,6 +1147,17 @@ class Player:
                     self._recalc_goal = True
                     self._goal_is_ore = False
                     return
+                # Merge: last remaining tile is the existing conveyor — chain complete
+                if self._is_merge_chain and len(path) == 1:
+                    merge_x, merge_y = path[0][0], path[0][1]
+                    if self.entity_map.get((merge_x, merge_y), E_NONE) == E_CONVEYOR:
+                        self._conveyor_mode = False
+                        self._is_merge_chain = False
+                        self._my_chain_tiles = set()
+                        self._walk_waypoint = None
+                        self._recalc_goal = True
+                        self._goal_is_ore = False
+                        return
                 # Fix 3a: After building conveyor, also try to move forward
                 if len(path) > 0 and path[0][2] == EDGE_CONVEYOR:
                     step_x, step_y = path[0][0], path[0][1]
@@ -1226,6 +1262,16 @@ class Player:
         # Build bridge
         if ct.can_build_bridge(bridge_pos, target_pos):
             ct.build_bridge(bridge_pos, target_pos)
+            # If bridge target is an existing friendly conveyor, chain is complete
+            target_ent = self.entity_map.get((target_x, target_y), E_NONE)
+            if target_ent == E_CONVEYOR and (target_x, target_y) not in self._my_chain_tiles:
+                self._conveyor_mode = False
+                self._is_merge_chain = False
+                self._my_chain_tiles = set()
+                self._walk_waypoint = None
+                self._recalc_goal = True
+                self._goal_is_ore = False
+                return
             self._walk_waypoint = (target_x, target_y)
 
     def _run_attacker(self, ct: Controller):
@@ -1249,8 +1295,130 @@ class Player:
             ct.move(move_dir)
 
     def _run_scout(self, ct: Controller):
-        """Scout role — placeholder. TODO: implement scouting logic."""
-        pass
+        """Scout role — visit candidate enemy core positions, report symmetry via marker."""
+        pos = ct.get_position()
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+
+        # --- Phase 0: already reported, idle ---
+        if self._scout_reported:
+            return
+
+        # --- Phase 1: init candidates on first call ---
+        if not self._scout_candidates:
+            cx, cy = self.core_pos.x, self.core_pos.y
+            raw = [
+                (map_w - 1 - cx, map_h - 1 - cy, SYM_ROTATION),
+                (cx, map_h - 1 - cy, SYM_VERTICAL),
+                (map_w - 1 - cx, cy, SYM_HORIZONTAL),
+            ]
+            seen = set()
+            deduped = []
+            for x, y, sym in raw:
+                if (x, y) not in seen:
+                    seen.add((x, y))
+                    deduped.append((x, y, sym))
+            deduped.sort(key=lambda c: (c[0] - cx) ** 2 + (c[1] - cy) ** 2)
+            self._scout_candidates = deduped
+            self._scout_candidate_idx = 0
+
+        # --- Every round: scan for enemy core in vision ---
+        if self._scout_found_symmetry is None:
+            for uid in ct.get_nearby_units():
+                if (ct.get_entity_type(uid) == EntityType.CORE
+                        and ct.get_team(uid) != self.my_team):
+                    enemy_pos = ct.get_position(uid)
+                    # Match to a candidate to determine symmetry
+                    for x, y, sym in self._scout_candidates:
+                        if enemy_pos.x == x and enemy_pos.y == y:
+                            self._scout_found_symmetry = sym
+                            break
+                    else:
+                        self._scout_found_symmetry = SYM_ROTATION
+                    break
+
+        # --- Phase 3: return to core and place marker ---
+        if self._scout_found_symmetry is not None:
+            self._scout_return_and_report(ct, pos, map_w, map_h)
+            return
+
+        # --- Phase 2: travel toward current candidate ---
+        if self._scout_candidate_idx >= len(self._scout_candidates):
+            return  # all candidates checked, no core found (shouldn't happen)
+
+        gx, gy, _sym = self._scout_candidates[self._scout_candidate_idx]
+
+        # If current candidate is within vision and no enemy core found, skip to next
+        dist_sq = (pos.x - gx) ** 2 + (pos.y - gy) ** 2
+        if dist_sq <= 20:  # builder bot vision radius²
+            self._scout_candidate_idx += 1
+            if self._scout_candidate_idx >= len(self._scout_candidates):
+                return
+            gx, gy, _sym = self._scout_candidates[self._scout_candidate_idx]
+
+        # Navigate toward candidate (with intermediate waypoint for long distances)
+        self._scout_move_toward(ct, pos, gx, gy, map_w, map_h)
+
+    def _scout_return_and_report(self, ct, pos, map_w, map_h):
+        """Navigate back to core and place scout marker on a nearby tile."""
+        core_x, core_y = self.core_pos.x, self.core_pos.y
+        marker_value = SCOUT_MARKER_BASE | self._scout_found_symmetry
+
+        # If near core, try to place marker on a non-conveyor tile
+        dist_to_core = (pos.x - core_x) ** 2 + (pos.y - core_y) ** 2
+        if dist_to_core <= 20:  # within vision of core
+            # Find nearest tile we can place a marker on (within action radius²=2)
+            best_tile = None
+            best_dist = float('inf')
+            for dx in range(-2, 3):
+                for dy in range(-2, 3):
+                    if dx * dx + dy * dy > 2:
+                        continue
+                    tx, ty = pos.x + dx, pos.y + dy
+                    if tx < 0 or tx >= map_w or ty < 0 or ty >= map_h:
+                        continue
+                    tile_pos = Position(tx, ty)
+                    if ct.can_place_marker(tile_pos):
+                        d = (tx - core_x) ** 2 + (ty - core_y) ** 2
+                        if d < best_dist:
+                            best_dist = d
+                            best_tile = tile_pos
+
+            if best_tile is not None:
+                ct.place_marker(best_tile, marker_value)
+                self._scout_reported = True
+                return
+
+        # Not near core yet — navigate back (with intermediate waypoint)
+        self._scout_move_toward(ct, pos, core_x, core_y, map_w, map_h)
+
+    def _scout_move_toward(self, ct, pos, gx, gy, map_w, map_h):
+        """Move toward (gx, gy) using A*, with intermediate waypoint if far away."""
+        px, py = pos.x, pos.y
+        target_x, target_y = gx, gy
+
+        # If manhattan distance > 10, use an intermediate waypoint ~10 tiles toward goal
+        manhattan = abs(px - gx) + abs(py - gy)
+        if manhattan > 10:
+            dx = gx - px
+            dy = gy - py
+            mag = max(abs(dx), abs(dy), 1)
+            target_x = px + round(dx * 10 / mag)
+            target_y = py + round(dy * 10 / mag)
+            # Clamp to map bounds
+            target_x = max(0, min(map_w - 1, target_x))
+            target_y = max(0, min(map_h - 1, target_y))
+
+        nxt = astar_next_step(px, py, target_x, target_y,
+                               self.terrain_map, self.entity_map,
+                               map_w, map_h, self.temp_entity_map)
+        if nxt:
+            move_pos = Position(nxt[0], nxt[1])
+            move_dir = pos.direction_to(move_pos)
+            if ct.can_build_road(move_pos):
+                ct.build_road(move_pos)
+            if ct.can_move(move_dir):
+                ct.move(move_dir)
 
     def _random_walk(self, ct: Controller):
         """Simple random walk — placeholder for real role logic."""
