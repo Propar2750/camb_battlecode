@@ -358,22 +358,7 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
     pop = heapq.heappop
     h_cx, h_cy = cx, cy  # heuristic target (core center)
 
-    # Heuristic: min of manhattan-to-core and manhattan-to-nearest-merge-tile
-    # Keep only the closest merge tiles to the start to limit per-call cost
-    if merge_tiles:
-        _mt_list = sorted(merge_tiles, key=lambda t: abs(t[0] - sx) + abs(t[1] - sy))[:8]
-        def _h(x, y):
-            d = abs(x - h_cx) + abs(y - h_cy)
-            for mx, my in _mt_list:
-                md = abs(x - mx) + abs(y - my)
-                if md < d:
-                    d = md
-            return d
-    else:
-        def _h(x, y):
-            return abs(x - h_cx) + abs(y - h_cy)
-
-    heap = [(_h(sx, sy), 0, sx, sy)]
+    heap = [(abs(sx - h_cx) + abs(sy - h_cy), 0, sx, sy)]
     counter = 1
     expansions = 0
 
@@ -416,7 +401,7 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
             return path, is_merge
 
         cg = g_score[ci]
-        if f > cg + _h(cur_x, cur_y):
+        if f > cg + abs(cur_x - h_cx) + abs(cur_y - h_cy):
             continue  # stale heap entry
 
         # --- Cardinal conveyor edges ---
@@ -435,7 +420,7 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
                 g_score[ni] = ng
                 cf_parent[ni] = ci
                 cf_is_bridge[ni] = 0
-                push(heap, (ng + _h(nx, ny), counter, nx, ny))
+                push(heap, (ng + abs(nx - h_cx) + abs(ny - h_cy), counter, nx, ny))
                 counter += 1
 
         # --- Bridge edges (skip if no adjacent wall) ---
@@ -467,7 +452,7 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
                         g_score[ni] = ng
                         cf_parent[ni] = ci
                         cf_is_bridge[ni] = 1
-                        push(heap, (ng + _h(nx, ny), counter, nx, ny))
+                        push(heap, (ng + abs(nx - h_cx) + abs(ny - h_cy), counter, nx, ny))
                         counter += 1
 
     return None, False
