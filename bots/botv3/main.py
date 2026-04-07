@@ -742,6 +742,8 @@ class Player:
                 ent = self.entity_map.get((tx, ty), E_NONE)
                 if ent == E_HARVESTER or ent == E_HARVESTER + ENEMY_OFFSET:
                     continue
+                if self.temp_entity_map.get((tx, ty), E_NONE) == E_BUILDER_BOT:
+                    continue
                 dist = (tx - pos.x) ** 2 + (ty - pos.y) ** 2
                 if dist < best_dist:
                     best_dist = dist
@@ -857,6 +859,10 @@ class Player:
             if ent == E_HARVESTER:
                 self._goal_is_ore = False
                 self.unreachable_tiles.add(self.goal)
+                self._recalc_goal = True
+                return
+            if self.temp_entity_map.get((ore_x, ore_y), E_NONE) == E_BUILDER_BOT:
+                self._goal_is_ore = False
                 self._recalc_goal = True
                 return
             dx, dy = ore_x - pos.x, ore_y - pos.y
