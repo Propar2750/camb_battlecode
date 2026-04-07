@@ -1068,6 +1068,14 @@ class Player:
 
         if ct.can_build_road(move_pos):
             ct.build_road(move_pos)
+        elif not ct.can_move(move_dir):
+            # Can't build road and can't move — check if insufficient funds
+            ti, _ax = ct.get_global_resources()
+            road_ti, road_ax = ct.get_road_cost()
+            if ti < road_ti or _ax < road_ax:
+                if self._stuck_count > 0:
+                    self._stuck_count -= 1
+            return
         if ct.can_move(move_dir):
             ct.move(move_dir)
 
