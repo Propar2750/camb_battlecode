@@ -553,6 +553,8 @@ class Player:
         self.unreachable_tiles = set()  # tiles A* failed to reach — skipped in goal selection
         self.goal = None              # (x, y) current navigation target
         self._recalc_goal = False     # flag: recalculate goal next tick
+        self._stuck_pos = None        # last recorded position for stuck detection
+        self._stuck_count = 0         # rounds spent at the same position
         self._goal_is_ore = False     # True when goal is a titanium tile (not just exploring)
         # Conveyor chain state (active when _conveyor_mode is True)
         self._conveyor_mode = False   # True while building conveyor chain back to core
@@ -878,14 +880,32 @@ class Player:
 
         gx, gy = pos.x, pos.y
         n = 0
+        all_explored = True
         while True:
             nx, ny = gx + dx, gy + dy
             if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
                 break
             gx, gy = nx, ny
+            if (gx, gy) not in self.terrain_map:
+                all_explored = False
             n += 1
             if n > 10:
                 break
+
+        # Direction fully explored or no room — pick a new one
+        if all_explored or n == 0:
+            self.init_dir = self._least_explored_dir(ct)
+            dx, dy = self.init_dir
+            gx, gy = pos.x, pos.y
+            n = 0
+            while True:
+                nx, ny = gx + dx, gy + dy
+                if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                    break
+                gx, gy = nx, ny
+                n += 1
+                if n > 10:
+                    break
 
         self.goal = (gx, gy)
 
@@ -958,12 +978,23 @@ class Player:
             self._run_conveyor_build(ct)
             return
 
+        # --- Stuck detection ---
+        pos = ct.get_position()
+        cur = (pos.x, pos.y)
+        if cur == self._stuck_pos:
+            self._stuck_count += 1
+        else:
+            self._stuck_pos = cur
+            self._stuck_count = 0
+        if self._stuck_count >= 8:
+            self.init_dir = self._least_explored_dir(ct)
+            self._recalc_goal = True
+            self._stuck_count = 0
+
         #TODO : Change logic to recalculate goal when you see an ore in the way
         if self.goal is None or self._recalc_goal:
             self._calculate_goal(ct)
             self._recalc_goal = False
-
-        pos = ct.get_position()
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
         goal_x, goal_y = self.goal
@@ -1026,6 +1057,8 @@ class Player:
                                map_w, map_h, self.temp_entity_map)
         if nxt is None:
             self.unreachable_tiles.add(self.goal)
+            if not self._goal_is_ore:
+                self.init_dir = self._least_explored_dir(ct)
             self._recalc_goal = True
             return
 
