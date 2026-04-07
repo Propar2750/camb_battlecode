@@ -43,14 +43,15 @@ ROLE_DEFENDER = 3
 ROLE_SCOUT = 4
 VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT)
 
-# Symmetry types (stored in bottom 2 bits of scout marker)
+# Symmetry types (stored in bits 3-4 of bulletin marker)
 SYM_ROTATION = 1    # 180° rotation: (W-1-x, H-1-y)
 SYM_VERTICAL = 2    # vertical (top-bottom) reflection: (x, H-1-y)
 SYM_HORIZONTAL = 3  # horizontal (left-right) reflection: (W-1-x, y)
 
-# Scout marker encoding: bits 4-2 = role (100 = 4), bits 1-0 = symmetry
-# Value = (role << 2) | symmetry.  Role markers (1-4) never overlap.
-SCOUT_MARKER_BASE = ROLE_SCOUT << 2  # 16
+# Bulletin marker encoding:
+#   bits 0-2: role (1-4), 0 = scout report (no role)
+#   bits 3-4: symmetry (0 = unknown, 1-3 = see SYM_* above)
+# Value = (symmetry << 3) | role
 
 # ---------------------------------------------------------------------------
 # Entity codes (for local map entity layer)
@@ -519,6 +520,7 @@ class Player:
         self.num_scouts_spawned = 0
         self.spawn_queue = []
         self._wait_turn = False        # True = skip one turn after spawn so bot can read bulletin
+        self._known_symmetry = 0       # 0 = unknown, 1-3 = SYM_* (learned from scout)
 
         # --- Local map ---
         self.my_team = None
@@ -527,7 +529,8 @@ class Player:
         self.terrain_map = {}  # dict[(x,y)] -> terrain code (T_*)
 
         # --- Bot-only state ---
-        self.role = None              # ROLE_HARVESTER / ROLE_ATTACKER / ROLE_DEFENDER
+        self.role = None              # ROLE_HARVESTER / ROLE_ATTACKER / ROLE_DEFENDER / ROLE_SCOUT
+        self.known_symmetry = 0       # 0 = unknown, 1-3 = SYM_* (decoded from bulletin)
         self.init_dir = (0, 0)        # exploration direction (away from core at spawn)
         self.forbidden_tiles = set()  # tiles we must never build on (e.g., bulletin tile)
         self.unreachable_tiles = set()  # tiles A* failed to reach — skipped in goal selection
@@ -689,7 +692,7 @@ class Player:
             return
 
         # Scouts (up to 2) when Ti > 900
-        if ti > 0 and self.num_scouts_spawned < 2:
+        if ti > 1000 and self.num_scouts_spawned < 0:
             needed = 2 - self.num_scouts_spawned
             self.spawn_queue.extend([ROLE_SCOUT] * needed)
 
@@ -699,7 +702,7 @@ class Player:
             self.spawn_queue.extend([ROLE_HARVESTER] * needed)
 
         # Attackers (up to 8) when Ti > 1500
-        if ti > 1500 and self.num_attackers_spawned < 8:
+        if ti > 1500 and self.num_attackers_spawned < 0:
             needed = 8 - self.num_attackers_spawned
             self.spawn_queue.extend([ROLE_ATTACKER] * needed)
 
@@ -718,7 +721,20 @@ class Player:
         """Core logic: spawn one bot every two rounds.
         Round N  : place marker + spawn bot.
         Round N+1: skip (let the bot read its marker).
-        Round N+2: place next marker + spawn next bot."""
+        Round N+2: place next marker + spawn next bot.
+        Bulletin encoding: (symmetry << 3) | role."""
+        # Check bulletin for scout report (role bits = 0, symmetry bits set)
+        if self._known_symmetry == 0:
+            bid = ct.get_tile_building_id(self.bulletin_tile)
+            if bid is not None:
+                if (ct.get_entity_type(bid) == EntityType.MARKER
+                        and ct.get_team(bid) == ct.get_team()):
+                    val = ct.get_marker_value(bid)
+                    sym = (val >> 3) & 0b11
+                    role_bits = val & 0b111
+                    if sym != 0 and role_bits == 0:
+                        self._known_symmetry = sym
+
         self._refresh_spawn_queue(ct)
 
         if not self.spawn_queue:
@@ -733,6 +749,7 @@ class Player:
             return
 
         role = self.spawn_queue[0]
+        marker_value = (self._known_symmetry << 3) | role
 
         spawn_dir = self._pick_spawn_direction(ct)
         if spawn_dir is None:
@@ -741,7 +758,7 @@ class Player:
         spawn_pos = self.core_pos.add(spawn_dir)
 
         if ct.can_place_marker(self.bulletin_tile):
-            ct.place_marker(self.bulletin_tile, role)
+            ct.place_marker(self.bulletin_tile, marker_value)
 
         if ct.can_spawn(spawn_pos):
             ct.spawn_builder(spawn_pos)
@@ -778,15 +795,20 @@ class Player:
     # ------------------------------------------------------------------
 
     def _read_bulletin(self, ct: Controller):
-        """Read the bulletin-board marker to learn role."""
+        """Read the bulletin-board marker to learn role and symmetry.
+        Encoding: (symmetry << 3) | role.  Bits 0-2 = role, bits 3-4 = symmetry."""
         if self.bulletin_tile is not None and ct.is_in_vision(self.bulletin_tile):
             bid = ct.get_tile_building_id(self.bulletin_tile)
             if bid is not None:
                 if (ct.get_entity_type(bid) == EntityType.MARKER
                         and ct.get_team(bid) == ct.get_team()):
                     value = ct.get_marker_value(bid)
-                    if value in VALID_ROLES:
-                        self.role = value
+                    role = value & 0b111
+                    sym = (value >> 3) & 0b11
+                    if sym != 0:
+                        self.known_symmetry = sym
+                    if role in VALID_ROLES:
+                        self.role = role
                         return
 
         # Fallback — no readable bulletin
@@ -1360,36 +1382,19 @@ class Player:
         self._scout_move_toward(ct, pos, gx, gy, map_w, map_h)
 
     def _scout_return_and_report(self, ct, pos, map_w, map_h):
-        """Navigate back to core and place scout marker on a nearby tile."""
+        """Navigate back to core and overwrite bulletin marker with symmetry."""
         core_x, core_y = self.core_pos.x, self.core_pos.y
-        marker_value = SCOUT_MARKER_BASE | self._scout_found_symmetry
+        marker_value = self._scout_found_symmetry << 3  # role bits = 0 (scout report)
 
-        # If near core, try to place marker on a non-conveyor tile
-        dist_to_core = (pos.x - core_x) ** 2 + (pos.y - core_y) ** 2
-        if dist_to_core <= 20:  # within vision of core
-            # Find nearest tile we can place a marker on (within action radius²=2)
-            best_tile = None
-            best_dist = float('inf')
-            for dx in range(-2, 3):
-                for dy in range(-2, 3):
-                    if dx * dx + dy * dy > 2:
-                        continue
-                    tx, ty = pos.x + dx, pos.y + dy
-                    if tx < 0 or tx >= map_w or ty < 0 or ty >= map_h:
-                        continue
-                    tile_pos = Position(tx, ty)
-                    if ct.can_place_marker(tile_pos):
-                        d = (tx - core_x) ** 2 + (ty - core_y) ** 2
-                        if d < best_dist:
-                            best_dist = d
-                            best_tile = tile_pos
-
-            if best_tile is not None:
-                ct.place_marker(best_tile, marker_value)
+        # If bulletin tile is in range, place the marker
+        dist_to_bulletin = (pos.x - self.bulletin_tile.x) ** 2 + (pos.y - self.bulletin_tile.y) ** 2
+        if dist_to_bulletin <= 2:  # within action radius
+            if ct.can_place_marker(self.bulletin_tile):
+                ct.place_marker(self.bulletin_tile, marker_value)
                 self._scout_reported = True
                 return
 
-        # Not near core yet — navigate back (with intermediate waypoint)
+        # Not near bulletin yet — navigate back toward core
         self._scout_move_toward(ct, pos, core_x, core_y, map_w, map_h)
 
     def _scout_move_toward(self, ct, pos, gx, gy, map_w, map_h):
