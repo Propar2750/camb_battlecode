@@ -142,7 +142,7 @@ EDGE_BRIDGE = 1    # bridge hop over walls (dist² ≤ 9)
 CONV_COST_EMPTY = 1
 CONV_COST_UNKNOWN = 2       # slightly penalize unexplored tiles
 CONV_COST_ROAD = 1
-CONV_COST_FRIENDLY_CONV = 15  # heavily penalize crossing existing conveyors
+CONV_COST_FRIENDLY_CONV = -1  # impassable — never route through existing friendly conveyors
 CONV_COST_BRIDGE = 7         # bridges are expensive but bypass walls
 CONV_COST_MERGE_PENALTY = 5  # extra cost when merging into existing chain
 
@@ -335,7 +335,7 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
         if e in impass:
             return -1
         if e == E_CONVEYOR:
-            return CONV_COST_FRIENDLY_CONV
+            return -1  # never route through existing friendly conveyors
         if t == T_UNKNOWN:
             return CONV_COST_UNKNOWN
         if e == E_ROAD:
@@ -1045,12 +1045,19 @@ class Player:
         cur_ent = self.entity_map.get((px, py), E_NONE)
         if cur_ent != E_CONVEYOR and conv_dir is not None:
             my_pos = Position(px, py)
-            # Destroy existing road/building first (free — no action cooldown)
+            # Clear existing building first
             if cur_ent != E_NONE:
-                if ct.can_destroy(my_pos):
-                    ct.destroy(my_pos)
+                if cur_ent >= ENEMY_OFFSET:
+                    # Enemy building — attack it (2 damage for 2 Ti)
+                    if ct.can_fire(my_pos):
+                        ct.fire(my_pos)
+                    return  # will take multiple rounds to destroy; retry next round
                 else:
-                    return
+                    # Friendly building — instant destroy
+                    if ct.can_destroy(my_pos):
+                        ct.destroy(my_pos)
+                    else:
+                        return
             if ct.can_build_conveyor(my_pos, conv_dir):
                 ct.build_conveyor(my_pos, conv_dir)
                 self._my_chain_tiles.add((px, py))
