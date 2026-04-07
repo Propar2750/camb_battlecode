@@ -985,16 +985,15 @@ class Player:
             use_goals = goals
         self._using_intermediate = using_intermediate
 
-        # --- Build merge_tiles: known friendly conveyors (not on intermediate paths) ---
+        # --- Build merge_tiles: known friendly conveyors ---
         merge_tiles = set()
-        if not using_intermediate:
-            for tile_pos, ent in self.entity_map.items():
-                if ent == E_CONVEYOR:
-                    merge_tiles.add(tile_pos)
-            # Don't merge into a tile we're standing on
-            merge_tiles.discard((px, py))
-            # Don't merge into conveyors this bot built in the current chain
-            merge_tiles -= self._my_chain_tiles
+        for tile_pos, ent in self.entity_map.items():
+            if ent == E_CONVEYOR:
+                merge_tiles.add(tile_pos)
+        # Don't merge into a tile we're standing on
+        merge_tiles.discard((px, py))
+        # Don't merge into conveyors this bot built in the current chain
+        merge_tiles -= self._my_chain_tiles
 
         if not use_goals and not merge_tiles:
             return
@@ -1069,8 +1068,8 @@ class Player:
                 self._my_chain_tiles.add((px, py))
                 self._conveyor_path = None
                 self._conveyor_cache_pos = None
-                # If at real goal (core-adjacent or merge endpoint), chain is complete
-                if len(path) == 0 and not using_intermediate:
+                # If at real goal (core-adjacent) or merge endpoint, chain is complete
+                if len(path) == 0 and (not using_intermediate or self._is_merge_chain):
                     self._conveyor_mode = False
                     self._is_merge_chain = False
                     self._my_chain_tiles = set()
