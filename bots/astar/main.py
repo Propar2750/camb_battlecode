@@ -745,8 +745,8 @@ class Player:
                        map_w, map_h, temp_entity_map, saved_state)
 
         if isinstance(result, tuple):
-            if result[0] == 5:
-                # Budget exhausted — save state for next round
+            if len(result) == 6:
+                # Budget exhausted (code 5) — save state for next round
                 self._astar_saved = (sx, sy, target_x, target_y, result)
                 return None
             # (x, y) next step
