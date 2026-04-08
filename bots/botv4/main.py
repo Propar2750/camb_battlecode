@@ -513,14 +513,36 @@ def _pick_bulletin_tile(core_pos: Position, ct: Controller) -> Position:
     dy = -1 if cy <= (map_h - 1) / 2 else 1
 
     # Far diagonals (distance 2 on each axis, dist_sq=8) — best backside first
-    candidates = [
+    corner_candidates = [
         Position(cx + 2 * dx, cy + 2 * dy),   # backside corner (best)
         Position(cx + 2 * dx, cy - 2 * dy),   # same x-side, wrong y
         Position(cx - 2 * dx, cy + 2 * dy),   # same y-side, wrong x
         Position(cx - 2 * dx, cy - 2 * dy),   # opposite corner (worst)
     ]
 
-    for pos in candidates:
+    # Edge candidates — cardinal distance-2, then close diagonals (dist_sq≤5)
+    edge_candidates = [
+        Position(cx + 2 * dx, cy),             # cardinal along x
+        Position(cx, cy + 2 * dy),             # cardinal along y
+        Position(cx - 2 * dx, cy),             # cardinal opposite x
+        Position(cx, cy - 2 * dy),             # cardinal opposite y
+        Position(cx + dx, cy + dy),            # close diagonal backside
+        Position(cx + dx, cy - dy),
+        Position(cx - dx, cy + dy),
+        Position(cx - dx, cy - dy),
+        Position(cx + 2 * dx, cy + dy),        # knight-like positions
+        Position(cx + dx, cy + 2 * dy),
+        Position(cx - 2 * dx, cy + dy),
+        Position(cx - dx, cy + 2 * dy),
+        Position(cx + 2 * dx, cy - dy),
+        Position(cx + dx, cy - 2 * dy),
+        Position(cx - 2 * dx, cy - dy),
+        Position(cx - dx, cy - 2 * dy),
+    ]
+
+    all_candidates = corner_candidates + edge_candidates
+
+    for pos in all_candidates:
         if pos.x < 0 or pos.x >= map_w or pos.y < 0 or pos.y >= map_h:
             continue
         env = ct.get_tile_env(pos)
@@ -529,14 +551,14 @@ def _pick_bulletin_tile(core_pos: Position, ct: Controller) -> Position:
         if is_core and not ct.can_place_marker(pos):
             continue
         return pos
-    # fallback: first in-bounds candidate that core can place on
-    for pos in candidates:
+    # fallback: first in-bounds candidate that core can place on (even on ore)
+    for pos in all_candidates:
         if not (0 <= pos.x < map_w and 0 <= pos.y < map_h):
             continue
         if is_core and not ct.can_place_marker(pos):
             continue
         return pos
-    return candidates[0]
+    return corner_candidates[0]
 
 
 # ---------------------------------------------------------------------------
