@@ -675,9 +675,11 @@ class Player:
             if get_team(uid) != my_team:
                 code += ENEMY_OFFSET
             epos = get_position(uid)
-            # Cores are stationary — store permanently
+            # Cores are stationary and span 3x3 — store all 9 tiles permanently
             if code == E_CORE or code == E_CORE + ENEMY_OFFSET:
-                entity_map[(epos.x, epos.y)] = code
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        entity_map[(epos.x + dx, epos.y + dy)] = code
             else:
                 temp_entity_map[(epos.x, epos.y)] = code
 
