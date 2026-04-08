@@ -21,6 +21,8 @@ DIAGONALS = [
 
 ASTAR_BUDGET_PER_ROUND = 150  # max expansions per round; tune as needed
 ASTAR_TOTAL_EXPANSION_CAP = 2000  # cumulative cap across rounds before giving up
+CONV_ASTAR_BUDGET_PER_ROUND = 200  # conveyor A* expansions per round
+CONV_ASTAR_TOTAL_CAP = 3000  # conveyor A* cumulative cap
 
 ROLE_HARVESTER = 1
 ROLE_ATTACKER = 2
@@ -145,6 +147,7 @@ CONV_COST_EMPTY = 1
 CONV_COST_UNKNOWN = 2       # slightly penalize unexplored tiles
 CONV_COST_ROAD = 1
 CONV_COST_ORE_TI = 4         # penalty for routing over titanium ore
+CONV_COST_ORE_AX = 8         # passable but expensive (higher than Ti ore)
 CONV_COST_BRIDGE = 7         # bridges are expensive but bypass walls
 CONV_COST_MERGE_PENALTY = 5  # extra cost when merging into existing chain
 CONV_COST_ENEMY_CONV = 12      # enemy conveyor/splitter: 20 HP / 2 dmg = 10 rounds
@@ -276,7 +279,7 @@ def _get_core_adjacent_goals(cx, cy, terrain_map, entity_map, map_w, map_h, forb
             if (nx, ny) in forbidden:
                 continue
             t = terrain_map.get((nx, ny), T_UNKNOWN)
-            if t in (T_WALL, T_ORE_AX):
+            if t == T_WALL:
                 continue
             e = entity_map.get((nx, ny), E_NONE)
             if e in _CONV_IMPASSABLE:
@@ -305,14 +308,13 @@ def _has_wall_between(x1, y1, x2, y2, terrain_map, entity_map):
     return False
 
 
-def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidden, cx=0, cy=0, merge_tiles=None):
+def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidden, cx=0, cy=0, merge_tiles=None, saved_state=None):
     """Cardinal + bridge A* from (sx, sy) to any tile in goals or merge_tiles.
 
     Returns (path, is_merge) tuple:
       path: list of tuples — (x, y, EDGE_CONVEYOR) or (x, y, EDGE_BRIDGE, tx, ty)
+            OR ("resume", ...) tuple when budget exhausted (caller should save & retry)
       is_merge: True if path terminates at a merge tile (existing conveyor)
-    When is_merge=True, the merge tile is NOT included in the path — the last
-    path tile should build a conveyor pointing at the merge tile.
     Returns (None, False) if no path found.  Path[0] is the first tile after start.
     cx, cy = core center for O(1) heuristic (manhattan to core underestimates by ≤2).
     Uses flat arrays for g_score/came_from instead of dicts for speed.
@@ -332,10 +334,12 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
         if (nx, ny) in forbidden:
             return -1
         t = t_get((nx, ny), T_UNKNOWN)
-        if t == T_WALL or t == T_ORE_AX:
+        if t == T_WALL:
             return -1
         if t == T_ORE_TI:
             return CONV_COST_ORE_TI
+        if t == T_ORE_AX:
+            return CONV_COST_ORE_AX
         e = e_get((nx, ny), E_NONE)
         if e in impass:
             return -1
@@ -353,29 +357,35 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
             return CONV_COST_ROAD
         return CONV_COST_EMPTY
 
-    # Combined goal check: core-adjacent goals OR merge tiles
-    all_goals = goals | merge_tiles if merge_tiles else goals
-
-    # --- Flat arrays for g_score and came_from ---
-    size = map_w * map_h
-    g_score = [999999] * size
-    cf_parent = [-1] * size       # parent as flat index
-    cf_is_bridge = bytearray(size)  # 0=conveyor, 1=bridge
-
-    si = sy * map_w + sx
-    g_score[si] = 0
-
     push = heapq.heappush
     pop = heapq.heappop
     h_cx, h_cy = cx, cy  # heuristic target (core center)
 
-    heap = [(abs(sx - h_cx) + abs(sy - h_cy), 0, sx, sy)]
-    counter = 1
+    if saved_state is not None:
+        # Resume from saved state
+        _, heap, g_score, cf_parent, cf_is_bridge, counter, total_expansions, all_goals, si = saved_state
+    else:
+        # Fresh start
+        all_goals = goals | merge_tiles if merge_tiles else goals
+        size = map_w * map_h
+        g_score = [999999] * size
+        cf_parent = [-1] * size
+        cf_is_bridge = bytearray(size)
+        si = sy * map_w + sx
+        g_score[si] = 0
+        heap = [(abs(sx - h_cx) + abs(sy - h_cy), 0, sx, sy)]
+        counter = 1
+        total_expansions = 0
+
     expansions = 0
+    budget = CONV_ASTAR_BUDGET_PER_ROUND
 
     while heap:
         expansions += 1
-        if expansions > 800:
+        total_expansions += 1
+        if expansions > budget:
+            return ("resume", heap, g_score, cf_parent, cf_is_bridge, counter, total_expansions, all_goals, si), False
+        if total_expansions > CONV_ASTAR_TOTAL_CAP:
             return None, False
         f, _, cur_x, cur_y = pop(heap)
         ci = cur_y * map_w + cur_x
@@ -589,6 +599,7 @@ class Player:
         self._using_intermediate = False  # True if targeting an intermediate waypoint (long paths)
         self._intermediate_goal = None    # (x, y) intermediate waypoint for long A* paths
         self._astar_saved = None          # saved A* state for resuming across rounds
+        self._conv_astar_saved = None     # saved conveyor A* state for resuming across rounds
         self._is_merge_chain = False  # True if chain will merge into an existing conveyor
         self._my_chain_tiles = set()  # tiles THIS bot built in current chain (avoid self-merge)
         self._walk_waypoint = None    # (x, y) walk target after building a bridge
@@ -730,7 +741,7 @@ class Player:
             if len(result) == 6:
                 # Budget exhausted (code 5) — save state for next round
                 self._astar_saved = (sx, sy, target_x, target_y, result)
-                return None
+                return False  # distinct from None: A* still in progress, don't recalculate goal
             # (x, y) next step
             self._astar_saved = None
             return result
@@ -740,23 +751,17 @@ class Player:
             # already at goal
             return None
         elif result == 2:
-            # goal tile is impassable
-            self.unreachable_tiles.add((target_x, target_y))
+            # goal tile is impassable — clear intermediate so a new one is picked
             if self._intermediate_goal is not None:
-                self._intermediate_goal = None  # retry with different intermediate
-            else:
-                self._recalc_goal = True  # final goal is bad, recalculate
+                self._intermediate_goal = None
             return None
         elif result == 3:
             # total expansion cap hit — path too complex
             return None
         elif result == 4:
-            # goal is unreachable (walled off)
-            self.unreachable_tiles.add((target_x, target_y))
+            # goal is unreachable (walled off) — clear intermediate
             if self._intermediate_goal is not None:
-                self._intermediate_goal = None  # retry with different intermediate
-            else:
-                self._recalc_goal = True  # final goal is bad, recalculate
+                self._intermediate_goal = None
             return None
         return None
 
@@ -1209,6 +1214,8 @@ class Player:
         nxt = self._astar_harness(pos.x, pos.y, goal_x, goal_y,
                                   self.terrain_map, self.entity_map,
                                   map_w, map_h, self.temp_entity_map)
+        if nxt is False:
+            return  # A* still computing across rounds, wait
         if nxt is None:
             self.unreachable_tiles.add(self.goal)
             if not self._goal_is_ore:
@@ -1257,7 +1264,7 @@ class Player:
                 nxt = self._astar_harness(px, py, wx, wy,
                                           self.terrain_map, self.entity_map,
                                           map_w, map_h, self.temp_entity_map)
-                if nxt is not None:
+                if nxt and nxt is not False:
                     move_pos = Position(nxt[0], nxt[1])
                     move_dir = pos.direction_to(move_pos)
                     if ct.can_build_road(move_pos):
@@ -1286,7 +1293,7 @@ class Player:
                     tx, ty = int_x + ddx, int_y + ddy
                     if 0 <= tx < map_w and 0 <= ty < map_h:
                         t = self.terrain_map.get((tx, ty), T_UNKNOWN)
-                        if t not in (T_WALL, T_ORE_AX):
+                        if t != T_WALL:
                             temp_goals.add((tx, ty))
             if temp_goals:
                 use_goals = temp_goals
@@ -1315,10 +1322,26 @@ class Player:
                 and self._conveyor_cache_pos == (px, py)):
             path = self._conveyor_path
         else:
+            # Check for saved conveyor A* state to resume
+            conv_saved = None
+            if self._conv_astar_saved is not None:
+                if self._conv_astar_saved[0] == (px, py):
+                    conv_saved = self._conv_astar_saved[1]
+                else:
+                    self._conv_astar_saved = None
+
             path, is_merge = conveyor_astar(px, py, use_goals, self.terrain_map,
                                    self.entity_map, map_w, map_h,
                                    self.forbidden_tiles, cx, cy,
-                                   merge_tiles=merge_tiles)
+                                   merge_tiles=merge_tiles,
+                                   saved_state=conv_saved)
+
+            # Check if conveyor A* needs to resume next round
+            if isinstance(path, tuple) and len(path) > 0 and path[0] == "resume":
+                self._conv_astar_saved = ((px, py), path)
+                return  # wait for next round
+            self._conv_astar_saved = None
+
             self._conveyor_path = path
             self._conveyor_cache_pos = (px, py)
             self._is_merge_chain = is_merge
@@ -1446,7 +1469,7 @@ class Player:
             nxt = self._astar_harness(pos.x, pos.y, step_x, step_y,
                                       self.terrain_map, self.entity_map,
                                       map_w, map_h, self.temp_entity_map)
-            if nxt is not None:
+            if nxt and nxt is not False:
                 move_pos = Position(nxt[0], nxt[1])
                 move_dir = pos.direction_to(move_pos)
                 if ct.can_build_road(move_pos):
@@ -1493,7 +1516,7 @@ class Player:
             nxt = self._astar_harness(pos.x, pos.y, bridge_x, bridge_y,
                                       self.terrain_map, self.entity_map,
                                       map_w, map_h, self.temp_entity_map)
-            if nxt is not None:
+            if nxt and nxt is not False:
                 move_pos = Position(nxt[0], nxt[1])
                 move_dir = pos.direction_to(move_pos)
                 if ct.can_build_road(move_pos):
