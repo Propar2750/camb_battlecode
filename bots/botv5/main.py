@@ -183,31 +183,13 @@ def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h,
     impass_e = _IMPASSABLE_ENTITIES
     deltas = _DELTAS
 
-    # --- Early check: if goal is impassable, retarget to nearest passable neighbor ---
+    # --- Early check: if goal is impassable ---
     goal_key = (gx, gy)
     goal_blocked = (t_get(goal_key, 0) in impass_t
                     or e_get(goal_key, 0) in impass_e
                     or (te_get is not None and te_get(goal_key, 0) in impass_e))
     if goal_blocked:
-        best_nb = None
-        best_dist = 999999
-        for dx, dy in deltas:
-            nx, ny = gx + dx, gy + dy
-            if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
-                continue
-            nk = (nx, ny)
-            if t_get(nk, 0) in impass_t:
-                continue
-            if e_get(nk, 0) in impass_e:
-                continue
-            if te_get is not None and te_get(nk, 0) in impass_e:
-                continue
-            dist = (nx - sx) ** 2 + (ny - sy) ** 2
-            if dist < best_dist:
-                best_dist = dist
-                best_nb = (nx, ny)
-        if best_nb is None:
-            return 2  # all neighbors also impassable
+        return 2
         gx, gy = best_nb
         if sx == gx and sy == gy:
             return 1
@@ -608,6 +590,7 @@ class Player:
         self.init_dir = (0, 0)        # exploration direction (away from core at spawn)
         self.forbidden_tiles = set()  # tiles we must never build on (e.g., bulletin tile)
         self.unreachable_tiles = set()  # tiles A* failed to reach — skipped in goal selection
+        self._visited_tiles = set()   # tiles bot has been on, prevents intermediate oscillation
         self.goal = None              # (x, y) current navigation target
         self._recalc_goal = False     # flag: recalculate goal next tick
         self._stuck_pos = None        # last recorded position for stuck detection
@@ -686,6 +669,8 @@ class Player:
         completely surrounded by impassable tiles."""
         if (x, y) in self.unreachable_tiles:
             return False
+        if (x, y) in self._visited_tiles:
+            return False
         if x < 0 or x >= map_w or y < 0 or y >= map_h:
             return False
         # Check if tile itself is impassable
@@ -737,7 +722,7 @@ class Player:
 
         # If goal is far, compute/use intermediate
         dist_sq = (gx - sx) ** 2 + (gy - sy) ** 2
-        if dist_sq > 100:
+        if dist_sq > 400:
             if self._intermediate_goal is None:
                 self._intermediate_goal = self._calc_intermediate(
                     sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h)
@@ -799,6 +784,10 @@ class Player:
         entity_map = self.entity_map
         env_to_terrain = _ENV_TO_TERRAIN
         etype_to_code = _ETYPE_TO_CODE
+
+        # Track current position for intermediate oscillation prevention
+        pos = ct.get_position()
+        self._visited_tiles.add((pos.x, pos.y))
 
         # Cache API methods as locals (avoids repeated attribute lookup on ct)
         get_tile_env = ct.get_tile_env
@@ -1163,6 +1152,8 @@ class Player:
         if self.goal is None or self._recalc_goal:
             self._calculate_goal(ct)
             self._recalc_goal = False
+            self._visited_tiles.clear()
+            self._intermediate_goal = None
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
         goal_x, goal_y = self.goal
