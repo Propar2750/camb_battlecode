@@ -162,9 +162,9 @@ CONV_COST_ROAD = 1
 CONV_COST_ORE_TI = 4         # penalty for routing over titanium ore
 CONV_COST_BRIDGE = 7         # bridges are expensive but bypass walls
 CONV_COST_MERGE_PENALTY = 5  # extra cost when merging into existing chain
-CONV_COST_ENEMY_CONV = 12      # enemy conveyor/splitter: 20 HP / 2 dmg = 10 rounds
-CONV_COST_ENEMY_BRIDGE = 12    # enemy bridge: 20 HP / 2 dmg = 10 rounds
-CONV_COST_ENEMY_ARMOURED = 30  # enemy armoured conveyor: 50 HP / 2 dmg = 25 rounds
+CONV_COST_ENEMY_CONV = 3      # enemy conveyor/splitter: 20 HP / 2 dmg = 10 rounds
+CONV_COST_ENEMY_BRIDGE = 3    # enemy bridge: 20 HP / 2 dmg = 10 rounds
+CONV_COST_ENEMY_ARMOURED = 7  # enemy armoured conveyor: 50 HP / 2 dmg = 25 rounds
 
 _CONV_IMPASSABLE = frozenset((
     E_CORE, E_HARVESTER, E_FOUNDRY, E_BARRIER, E_MARKER,
