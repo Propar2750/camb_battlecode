@@ -163,6 +163,7 @@ CONV_COST_ORE_TI = 4         # penalty for routing over titanium ore
 CONV_COST_BRIDGE = 7         # bridges are expensive but bypass walls
 CONV_COST_MERGE_PENALTY = 5  # extra cost when merging into existing chain
 CONV_COST_ENEMY_CONV = 12      # enemy conveyor/splitter: 20 HP / 2 dmg = 10 rounds
+CONV_COST_ENEMY_BRIDGE = 12    # enemy bridge: 20 HP / 2 dmg = 10 rounds
 CONV_COST_ENEMY_ARMOURED = 30  # enemy armoured conveyor: 50 HP / 2 dmg = 25 rounds
 
 _CONV_IMPASSABLE = frozenset((
@@ -357,8 +358,10 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
         e = e_get((nx, ny), E_NONE)
         if e in impass:
             return -1
-        if e == E_CONVEYOR + ENEMY_OFFSET or e == E_SPLITTER + ENEMY_OFFSET or e == E_BRIDGE + ENEMY_OFFSET:
+        if e == E_CONVEYOR + ENEMY_OFFSET or e == E_SPLITTER + ENEMY_OFFSET:
             return CONV_COST_ENEMY_CONV
+        if e == E_BRIDGE + ENEMY_OFFSET:
+            return CONV_COST_ENEMY_BRIDGE
         if e == E_ARMOURED_CONVEYOR + ENEMY_OFFSET:
             return CONV_COST_ENEMY_ARMOURED
         if e == E_CONVEYOR:
@@ -1061,14 +1064,26 @@ class Player:
             is_cardinal_adj = (dx == 0 or dy == 0) and (dx * dx + dy * dy == 1)
             if is_cardinal_adj:
                 ore_pos = Position(ore_x, ore_y)
-                # Destroy road on ore if one was built accidentally
-                if ct.can_destroy(ore_pos):
-                    ct.destroy(ore_pos)
+                # Enemy building on ore — attack it (2 damage for 2 Ti)
+                if ent >= ENEMY_OFFSET:
+                    if ct.can_fire(ore_pos):
+                        ct.fire(ore_pos)
+                    return  # takes multiple rounds to destroy; retry next round
+                # Destroy friendly road on ore if one was built accidentally
+                # Don't destroy conveyors/bridges — they may be active chains
+                if ent == E_ROAD:
+                    if ct.can_destroy(ore_pos):
+                        ct.destroy(ore_pos)
                 if ct.can_build_harvester(ore_pos):
                     ct.build_harvester(ore_pos)
                     self._conveyor_mode = True
                     self._my_chain_tiles = set()
                     self._goal_is_ore = False
+                elif ent != E_NONE and ent != E_ROAD:
+                    # Friendly building (conveyor/bridge/etc.) blocking — skip this ore
+                    self.unreachable_tiles.add(self.goal)
+                    self._goal_is_ore = False
+                    self._recalc_goal = True
                 return
 
             # Retarget A* to nearest cardinal neighbor of the ore
@@ -1394,8 +1409,13 @@ class Player:
 
         ent = self.entity_map.get((bridge_x, bridge_y), E_NONE)
 
-        # Destroy existing building first (free — no action cooldown)
-        if ent != E_NONE:
+        # Enemy building on bridge tile — attack it
+        if ent >= ENEMY_OFFSET:
+            if ct.can_fire(bridge_pos):
+                ct.fire(bridge_pos)
+            return  # takes multiple rounds to destroy; retry next round
+        # Destroy friendly road only (don't destroy other friendly buildings)
+        if ent == E_ROAD:
             if ct.can_destroy(bridge_pos):
                 ct.destroy(bridge_pos)
 
