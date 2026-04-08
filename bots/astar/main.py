@@ -37,6 +37,9 @@ DIAGONALS = [
     Direction.NORTHWEST,
 ]
 
+ASTAR_BUDGET_PER_ROUND = 150  # max expansions per round; tune as needed
+ASTAR_TOTAL_EXPANSION_CAP = 2000  # cumulative cap across rounds before giving up
+
 ROLE_HARVESTER = 1
 ROLE_ATTACKER = 2
 ROLE_DEFENDER = 3
@@ -175,12 +178,16 @@ _CONV_IMPASSABLE = frozenset((
     E_GUNNER + ENEMY_OFFSET, E_SENTINEL + ENEMY_OFFSET,
     E_BREACH + ENEMY_OFFSET, E_LAUNCHER + ENEMY_OFFSET,
 ))
-def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_entity_map=None):
-    """A* from (sx,sy) to (gx,gy). Returns (x,y) of the next step
-    it returns 1 if goal reached.
-    it returns 2 if the goal tile is an impassable tile.
-    It returns 3 if expansion limit is reached (was not able to calculate path to the goal)
-    It returns 4 if the goal is unreachable(walled off)"""
+def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h,
+          temp_entity_map=None, saved_state=None):
+    """A* from (sx,sy) to (gx,gy). Returns:
+    - (x, y) tuple: next step toward goal
+    - 1: already at goal
+    - 2: goal tile is impassable
+    - 3: total expansion cap reached (path too complex)
+    - 4: goal is unreachable (walled off)
+    - (5, heap, g_score, came_from, counter, total_expansions): budget exhausted,
+      resume next round by passing this as saved_state"""
     if sx == gx and sy == gy:
         return 1
 
@@ -191,8 +198,7 @@ def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_entity_map
     impass_e = _IMPASSABLE_ENTITIES
     deltas = _DELTAS
 
-    # --- Early check: if goal is impassable, retarget to nearest passable neighbor ---
-    # Not a fullproof check
+    # --- Early check: if goal is impassable ---
     goal_key = (gx, gy)
     goal_blocked = (t_get(goal_key, 0) in impass_t
                     or e_get(goal_key, 0) in impass_e
@@ -200,21 +206,32 @@ def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_entity_map
     if goal_blocked:
         return 2
 
-    heap = []
     push = heapq.heappush
     pop = heapq.heappop
 
-    h = max(abs(gx - sx), abs(gy - sy))
-    push(heap, (h, 0, sx, sy))
-    g_score = {(sx, sy): 0}
-    came_from = {}
-    counter = 1
+    if saved_state is not None:
+        # Resume from saved state
+        _, heap, g_score, came_from, counter, total_expansions = saved_state
+    else:
+        # Fresh start
+        heap = []
+        h = max(abs(gx - sx), abs(gy - sy))
+        push(heap, (h, 0, sx, sy))
+        g_score = {(sx, sy): 0}
+        came_from = {}
+        counter = 1
+        total_expansions = 0
+
     expansions = 0
+    budget = ASTAR_BUDGET_PER_ROUND
 
     while heap:
         expansions += 1
-        if expansions > 500:
-            return 3 
+        total_expansions += 1
+        if expansions > budget:
+            return (5, heap, g_score, came_from, counter, total_expansions)
+        if total_expansions > ASTAR_TOTAL_EXPANSION_CAP:
+            return 3
         f, _, cx, cy = pop(heap)
 
         if cx == gx and cy == gy:
@@ -252,100 +269,6 @@ def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_entity_map
             counter += 1
 
     return 4
-
-def astar_next_step(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_entity_map=None):
-    """A* from (sx,sy) to (gx,gy). Returns (x,y) of the next step, or None."""
-    if sx == gx and sy == gy:
-        return None
-
-    t_get = terrain_map.get
-    e_get = entity_map.get
-    te_get = temp_entity_map.get if temp_entity_map else None
-    impass_t = _IMPASSABLE_TERRAIN
-    impass_e = _IMPASSABLE_ENTITIES
-    deltas = _DELTAS
-
-    # --- Early check: if goal is impassable, retarget to nearest passable neighbor ---
-    goal_key = (gx, gy)
-    goal_blocked = (t_get(goal_key, 0) in impass_t
-                    or e_get(goal_key, 0) in impass_e
-                    or (te_get is not None and te_get(goal_key, 0) in impass_e))
-    if goal_blocked:
-        best_nb = None
-        best_dist = float('inf')
-        for dx, dy in deltas:
-            nx, ny = gx + dx, gy + dy
-            if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
-                continue
-            nk = (nx, ny)
-            if t_get(nk, 0) in impass_t:
-                continue
-            if e_get(nk, 0) in impass_e:
-                continue
-            if te_get is not None and te_get(nk, 0) in impass_e:
-                continue
-            dist = (nx - sx) ** 2 + (ny - sy) ** 2
-            if dist < best_dist:
-                best_dist = dist
-                best_nb = (nx, ny)
-        if best_nb is None:
-            return None  # TODO: all neighbors of goal are also impassable — recalculate goal?
-        gx, gy = best_nb
-        if sx == gx and sy == gy:
-            return None
-
-    heap = []
-    push = heapq.heappush
-    pop = heapq.heappop
-
-    h = max(abs(gx - sx), abs(gy - sy))
-    push(heap, (h, 0, sx, sy))
-    g_score = {(sx, sy): 0}
-    came_from = {}
-    counter = 1
-    expansions = 0
-
-    while heap:
-        expansions += 1
-        if expansions > 500:
-            return None  # TODO: expansion cap hit — goal may be unreachable, trigger goal recalc?
-        f, _, cx, cy = pop(heap)
-
-        if cx == gx and cy == gy:
-            # Walk came_from back to find the first step from start
-            nx, ny = gx, gy
-            while True:
-                px, py = came_from[(nx, ny)]
-                if px == sx and py == sy:
-                    return (nx, ny)
-                nx, ny = px, py
-
-        cg = g_score.get((cx, cy))
-        if cg is None or f > cg + max(abs(gx - cx), abs(gy - cy)):
-            continue  # stale heap entry
-
-        ng = cg + 1
-        for dx, dy in deltas:
-            nx, ny = cx + dx, cy + dy
-            if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
-                continue
-            key = (nx, ny)
-            if t_get(key, 0) in impass_t:
-                continue
-            if e_get(key, 0) in impass_e:
-                continue
-            if te_get is not None and te_get(key, 0) in impass_e:
-                continue
-            old = g_score.get(key)
-            if old is not None and ng >= old:
-                continue
-            g_score[key] = ng
-            came_from[key] = (cx, cy)
-            h = max(abs(gx - nx), abs(gy - ny))
-            push(heap, (ng + h, counter, nx, ny))
-            counter += 1
-
-    return None  # TODO: no path found — goal is walled off, trigger goal recalc?
 
 
 # ---------------------------------------------------------------------------
@@ -683,13 +606,13 @@ class Player:
         self._conveyor_cache_pos = None  # position when path was last computed (cache key)
         self._using_intermediate = False  # True if targeting an intermediate waypoint (long paths)
         self._intermediate_goal = None    # (x, y) intermediate waypoint for long A* paths
+        self._astar_saved = None          # saved A* state for resuming across rounds
         self._is_merge_chain = False  # True if chain will merge into an existing conveyor
         self._my_chain_tiles = set()  # tiles THIS bot built in current chain (avoid self-merge)
         self._walk_waypoint = None    # (x, y) walk target after building a bridge
 
         # --- Attacker-only state ---
         self._atk_enemy_core = None       # (x, y) computed enemy core position
-        self._atk_intermediate = None     # (x, y) current intermediate waypoint
         self._atk_target = None           # (x, y) conveyor we're attacking
         self._atk_phase = "travel"        # "travel" -> "attack"
         self._atk_explore_dir = None      # exploration direction when no conveyors found
@@ -699,7 +622,6 @@ class Player:
         self._scout_candidate_idx = 0     # which candidate we're heading to
         self._scout_found_symmetry = None # symmetry code once enemy core found
         self._scout_reported = False      # True after marker placed
-        self._scout_intermediate = None   # (x, y) persistent intermediate waypoint
 
     # ------------------------------------------------------------------
     # One-time init
@@ -745,49 +667,114 @@ class Player:
     # A* harness (intermediate waypoint wrapper)
     # ------------------------------------------------------------------
 
+    def _validate_goal(self, x, y, terrain_map, entity_map, map_w, map_h):
+        """Check if (x, y) is a valid goal: not in unreachable_tiles and not
+        completely surrounded by impassable tiles."""
+        if (x, y) in self.unreachable_tiles:
+            return False
+        if x < 0 or x >= map_w or y < 0 or y >= map_h:
+            return False
+        # Check if tile itself is impassable
+        if terrain_map.get((x, y), 0) in _IMPASSABLE_TERRAIN:
+            return False
+        if entity_map.get((x, y), 0) in _IMPASSABLE_ENTITIES:
+            return False
+        # Check if all 8 neighbors are impassable (surrounded)
+        all_blocked = True
+        for dx, dy in _DELTAS:
+            nx, ny = x + dx, y + dy
+            if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                continue
+            if (terrain_map.get((nx, ny), 0) not in _IMPASSABLE_TERRAIN
+                    and entity_map.get((nx, ny), 0) not in _IMPASSABLE_ENTITIES):
+                all_blocked = False
+                break
+        if all_blocked:
+            return False
+        return True
+
+    def _calc_intermediate(self, sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h):
+        """Calculate a valid intermediate goal ~10 tiles toward (gx, gy).
+        Tries distances 10 down to 4, checking a 2x2 radius at each.
+        Returns (ix, iy) or (gx, gy) if nothing valid found."""
+        dx = gx - sx
+        dy = gy - sy
+        mag = max(abs(dx), abs(dy), 1)
+        for dist in range(10, 3, -1):
+            cx = sx + round(dx * dist / mag)
+            cy = sy + round(dy * dist / mag)
+            # Check 2x2 radius around the candidate
+            for ox in range(-2, 3):
+                for oy in range(-2, 3):
+                    nx = max(0, min(map_w - 1, cx + ox))
+                    ny = max(0, min(map_h - 1, cy + oy))
+                    if self._validate_goal(nx, ny, terrain_map, entity_map, map_w, map_h):
+                        return (nx, ny)
+        return (gx, gy)
+
     def _astar_harness(self, sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_entity_map=None):
-        """Wrapper around astar() with intermediate waypoint for long paths."""
+        """Wrapper around astar() with intermediate waypoint for long paths
+        and resumable A* across rounds."""
         # If close to current intermediate, clear it
         if self._intermediate_goal is not None:
             ix, iy = self._intermediate_goal
             if (sx - ix) ** 2 + (sy - iy) ** 2 <= 16: # Within 4 tiles of intermediate
                 self._intermediate_goal = None
 
-        # If goal is far, compute/use intermediate ~10 tiles toward goal
+        # If goal is far, compute/use intermediate
         dist_sq = (gx - sx) ** 2 + (gy - sy) ** 2
         if dist_sq > 100:
             if self._intermediate_goal is None:
-                dx = gx - sx
-                dy = gy - sy
-                mag = max(abs(dx), abs(dy), 1)
-                self._intermediate_goal = (
-                    max(0, min(map_w - 1, sx + round(dx * 10 / mag))),
-                    max(0, min(map_h - 1, sy + round(dy * 10 / mag))),
-                )
+                self._intermediate_goal = self._calc_intermediate(
+                    sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h)
             target_x, target_y = self._intermediate_goal
         else:
             self._intermediate_goal = None
             target_x, target_y = gx, gy
 
+        # Check if we have saved A* state for this exact start/goal
+        saved_state = None
+        if self._astar_saved is not None:
+            s_sx, s_sy, s_gx, s_gy, s_state = self._astar_saved
+            if s_sx == sx and s_sy == sy and s_gx == target_x and s_gy == target_y:
+                saved_state = s_state
+            else:
+                self._astar_saved = None  # start/goal changed, discard
+
         result = astar(sx, sy, target_x, target_y, terrain_map, entity_map,
-                       map_w, map_h, temp_entity_map)
+                       map_w, map_h, temp_entity_map, saved_state)
 
         if isinstance(result, tuple):
-            return result  # (x, y) next step
+            if result[0] == 5:
+                # Budget exhausted — save state for next round
+                self._astar_saved = (sx, sy, target_x, target_y, result)
+                return None
+            # (x, y) next step
+            self._astar_saved = None
+            return result
 
+        self._astar_saved = None
         if result == 1:
             # already at goal
             return None
         elif result == 2:
             # goal tile is impassable
-            self._intermediate_goal = None
+            self.unreachable_tiles.add((target_x, target_y))
+            if self._intermediate_goal is not None:
+                self._intermediate_goal = None  # retry with different intermediate
+            else:
+                self._recalc_goal = True  # final goal is bad, recalculate
             return None
         elif result == 3:
-            # expansion limit hit — path too complex
+            # total expansion cap hit — path too complex
             return None
         elif result == 4:
             # goal is unreachable (walled off)
-            self._intermediate_goal = None
+            self.unreachable_tiles.add((target_x, target_y))
+            if self._intermediate_goal is not None:
+                self._intermediate_goal = None  # retry with different intermediate
+            else:
+                self._recalc_goal = True  # final goal is bad, recalculate
             return None
         return None
 
@@ -817,7 +804,6 @@ class Player:
             if key not in terrain_map:
                 t_code = env_to_terrain[get_tile_env(pos)]
                 terrain_map[key] = t_code
-                # TODO : Checkout why are we checking self.entity_type here ?
                 if t_code == T_ORE_TI and self.entity_type == EntityType.BUILDER_BOT and not self._goal_is_ore:
                     self._recalc_goal = True
             entity_map.pop(key, None)
@@ -1016,7 +1002,7 @@ class Player:
         self.role = ROLE_HARVESTER
 
     # ------------------------------------------------------------------
-    # Role behaviors (stubs)
+    # Role behaviors 
     # ------------------------------------------------------------------
 
     def _calculate_goal(self, ct: Controller):
@@ -1238,9 +1224,9 @@ class Player:
             self.update_goal_check(ct)
             return
 
-        nxt = astar_next_step(pos.x, pos.y, goal_x, goal_y,
-                               self.terrain_map, self.entity_map,
-                               map_w, map_h, self.temp_entity_map)
+        nxt = self._astar_harness(pos.x, pos.y, goal_x, goal_y,
+                                  self.terrain_map, self.entity_map,
+                                  map_w, map_h, self.temp_entity_map)
         if nxt is None:
             self.unreachable_tiles.add(self.goal)
             if not self._goal_is_ore:
@@ -1286,9 +1272,9 @@ class Player:
             if px == wx and py == wy:
                 self._walk_waypoint = None
             else:
-                nxt = astar_next_step(px, py, wx, wy,
-                                       self.terrain_map, self.entity_map,
-                                       map_w, map_h, self.temp_entity_map)
+                nxt = self._astar_harness(px, py, wx, wy,
+                                          self.terrain_map, self.entity_map,
+                                          map_w, map_h, self.temp_entity_map)
                 if nxt is not None:
                     move_pos = Position(nxt[0], nxt[1])
                     move_dir = pos.direction_to(move_pos)
@@ -1475,9 +1461,9 @@ class Player:
         # Check adjacency (action radius² ≤ 2)
         dist_sq = (pos.x - step_x) ** 2 + (pos.y - step_y) ** 2
         if dist_sq > 2:
-            nxt = astar_next_step(pos.x, pos.y, step_x, step_y,
-                                   self.terrain_map, self.entity_map,
-                                   map_w, map_h, self.temp_entity_map)
+            nxt = self._astar_harness(pos.x, pos.y, step_x, step_y,
+                                      self.terrain_map, self.entity_map,
+                                      map_w, map_h, self.temp_entity_map)
             if nxt is not None:
                 move_pos = Position(nxt[0], nxt[1])
                 move_dir = pos.direction_to(move_pos)
@@ -1522,9 +1508,9 @@ class Player:
         # Check adjacency to bridge position
         dist_sq = (pos.x - bridge_x) ** 2 + (pos.y - bridge_y) ** 2
         if dist_sq > 2:
-            nxt = astar_next_step(pos.x, pos.y, bridge_x, bridge_y,
-                                   self.terrain_map, self.entity_map,
-                                   map_w, map_h, self.temp_entity_map)
+            nxt = self._astar_harness(pos.x, pos.y, bridge_x, bridge_y,
+                                      self.terrain_map, self.entity_map,
+                                      map_w, map_h, self.temp_entity_map)
             if nxt is not None:
                 move_pos = Position(nxt[0], nxt[1])
                 move_dir = pos.direction_to(move_pos)
@@ -1587,29 +1573,9 @@ class Player:
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
 
-        # Reset intermediate goal if we're close enough to it
-        if self._atk_intermediate is not None:
-            ix, iy = self._atk_intermediate
-            if (px - ix) ** 2 + (py - iy) ** 2 <= 4:
-                self._atk_intermediate = None
-
-        # Compute intermediate waypoint if far from final goal
-        target_x, target_y = gx, gy
-        manhattan = abs(px - gx) + abs(py - gy)
-        if manhattan > 10:
-            if self._atk_intermediate is None:
-                dx = gx - px
-                dy = gy - py
-                mag = max(abs(dx), abs(dy), 1)
-                self._atk_intermediate = (
-                    max(0, min(map_w - 1, px + round(dx * 10 / mag))),
-                    max(0, min(map_h - 1, py + round(dy * 10 / mag))),
-                )
-            target_x, target_y = self._atk_intermediate
-
-        nxt = astar_next_step(px, py, target_x, target_y,
-                              self.terrain_map, self.entity_map,
-                              map_w, map_h, self.temp_entity_map)
+        nxt = self._astar_harness(px, py, gx, gy,
+                                  self.terrain_map, self.entity_map,
+                                  map_w, map_h, self.temp_entity_map)
         if nxt:
             move_pos = Position(nxt[0], nxt[1])
             move_dir = pos.direction_to(move_pos)
@@ -1676,7 +1642,8 @@ class Player:
             dist_sq = (px - ecx) ** 2 + (py - ecy) ** 2
             if dist_sq <= 50:
                 self._atk_phase = "attack"
-                self._atk_intermediate = None
+                self._intermediate_goal = None
+                self._astar_saved = None
             else:
                 self._attacker_move_toward(ct, ecx, ecy)
                 return
@@ -1821,34 +1788,12 @@ class Player:
         self._scout_move_toward(ct, pos, self.bulletin_tile.x, self.bulletin_tile.y, map_w, map_h)
 
     def _scout_move_toward(self, ct, pos, gx, gy, map_w, map_h):
-        """Move toward (gx, gy) using A*, with persistent intermediate waypoint."""
+        """Move toward (gx, gy) using A* with intermediate waypoints."""
         px, py = pos.x, pos.y
 
-        # Reset intermediate waypoint if we've reached it
-        if self._scout_intermediate is not None:
-            ix, iy = self._scout_intermediate
-            if (px - ix) ** 2 + (py - iy) ** 2 <= 4:
-                self._scout_intermediate = None
-
-        # Compute intermediate waypoint if far from final goal
-        target_x, target_y = gx, gy
-        manhattan = abs(px - gx) + abs(py - gy)
-        if manhattan > 10:
-            if self._scout_intermediate is None:
-                dx = gx - px
-                dy = gy - py
-                mag = max(abs(dx), abs(dy), 1)
-                self._scout_intermediate = (
-                    max(0, min(map_w - 1, px + round(dx * 10 / mag))),
-                    max(0, min(map_h - 1, py + round(dy * 10 / mag))),
-                )
-            target_x, target_y = self._scout_intermediate
-        else:
-            self._scout_intermediate = None
-
-        nxt = astar_next_step(px, py, target_x, target_y,
-                               self.terrain_map, self.entity_map,
-                               map_w, map_h, self.temp_entity_map)
+        nxt = self._astar_harness(px, py, gx, gy,
+                                  self.terrain_map, self.entity_map,
+                                  map_w, map_h, self.temp_entity_map)
         if nxt:
             move_pos = Position(nxt[0], nxt[1])
             move_dir = pos.direction_to(move_pos)
@@ -1856,8 +1801,8 @@ class Player:
                 ct.build_road(move_pos)
             if ct.can_move(move_dir):
                 ct.move(move_dir)
-        else:
-            # A* failed — try a random passable direction to get unstuck
+        elif self._astar_saved is None:
+            # A* truly failed (not just in progress) — random walk to get unstuck
             dirs = list(DIRECTIONS)
             random.shuffle(dirs)
             for d in dirs:
@@ -1867,7 +1812,7 @@ class Player:
                 if ct.can_move(d):
                     ct.move(d)
                     # Reset intermediate so it recalculates from new position
-                    self._scout_intermediate = None
+                    self._intermediate_goal = None
                     break
 
     def _random_walk(self, ct: Controller):
