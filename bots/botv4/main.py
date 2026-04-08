@@ -496,31 +496,47 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
 # ---------------------------------------------------------------------------
 
 def _pick_bulletin_tile(core_pos: Position, ct: Controller) -> Position:
-    """Pick the bulletin tile — west of core, with fallbacks.
+    """Pick the bulletin tile — far diagonal backside of core (away from enemy).
 
     Both core and bots call this with the same core_pos so they always agree.
-    Prefers west; falls back east / north / south if tile is wall or ore.
+    Uses distance-2 diagonals (dist_sq=8, edge of core action radius) to keep
+    the marker far from the frontline. When called by core, also validates
+    can_place_marker; bots skip that check since their action radius differs.
     """
     map_w = ct.get_map_width()
     map_h = ct.get_map_height()
+    cx, cy = core_pos.x, core_pos.y
+    is_core = ct.get_entity_type() == EntityType.CORE
+
+    # Direction away from enemy (toward our corner)
+    dx = -1 if cx <= (map_w - 1) / 2 else 1
+    dy = -1 if cy <= (map_h - 1) / 2 else 1
+
+    # Far diagonals (distance 2 on each axis, dist_sq=8) — best backside first
     candidates = [
-        Position(core_pos.x - 2, core_pos.y),   # west  (primary — "left")
-        Position(core_pos.x + 2, core_pos.y),   # east
-        Position(core_pos.x, core_pos.y - 2),   # north
-        Position(core_pos.x, core_pos.y + 2),   # south
+        Position(cx + 2 * dx, cy + 2 * dy),   # backside corner (best)
+        Position(cx + 2 * dx, cy - 2 * dy),   # same x-side, wrong y
+        Position(cx - 2 * dx, cy + 2 * dy),   # same y-side, wrong x
+        Position(cx - 2 * dx, cy - 2 * dy),   # opposite corner (worst)
     ]
+
     for pos in candidates:
         if pos.x < 0 or pos.x >= map_w or pos.y < 0 or pos.y >= map_h:
             continue
         env = ct.get_tile_env(pos)
-        if env == Environment.EMPTY:
-            return pos
-    # fallback: first in-bounds candidate
+        if env != Environment.EMPTY:
+            continue
+        if is_core and not ct.can_place_marker(pos):
+            continue
+        return pos
+    # fallback: first in-bounds candidate that core can place on
     for pos in candidates:
-        if 0 <= pos.x < map_w and 0 <= pos.y < map_h:
-            return pos
+        if not (0 <= pos.x < map_w and 0 <= pos.y < map_h):
+            continue
+        if is_core and not ct.can_place_marker(pos):
+            continue
+        return pos
     return candidates[0]
-# TODO : Fix enviornment check . 
 
 
 # ---------------------------------------------------------------------------
