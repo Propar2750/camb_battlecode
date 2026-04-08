@@ -41,8 +41,7 @@ ROLE_HARVESTER = 1
 ROLE_ATTACKER = 2
 ROLE_DEFENDER = 3
 ROLE_SCOUT = 4
-ROLE_AX_HARVESTER = 5
-VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT, ROLE_AX_HARVESTER)
+VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT)
 
 # Symmetry types (stored in bits 3-4 of bulletin marker)
 SYM_ROTATION = 1    # 180° rotation: (W-1-x, H-1-y)
@@ -161,6 +160,7 @@ CONV_COST_EMPTY = 1
 CONV_COST_UNKNOWN = 2       # slightly penalize unexplored tiles
 CONV_COST_ROAD = 1
 CONV_COST_ORE_TI = 4         # penalty for routing over titanium ore
+CONV_COST_ORE_AX = 8         # passable but expensive (higher than Ti ore)
 CONV_COST_BRIDGE = 7         # bridges are expensive but bypass walls
 CONV_COST_MERGE_PENALTY = 5  # extra cost when merging into existing chain
 CONV_COST_ENEMY_CONV = 3      # enemy conveyor/splitter: 20 HP / 2 dmg = 10 rounds
@@ -296,7 +296,7 @@ def _get_core_adjacent_goals(cx, cy, terrain_map, entity_map, map_w, map_h, forb
             if (nx, ny) in forbidden:
                 continue
             t = terrain_map.get((nx, ny), T_UNKNOWN)
-            if t in (T_WALL, T_ORE_AX):
+            if t == T_WALL:
                 continue
             e = entity_map.get((nx, ny), E_NONE)
             if e in _CONV_IMPASSABLE:
@@ -352,10 +352,9 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
         if (nx, ny) in forbidden:
             return -1
         t = t_get((nx, ny), T_UNKNOWN)
-        if t == T_WALL or t == T_ORE_AX:
+        if t == T_WALL:
             return -1
-        if t == T_ORE_TI:
-            return CONV_COST_ORE_TI
+        # Check entities BEFORE ore terrain — a harvester/foundry on ore is impassable
         e = e_get((nx, ny), E_NONE)
         if e in impass:
             return -1
@@ -367,6 +366,10 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
             return CONV_COST_ENEMY_ARMOURED
         if e == E_CONVEYOR:
             return -1  # never route through existing friendly conveyors
+        if t == T_ORE_TI:
+            return CONV_COST_ORE_TI
+        if t == T_ORE_AX:
+            return CONV_COST_ORE_AX
         if t == T_UNKNOWN:
             return CONV_COST_UNKNOWN
         if e == E_ROAD:
@@ -457,10 +460,11 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
         for ddx, ddy in _CARDINAL_DELTAS:
             ax, ay = cur_x + ddx, cur_y + ddy
             adj_t = t_get((ax, ay), T_UNKNOWN)
-            if adj_t == T_WALL or adj_t == T_ORE_TI:
+            if adj_t == T_WALL or adj_t == T_ORE_TI or adj_t == T_ORE_AX:
                 has_adj_wall = True
                 break
-            if e_get((ax, ay), E_NONE) == E_HARVESTER:
+            adj_e = e_get((ax, ay), E_NONE)
+            if adj_e == E_HARVESTER or adj_e == E_FOUNDRY:
                 has_adj_wall = True
                 break
         if has_adj_wall:
@@ -609,6 +613,8 @@ class Player:
         self._using_intermediate = False  # True if targeting an intermediate waypoint (long paths)
         self._is_merge_chain = False  # True if chain will merge into an existing conveyor
         self._my_chain_tiles = set()  # tiles THIS bot built in current chain (avoid self-merge)
+        self._my_bridge_tiles = set() # bridge tiles THIS bot built (for auto-merge detection only)
+        self._conv_stuck_count = 0    # rounds with no path found in conveyor mode
         self._walk_waypoint = None    # (x, y) walk target after building a bridge
 
         # --- Attacker-only state ---
@@ -624,12 +630,6 @@ class Player:
         self._scout_found_symmetry = None # symmetry code once enemy core found
         self._scout_reported = False      # True after marker placed
         self._scout_intermediate = None   # (x, y) persistent intermediate waypoint
-
-        # --- Ax Harvester state ---
-        self.num_ax_harvesters_spawned = 0   # core-only counter
-        self._ax_phase = "find_ore"          # find_ore → build_harvester → build_chain → go_to_foundry → place_foundry → done
-        self._ax_merge_tile = None            # (x,y) tile where we merged into existing Ti line
-        self._ax_foundry_tile = None          # (x,y) tile downstream of merge to replace with foundry
 
     # ------------------------------------------------------------------
     # One-time init
@@ -773,24 +773,19 @@ class Player:
             return
 
         # Scouts (up to 2) when Ti > 900
-        if ti > 1000 and self.num_scouts_spawned < 0:
+        if ti > 1000 and self.num_scouts_spawned < 2:
             needed = 2 - self.num_scouts_spawned
             self.spawn_queue.extend([ROLE_SCOUT] * needed)
 
         # Additional harvesters (up to 8 total) when Ti > 1000
-        if ti > 1000 and self.num_harvesters_spawned < 4:
+        if ti > 1000 and self.num_harvesters_spawned < 8:
             needed = 8 - self.num_harvesters_spawned
             self.spawn_queue.extend([ROLE_HARVESTER] * needed)
 
         # Attackers (up to 8) when Ti > 1500 and symmetry is known
-        if ti > 1500 and self.num_attackers_spawned < 0 and self._known_symmetry != 0:
+        if ti > 1500 and self.num_attackers_spawned < 8 and self._known_symmetry != 0:
             needed = 8 - self.num_attackers_spawned
             self.spawn_queue.extend([ROLE_ATTACKER] * needed)
-
-        # Axionite harvesters (up to 2) when Ti > 1500
-        if ti > 500 and self.num_ax_harvesters_spawned < 2:
-            needed = 2 - self.num_ax_harvesters_spawned
-            self.spawn_queue.extend([ROLE_AX_HARVESTER] * needed)
 
     def _pick_spawn_direction(self, ct: Controller):
         """Next available spawn direction, or None."""
@@ -856,8 +851,6 @@ class Player:
                 self.num_attackers_spawned += 1
             elif role == ROLE_SCOUT:
                 self.num_scouts_spawned += 1
-            elif role == ROLE_AX_HARVESTER:
-                self.num_ax_harvesters_spawned += 1
             self.spawn_queue.pop(0)
 
     # ==================================================================
@@ -877,8 +870,6 @@ class Player:
             self._run_defender(ct)
         elif self.role == ROLE_SCOUT:
             self._run_scout(ct)
-        elif self.role == ROLE_AX_HARVESTER:
-            self._run_ax_harvester(ct)
 
     # ------------------------------------------------------------------
     # Bulletin reading
@@ -1094,6 +1085,7 @@ class Player:
                     ct.build_harvester(ore_pos)
                     self._conveyor_mode = True
                     self._my_chain_tiles = set()
+                    self._my_bridge_tiles = set()
                     self._goal_is_ore = False
                 elif ent != E_NONE and ent != E_ROAD:
                     # Friendly building (conveyor/bridge/etc.) blocking — skip this ore
@@ -1188,12 +1180,9 @@ class Player:
                 return
 
         # --- Compute core-adjacent goal tiles ---
-        if self.role == ROLE_AX_HARVESTER:
-            goals = set()  # force merge-only — ax harvesters must merge into existing Ti line
-        else:
-            goals = _get_core_adjacent_goals(cx, cy, self.terrain_map,
-                                              self.entity_map, map_w, map_h,
-                                              self.forbidden_tiles)
+        goals = _get_core_adjacent_goals(cx, cy, self.terrain_map,
+                                          self.entity_map, map_w, map_h,
+                                          self.forbidden_tiles)
 
         # --- Fix 4: Intermediate targets for long distances ---
         manhattan = abs(px - cx) + abs(py - cy)
@@ -1210,7 +1199,7 @@ class Player:
                     tx, ty = int_x + ddx, int_y + ddy
                     if 0 <= tx < map_w and 0 <= ty < map_h:
                         t = self.terrain_map.get((tx, ty), T_UNKNOWN)
-                        if t not in (T_WALL, T_ORE_AX):
+                        if t != T_WALL:
                             temp_goals.add((tx, ty))
             if temp_goals:
                 use_goals = temp_goals
@@ -1221,14 +1210,14 @@ class Player:
             use_goals = goals
         self._using_intermediate = using_intermediate
 
-        # --- Build merge_tiles: known friendly conveyors ---
+        # --- Build merge_tiles: known friendly conveyors/bridges ---
         merge_tiles = set()
         for tile_pos, ent in self.entity_map.items():
-            if ent == E_CONVEYOR:
+            if ent in (E_CONVEYOR, E_BRIDGE):
                 merge_tiles.add(tile_pos)
         # Don't merge into a tile we're standing on
         merge_tiles.discard((px, py))
-        # Don't merge into conveyors this bot built in the current chain
+        # Don't merge into conveyors/bridges this bot built in the current chain
         merge_tiles -= self._my_chain_tiles
 
         if not use_goals and not merge_tiles:
@@ -1247,7 +1236,20 @@ class Player:
             self._conveyor_cache_pos = (px, py)
             self._is_merge_chain = is_merge
         if path is None:
+            self._conv_stuck_count += 1
+            if self._conv_stuck_count >= 5:
+                self._conveyor_mode = False
+                self._conveyor_path = None
+                self._conveyor_cache_pos = None
+                self._is_merge_chain = False
+                self._my_chain_tiles = set()
+                self._my_bridge_tiles = set()
+                self._walk_waypoint = None
+                self._recalc_goal = True
+                self._goal_is_ore = False
+                self._conv_stuck_count = 0
             return
+        self._conv_stuck_count = 0
 
         # --- Determine direction for conveyor at current tile ---
         # path[0] is the next tile toward core; if at goal, point at core/merge tile
@@ -1260,12 +1262,13 @@ class Player:
                 self._conveyor_cache_pos = None
                 return
             if self._is_merge_chain:
-                # At last tile before merge — find the adjacent merge conveyor
+                # At last tile before merge — find the adjacent merge conveyor/bridge
                 # (must NOT be one we built ourselves in this chain)
                 next_x, next_y = px, py
                 for ddx_m, ddy_m in _CARDINAL_DELTAS:
                     mx, my = px + ddx_m, py + ddy_m
-                    if (self.entity_map.get((mx, my), E_NONE) == E_CONVEYOR
+                    merge_e = self.entity_map.get((mx, my), E_NONE)
+                    if (merge_e in (E_CONVEYOR, E_BRIDGE)
                             and (mx, my) not in self._my_chain_tiles):
                         next_x, next_y = mx, my
                         break
@@ -1284,7 +1287,20 @@ class Player:
 
         # --- Build conveyor at current tile if needed ---
         cur_ent = self.entity_map.get((px, py), E_NONE)
-        if cur_ent != E_CONVEYOR and conv_dir is not None:
+        needs_build = cur_ent not in (E_CONVEYOR, E_BRIDGE)
+        # Another bot's conveyor/bridge on our tile — destroy and rebuild with correct direction
+        if (cur_ent in (E_CONVEYOR, E_BRIDGE)
+                and (px, py) not in self._my_chain_tiles
+                and (px, py) not in self._my_bridge_tiles):
+            my_pos = Position(px, py)
+            if conv_dir is not None:
+                if ct.can_destroy(my_pos):
+                    ct.destroy(my_pos)
+                    needs_build = True
+                    cur_ent = E_NONE
+                else:
+                    return
+        if needs_build and conv_dir is not None:
             my_pos = Position(px, py)
             # Clear existing building first
             if cur_ent != E_NONE:
@@ -1309,21 +1325,35 @@ class Player:
                     self._conveyor_mode = False
                     self._is_merge_chain = False
                     self._my_chain_tiles = set()
+                    self._my_bridge_tiles = set()
                     self._walk_waypoint = None
                     self._recalc_goal = True
                     self._goal_is_ore = False
                     return
-                # Merge: last remaining tile is the existing conveyor — chain complete
+                # Merge: last remaining tile is the existing conveyor/bridge — chain complete
                 if self._is_merge_chain and len(path) == 1:
                     merge_x, merge_y = path[0][0], path[0][1]
-                    if self.entity_map.get((merge_x, merge_y), E_NONE) == E_CONVEYOR:
-                        if self.role == ROLE_AX_HARVESTER:
-                            self._ax_merge_tile = (merge_x, merge_y)
-                            self._ax_foundry_tile = self._find_foundry_tile(merge_x, merge_y)
-                            self._ax_phase = "go_to_foundry"
+                    merge_ent = self.entity_map.get((merge_x, merge_y), E_NONE)
+                    if merge_ent in (E_CONVEYOR, E_BRIDGE):
                         self._conveyor_mode = False
                         self._is_merge_chain = False
                         self._my_chain_tiles = set()
+                        self._my_bridge_tiles = set()
+                        self._walk_waypoint = None
+                        self._recalc_goal = True
+                        self._goal_is_ore = False
+                        return
+                # Auto-merge: next tile already has another bot's conveyor/bridge
+                if len(path) > 0:
+                    nxt_x, nxt_y = path[0][0], path[0][1]
+                    nxt_ent = self.entity_map.get((nxt_x, nxt_y), E_NONE)
+                    if (nxt_ent in (E_CONVEYOR, E_BRIDGE)
+                            and (nxt_x, nxt_y) not in self._my_chain_tiles
+                            and (nxt_x, nxt_y) not in self._my_bridge_tiles):
+                        self._conveyor_mode = False
+                        self._is_merge_chain = False
+                        self._my_chain_tiles = set()
+                        self._my_bridge_tiles = set()
                         self._walk_waypoint = None
                         self._recalc_goal = True
                         self._goal_is_ore = False
@@ -1334,7 +1364,31 @@ class Player:
                     move_dir = pos.direction_to(Position(step_x, step_y))
                     if ct.can_move(move_dir):
                         ct.move(move_dir)
+            else:
+                # can_build_conveyor failed — check if resource shortage
+                conv_ti, conv_ax = ct.get_conveyor_cost()
+                ti, ax = ct.get_global_resources()
+                if ti < conv_ti or ax < conv_ax:
+                    return  # wait for resources
             return
+
+        # --- Auto-merge detection: standing on another bot's conveyor/bridge ---
+        if (cur_ent in (E_CONVEYOR, E_BRIDGE)
+                and (px, py) not in self._my_chain_tiles
+                and (px, py) not in self._my_bridge_tiles):
+            for ddx, ddy in _CARDINAL_DELTAS:
+                nx, ny = px + ddx, py + ddy
+                if (nx, ny) in self._my_chain_tiles or (nx, ny) in self._my_bridge_tiles:
+                    self._conveyor_mode = False
+                    self._conveyor_path = None
+                    self._conveyor_cache_pos = None
+                    self._is_merge_chain = False
+                    self._my_chain_tiles = set()
+                    self._my_bridge_tiles = set()
+                    self._walk_waypoint = None
+                    self._recalc_goal = True
+                    self._goal_is_ore = False
+                    return
 
         # --- Current tile already has conveyor, advance to next tile ---
         if len(path) == 0:
@@ -1349,6 +1403,7 @@ class Player:
             self._conveyor_cache_pos = None
             self._is_merge_chain = False
             self._my_chain_tiles = set()
+            self._my_bridge_tiles = set()
             self._walk_waypoint = None
             self._recalc_goal = True
             self._goal_is_ore = False
@@ -1397,6 +1452,12 @@ class Player:
         if ent == E_NONE:
             if ct.can_build_road(target_pos):
                 ct.build_road(target_pos)
+            else:
+                # Check if resource shortage — wait for resources
+                road_ti, road_ax = ct.get_road_cost()
+                ti, ax = ct.get_global_resources()
+                if ti < road_ti or ax < road_ax:
+                    return  # wait for resources
             # Move onto road in same turn (move uses move_cooldown, not action_cooldown)
             move_dir = pos.direction_to(target_pos)
             if ct.can_move(move_dir):
@@ -1437,264 +1498,37 @@ class Player:
             if ct.can_fire(bridge_pos):
                 ct.fire(bridge_pos)
             return  # takes multiple rounds to destroy; retry next round
-        # Destroy friendly road only (don't destroy other friendly buildings)
-        if ent == E_ROAD:
+        # Destroy friendly building on bridge tile if needed
+        if ent == E_ROAD or (ent in (E_CONVEYOR, E_BRIDGE) and (bridge_x, bridge_y) not in self._my_chain_tiles):
             if ct.can_destroy(bridge_pos):
                 ct.destroy(bridge_pos)
+            else:
+                return
 
         # Build bridge
         if ct.can_build_bridge(bridge_pos, target_pos):
             ct.build_bridge(bridge_pos, target_pos)
-            # If bridge target is an existing friendly conveyor, chain is complete
+            self._my_bridge_tiles.add((bridge_x, bridge_y))
+            # If bridge target is an existing friendly conveyor/bridge, chain is complete
             target_ent = self.entity_map.get((target_x, target_y), E_NONE)
-            if target_ent == E_CONVEYOR and (target_x, target_y) not in self._my_chain_tiles:
+            if (target_ent in (E_CONVEYOR, E_BRIDGE)
+                    and (target_x, target_y) not in self._my_chain_tiles
+                    and (target_x, target_y) not in self._my_bridge_tiles):
                 self._conveyor_mode = False
                 self._is_merge_chain = False
                 self._my_chain_tiles = set()
+                self._my_bridge_tiles = set()
                 self._walk_waypoint = None
                 self._recalc_goal = True
                 self._goal_is_ore = False
                 return
             self._walk_waypoint = (target_x, target_y)
-
-    # ------------------------------------------------------------------
-    # Axionite harvester
-    # ------------------------------------------------------------------
-
-    def _calculate_goal_ax(self, ct: Controller):
-        """Calculate goal: nearest axionite tile, or extend direction from core outward."""
-        pos = ct.get_position()
-        map_w = ct.get_map_width()
-        map_h = ct.get_map_height()
-
-        best = None
-        best_dist = float('inf')
-        for (tx, ty), t_code in self.terrain_map.items():
-            if t_code == T_ORE_AX:
-                if (tx, ty) in self.unreachable_tiles:
-                    continue
-                ent = self.entity_map.get((tx, ty), E_NONE)
-                if ent == E_HARVESTER or ent == E_HARVESTER + ENEMY_OFFSET:
-                    continue
-                if self.temp_entity_map.get((tx, ty), E_NONE) == E_BUILDER_BOT:
-                    continue
-                dist = (tx - pos.x) ** 2 + (ty - pos.y) ** 2
-                if dist < best_dist:
-                    best_dist = dist
-                    best = (tx, ty)
-
-        if best is not None:
-            self.goal = best
-            self._goal_is_ore = True
-            return
-
-        # Fallback: explore outward
-        dx, dy = self.init_dir
-        if dx == 0 and dy == 0:
-            dx, dy = 1, 0
-
-        gx, gy = pos.x, pos.y
-        n = 0
-        all_explored = True
-        while True:
-            nx, ny = gx + dx, gy + dy
-            if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
-                break
-            gx, gy = nx, ny
-            if (gx, gy) not in self.terrain_map:
-                all_explored = False
-            n += 1
-            if n > 10:
-                break
-
-        if all_explored or n == 0:
-            self.init_dir = self._least_explored_dir(ct)
-            dx, dy = self.init_dir
-            gx, gy = pos.x, pos.y
-            n = 0
-            while True:
-                nx, ny = gx + dx, gy + dy
-                if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
-                    break
-                gx, gy = nx, ny
-                n += 1
-                if n > 10:
-                    break
-
-        self.goal = (gx, gy)
-
-    def _find_foundry_tile(self, merge_x, merge_y):
-        """Find the next conveyor downstream from merge point (toward core)."""
-        cx, cy = self.core_pos.x, self.core_pos.y
-        best = None
-        best_dist = float('inf')
-        for dx, dy in _CARDINAL_DELTAS:
-            nx, ny = merge_x + dx, merge_y + dy
-            ent = self.entity_map.get((nx, ny), E_NONE)
-            if ent == E_CONVEYOR and (nx, ny) not in self._my_chain_tiles:
-                dist = (nx - cx) ** 2 + (ny - cy) ** 2
-                if dist < best_dist:
-                    best_dist = dist
-                    best = (nx, ny)
-        return best
-
-    def _run_ax_harvester(self, ct: Controller):
-        """Axionite harvester state machine:
-        1. Explore to find axionite ore.
-        2. Build harvester on it.
-        3. Build conveyor chain that merges into existing Ti conveyor line.
-        4. Navigate to downstream conveyor and replace with foundry.
-        """
-        if self._ax_phase == "done":
-            return
-
-        # --- Conveyor building mode ---
-        if self._conveyor_mode:
-            self._run_conveyor_build(ct)
-            return
-
-        # --- Go to foundry tile and place foundry ---
-        if self._ax_phase == "go_to_foundry":
-            if self._ax_foundry_tile is None:
-                self._ax_phase = "done"
-                return
-            pos = ct.get_position()
-            fx, fy = self._ax_foundry_tile
-            dist_sq = (pos.x - fx) ** 2 + (pos.y - fy) ** 2
-            if dist_sq <= 2:
-                self._ax_phase = "place_foundry"
-            else:
-                map_w = ct.get_map_width()
-                map_h = ct.get_map_height()
-                nxt = astar_next_step(pos.x, pos.y, fx, fy,
-                                       self.terrain_map, self.entity_map,
-                                       map_w, map_h, self.temp_entity_map)
-                if nxt is not None:
-                    move_pos = Position(nxt[0], nxt[1])
-                    move_dir = pos.direction_to(move_pos)
-                    if ct.can_build_road(move_pos):
-                        ct.build_road(move_pos)
-                    if ct.can_move(move_dir):
-                        ct.move(move_dir)
-                return
-
-        if self._ax_phase == "place_foundry":
-            fx, fy = self._ax_foundry_tile
-            foundry_pos = Position(fx, fy)
-            ent = self.entity_map.get((fx, fy), E_NONE)
-            if ent == E_CONVEYOR:
-                if ct.can_destroy(foundry_pos):
-                    ct.destroy(foundry_pos)
-                return
-            if ct.can_build_foundry(foundry_pos):
-                ct.build_foundry(foundry_pos)
-                self._ax_phase = "done"
-            return
-
-        # --- Stuck detection ---
-        pos = ct.get_position()
-        cur = (pos.x, pos.y)
-        if cur == self._stuck_pos:
-            self._stuck_count += 1
         else:
-            self._stuck_pos = cur
-            self._stuck_count = 0
-        if self._stuck_count >= 8:
-            self.init_dir = self._least_explored_dir(ct)
-            self._recalc_goal = True
-            self._stuck_count = 0
-
-        if self.goal is None or self._recalc_goal:
-            self._calculate_goal_ax(ct)
-            self._recalc_goal = False
-        map_w = ct.get_map_width()
-        map_h = ct.get_map_height()
-        goal_x, goal_y = self.goal
-
-        # --- If goal is ore and we're cardinally adjacent, build harvester ---
-        if self._goal_is_ore:
-            ore_x, ore_y = goal_x, goal_y
-            ent = self.entity_map.get((ore_x, ore_y), E_NONE)
-            if ent == E_HARVESTER:
-                self._goal_is_ore = False
-                self.unreachable_tiles.add(self.goal)
-                self._recalc_goal = True
-                return
-            if self.temp_entity_map.get((ore_x, ore_y), E_NONE) == E_BUILDER_BOT:
-                self._goal_is_ore = False
-                self._recalc_goal = True
-                return
-            dx, dy = ore_x - pos.x, ore_y - pos.y
-            is_cardinal_adj = (dx == 0 or dy == 0) and (dx * dx + dy * dy == 1)
-            if is_cardinal_adj:
-                ore_pos = Position(ore_x, ore_y)
-                if ent >= ENEMY_OFFSET:
-                    if ct.can_fire(ore_pos):
-                        ct.fire(ore_pos)
-                    return
-                if ent == E_ROAD:
-                    if ct.can_destroy(ore_pos):
-                        ct.destroy(ore_pos)
-                if ct.can_build_harvester(ore_pos):
-                    ct.build_harvester(ore_pos)
-                    self._conveyor_mode = True
-                    self._my_chain_tiles = set()
-                    self._goal_is_ore = False
-                elif ent != E_NONE and ent != E_ROAD:
-                    self.unreachable_tiles.add(self.goal)
-                    self._goal_is_ore = False
-                    self._recalc_goal = True
-                return
-
-            # Retarget A* to nearest cardinal neighbor of the ore
-            best_adj = None
-            best_dist = float('inf')
-            for ddx, ddy in _CARDINAL_DELTAS:
-                ax, ay = ore_x + ddx, ore_y + ddy
-                if ax < 0 or ax >= map_w or ay < 0 or ay >= map_h:
-                    continue
-                t = self.terrain_map.get((ax, ay), T_UNKNOWN)
-                if t in (T_WALL, T_ORE_TI, T_ORE_AX):
-                    continue
-                dist = (ax - pos.x) ** 2 + (ay - pos.y) ** 2
-                if dist < best_dist:
-                    best_dist = dist
-                    best_adj = (ax, ay)
-            if best_adj is None:
-                self.unreachable_tiles.add(self.goal)
-                self._recalc_goal = True
-                return
-            goal_x, goal_y = best_adj
-
-        # --- Reached non-ore goal ---
-        if pos.x == goal_x and pos.y == goal_y:
-            self._recalc_goal = True
-            return
-
-        nxt = astar_next_step(pos.x, pos.y, goal_x, goal_y,
-                               self.terrain_map, self.entity_map,
-                               map_w, map_h, self.temp_entity_map)
-        if nxt is None:
-            self.unreachable_tiles.add(self.goal)
-            if not self._goal_is_ore:
-                self.init_dir = self._least_explored_dir(ct)
-            self._recalc_goal = True
-            return
-
-        move_pos = Position(nxt[0], nxt[1])
-        move_dir = pos.direction_to(move_pos)
-
-        if ct.can_build_road(move_pos):
-            ct.build_road(move_pos)
-        elif not ct.can_move(move_dir):
-            ti, _ax = ct.get_global_resources()
-            road_ti, road_ax = ct.get_road_cost()
-            if ti < road_ti or _ax < road_ax:
-                if self._stuck_count > 0:
-                    self._stuck_count -= 1
-            return
-        if ct.can_move(move_dir):
-            ct.move(move_dir)
+            # Check if resource shortage — wait for resources
+            bridge_ti, bridge_ax = ct.get_bridge_cost()
+            ti, ax = ct.get_global_resources()
+            if ti < bridge_ti or ax < bridge_ax:
+                return  # wait for resources
 
     # ------------------------------------------------------------------
     # Attacker helpers
