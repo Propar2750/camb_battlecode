@@ -162,14 +162,14 @@ CONV_COST_ROAD = 1
 CONV_COST_ORE_TI = 4         # penalty for routing over titanium ore
 CONV_COST_BRIDGE = 7         # bridges are expensive but bypass walls
 CONV_COST_MERGE_PENALTY = 5  # extra cost when merging into existing chain
+CONV_COST_ENEMY_CONV = 12      # enemy conveyor/splitter: 20 HP / 2 dmg = 10 rounds
+CONV_COST_ENEMY_ARMOURED = 30  # enemy armoured conveyor: 50 HP / 2 dmg = 25 rounds
 
 _CONV_IMPASSABLE = frozenset((
     E_CORE, E_HARVESTER, E_FOUNDRY, E_BARRIER, E_MARKER,
     E_CORE + ENEMY_OFFSET, E_HARVESTER + ENEMY_OFFSET,
     E_FOUNDRY + ENEMY_OFFSET, E_BARRIER + ENEMY_OFFSET,
-    E_BRIDGE, E_BRIDGE + ENEMY_OFFSET,
-    E_CONVEYOR + ENEMY_OFFSET, E_SPLITTER + ENEMY_OFFSET,
-    E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
+    E_BRIDGE,
     E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER,
     E_GUNNER + ENEMY_OFFSET, E_SENTINEL + ENEMY_OFFSET,
     E_BREACH + ENEMY_OFFSET, E_LAUNCHER + ENEMY_OFFSET,
@@ -357,6 +357,10 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
         e = e_get((nx, ny), E_NONE)
         if e in impass:
             return -1
+        if e == E_CONVEYOR + ENEMY_OFFSET or e == E_SPLITTER + ENEMY_OFFSET or e == E_BRIDGE + ENEMY_OFFSET:
+            return CONV_COST_ENEMY_CONV
+        if e == E_ARMOURED_CONVEYOR + ENEMY_OFFSET:
+            return CONV_COST_ENEMY_ARMOURED
         if e == E_CONVEYOR:
             return -1  # never route through existing friendly conveyors
         if t == T_UNKNOWN:
@@ -1304,6 +1308,14 @@ class Player:
             return
 
         ent = self.entity_map.get((step_x, step_y), E_NONE)
+
+        # Enemy building on target — walkable (conveyors), move onto it
+        # Next round, _run_conveyor_build will detect enemy building and attack
+        if ent >= ENEMY_OFFSET:
+            move_dir = pos.direction_to(target_pos)
+            if ct.can_move(move_dir):
+                ct.move(move_dir)
+            return
 
         # Need a walkable surface to move onto
         if ent == E_NONE:
