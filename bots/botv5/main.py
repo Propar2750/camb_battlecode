@@ -1,22 +1,4 @@
-"""Bot v4 — role-based bot with bulletin-board marker communication.
-
-Architecture overview:
-  - Core spawns builder bots in cardinal directions (N/E/S/W) and assigns
-    roles via a "bulletin board" marker tile placed west of the core.
-  - Each bot reads its role on first run: harvester, attacker, or defender.
-  - Harvesters explore outward using A* pathfinding, locate titanium ore,
-    build a harvester on it, then lay a conveyor chain back to core.
-  - Conveyor chains support merging into existing chains and bridging over walls.
-  - Local map is cached across rounds (terrain + entity layers) to avoid
-    redundant API calls and enable efficient pathfinding.
-
-Marker encoding (2 bits of the u32 value):
-  1 = harvester builder
-  2 = attacker
-  3 = defender
-  4 = scout
-  0 = idle (no spawn this turn)
-"""
+"""Bot v5"""
 # DONE : Handle if another bot came and built a harvester while you were reaching there.
 # TODO : Checking if they conveyor line is full 
 import heapq

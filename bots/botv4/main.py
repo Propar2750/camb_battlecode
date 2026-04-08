@@ -160,6 +160,7 @@ CONV_COST_EMPTY = 1
 CONV_COST_UNKNOWN = 2       # slightly penalize unexplored tiles
 CONV_COST_ROAD = 1
 CONV_COST_ORE_TI = 4         # penalty for routing over titanium ore
+CONV_COST_ORE_AX = 8         # passable but expensive (higher than Ti ore)
 CONV_COST_BRIDGE = 7         # bridges are expensive but bypass walls
 CONV_COST_MERGE_PENALTY = 5  # extra cost when merging into existing chain
 CONV_COST_ENEMY_CONV = 3      # enemy conveyor/splitter: 20 HP / 2 dmg = 10 rounds
@@ -295,7 +296,7 @@ def _get_core_adjacent_goals(cx, cy, terrain_map, entity_map, map_w, map_h, forb
             if (nx, ny) in forbidden:
                 continue
             t = terrain_map.get((nx, ny), T_UNKNOWN)
-            if t in (T_WALL, T_ORE_AX):
+            if t == T_WALL:
                 continue
             e = entity_map.get((nx, ny), E_NONE)
             if e in _CONV_IMPASSABLE:
@@ -351,10 +352,12 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
         if (nx, ny) in forbidden:
             return -1
         t = t_get((nx, ny), T_UNKNOWN)
-        if t == T_WALL or t == T_ORE_AX:
+        if t == T_WALL:
             return -1
         if t == T_ORE_TI:
             return CONV_COST_ORE_TI
+        if t == T_ORE_AX:
+            return CONV_COST_ORE_AX
         e = e_get((nx, ny), E_NONE)
         if e in impass:
             return -1
@@ -1191,7 +1194,7 @@ class Player:
                     tx, ty = int_x + ddx, int_y + ddy
                     if 0 <= tx < map_w and 0 <= ty < map_h:
                         t = self.terrain_map.get((tx, ty), T_UNKNOWN)
-                        if t not in (T_WALL, T_ORE_AX):
+                        if t != T_WALL:
                             temp_goals.add((tx, ty))
             if temp_goals:
                 use_goals = temp_goals
