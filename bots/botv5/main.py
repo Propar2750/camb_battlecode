@@ -19,7 +19,7 @@ DIAGONALS = [
     Direction.NORTHWEST,
 ]
 
-ASTAR_BUDGET_PER_ROUND = 150  # max expansions per round; tune as needed
+ASTAR_BUDGET_PER_ROUND = 350  # max expansions per round; tune as needed
 ASTAR_TOTAL_EXPANSION_CAP = 2000  # cumulative cap across rounds before giving up
 CONV_ASTAR_BUDGET_PER_ROUND = 200  # conveyor A* expansions per round
 CONV_ASTAR_TOTAL_CAP = 3000  # conveyor A* cumulative cap
@@ -787,7 +787,8 @@ class Player:
 
         # Track current position for intermediate oscillation prevention
         pos = ct.get_position()
-        self._visited_tiles.add((pos.x, pos.y))
+        bot_x, bot_y = pos.x, pos.y
+        self._visited_tiles.add((bot_x, bot_y))
 
         # Cache API methods as locals (avoids repeated attribute lookup on ct)
         get_tile_env = ct.get_tile_env
@@ -801,8 +802,15 @@ class Player:
             if key not in terrain_map:
                 t_code = env_to_terrain[get_tile_env(pos)]
                 terrain_map[key] = t_code
-                if t_code == T_ORE_TI and self.entity_type == EntityType.BUILDER_BOT and not self._goal_is_ore:
-                    self._recalc_goal = True
+                if t_code == T_ORE_TI and self.entity_type == EntityType.BUILDER_BOT:
+                    if not self._goal_is_ore:
+                        self._recalc_goal = True
+                    elif self.goal is not None:
+                        # Recalc if new ore is closer than current ore goal
+                        cur_dist = (self.goal[0] - bot_x) ** 2 + (self.goal[1] - bot_y) ** 2
+                        new_dist = (key[0] - bot_x) ** 2 + (key[1] - bot_y) ** 2
+                        if new_dist < cur_dist:
+                            self._recalc_goal = True
             entity_map.pop(key, None)
 
         # Populate entities from buildings
