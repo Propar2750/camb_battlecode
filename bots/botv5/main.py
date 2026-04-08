@@ -183,13 +183,34 @@ def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h,
     impass_e = _IMPASSABLE_ENTITIES
     deltas = _DELTAS
 
-    # --- Early check: if goal is impassable ---
+    # --- Early check: if goal is impassable, retarget to nearest passable neighbor ---
     goal_key = (gx, gy)
     goal_blocked = (t_get(goal_key, 0) in impass_t
                     or e_get(goal_key, 0) in impass_e
                     or (te_get is not None and te_get(goal_key, 0) in impass_e))
     if goal_blocked:
-        return 2
+        best_nb = None
+        best_dist = 999999
+        for dx, dy in deltas:
+            nx, ny = gx + dx, gy + dy
+            if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                continue
+            nk = (nx, ny)
+            if t_get(nk, 0) in impass_t:
+                continue
+            if e_get(nk, 0) in impass_e:
+                continue
+            if te_get is not None and te_get(nk, 0) in impass_e:
+                continue
+            dist = (nx - sx) ** 2 + (ny - sy) ** 2
+            if dist < best_dist:
+                best_dist = dist
+                best_nb = (nx, ny)
+        if best_nb is None:
+            return 2  # all neighbors also impassable
+        gx, gy = best_nb
+        if sx == gx and sy == gy:
+            return 1
 
     push = heapq.heappush
     pop = heapq.heappop
