@@ -1154,6 +1154,7 @@ class Player:
             self._recalc_goal = False
             self._visited_tiles.clear()
             self._intermediate_goal = None
+            self._astar_saved = None
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
         goal_x, goal_y = self.goal
