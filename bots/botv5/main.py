@@ -342,10 +342,7 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
         t = t_get((nx, ny), T_UNKNOWN)
         if t == T_WALL:
             return -1
-        if t == T_ORE_TI:
-            return CONV_COST_ORE_TI
-        if t == T_ORE_AX:
-            return CONV_COST_ORE_AX
+        # Check entities BEFORE ore terrain — a harvester/foundry on ore is impassable
         e = e_get((nx, ny), E_NONE)
         if e in impass:
             return -1
@@ -357,6 +354,10 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
             return CONV_COST_ENEMY_ARMOURED
         if e == E_CONVEYOR:
             return -1  # never route through existing friendly conveyors
+        if t == T_ORE_TI:
+            return CONV_COST_ORE_TI
+        if t == T_ORE_AX:
+            return CONV_COST_ORE_AX
         if t == T_UNKNOWN:
             return CONV_COST_UNKNOWN
         if e == E_ROAD:
@@ -453,10 +454,11 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
         for ddx, ddy in _CARDINAL_DELTAS:
             ax, ay = cur_x + ddx, cur_y + ddy
             adj_t = t_get((ax, ay), T_UNKNOWN)
-            if adj_t == T_WALL or adj_t == T_ORE_TI:
+            if adj_t == T_WALL or adj_t == T_ORE_TI or adj_t == T_ORE_AX:
                 has_adj_wall = True
                 break
-            if e_get((ax, ay), E_NONE) == E_HARVESTER:
+            adj_e = e_get((ax, ay), E_NONE)
+            if adj_e == E_HARVESTER or adj_e == E_FOUNDRY:
                 has_adj_wall = True
                 break
         if has_adj_wall:
@@ -609,6 +611,8 @@ class Player:
         self._conv_astar_saved = None     # saved conveyor A* state for resuming across rounds
         self._is_merge_chain = False  # True if chain will merge into an existing conveyor
         self._my_chain_tiles = set()  # tiles THIS bot built in current chain (avoid self-merge)
+        self._my_bridge_tiles = set() # bridge tiles THIS bot built (for auto-merge detection only)
+        self._conv_stuck_count = 0    # rounds with no path found in conveyor mode
         self._walk_waypoint = None    # (x, y) walk target after building a bridge
 
         # --- Attacker-only state ---
@@ -1164,6 +1168,7 @@ class Player:
             self._visited_tiles.clear()
             self._intermediate_goal = None
             self._astar_saved = None
+            self._my_bridge_tiles = set()
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
         goal_x, goal_y = self.goal
@@ -1200,6 +1205,7 @@ class Player:
                     ct.build_harvester(ore_pos)
                     self._conveyor_mode = True
                     self._my_chain_tiles = set()
+                    self._my_bridge_tiles = set()
                     self._goal_is_ore = False
                 elif ent != E_NONE and ent != E_ROAD:
                     # Friendly building (conveyor/bridge/etc.) blocking — skip this ore
@@ -1326,15 +1332,16 @@ class Player:
             use_goals = goals
         self._using_intermediate = using_intermediate
 
-        # --- Build merge_tiles: known friendly conveyors ---
+        # --- Build merge_tiles: known friendly conveyors/bridges ---
         merge_tiles = set()
         for tile_pos, ent in self.entity_map.items():
-            if ent == E_CONVEYOR:
+            if ent in (E_CONVEYOR, E_BRIDGE):
                 merge_tiles.add(tile_pos)
         # Don't merge into a tile we're standing on
         merge_tiles.discard((px, py))
-        # Don't merge into conveyors this bot built in the current chain
+        # Don't merge into conveyors/bridges this bot built in the current chain
         merge_tiles -= self._my_chain_tiles
+        merge_tiles -= self._my_bridge_tiles
 
         if not use_goals and not merge_tiles:
             return
@@ -1368,7 +1375,20 @@ class Player:
             self._conveyor_cache_pos = (px, py)
             self._is_merge_chain = is_merge
         if path is None:
+            self._conv_stuck_count += 1
+            if self._conv_stuck_count >= 5:
+                self._conveyor_mode = False
+                self._conveyor_path = None
+                self._conveyor_cache_pos = None
+                self._is_merge_chain = False
+                self._my_chain_tiles = set()
+                self._my_bridge_tiles = set()
+                self._walk_waypoint = None
+                self._recalc_goal = True
+                self._goal_is_ore = False
+                self._conv_stuck_count = 0
             return
+        self._conv_stuck_count = 0
 
         # --- Determine direction for conveyor at current tile ---
         # path[0] is the next tile toward core; if at goal, point at core/merge tile
@@ -1381,12 +1401,13 @@ class Player:
                 self._conveyor_cache_pos = None
                 return
             if self._is_merge_chain:
-                # At last tile before merge — find the adjacent merge conveyor
+                # At last tile before merge — find the adjacent merge conveyor/bridge
                 # (must NOT be one we built ourselves in this chain)
                 next_x, next_y = px, py
                 for ddx_m, ddy_m in _CARDINAL_DELTAS:
                     mx, my = px + ddx_m, py + ddy_m
-                    if (self.entity_map.get((mx, my), E_NONE) == E_CONVEYOR
+                    merge_e = self.entity_map.get((mx, my), E_NONE)
+                    if (merge_e in (E_CONVEYOR, E_BRIDGE)
                             and (mx, my) not in self._my_chain_tiles):
                         next_x, next_y = mx, my
                         break
@@ -1405,7 +1426,8 @@ class Player:
 
         # --- Build conveyor at current tile if needed ---
         cur_ent = self.entity_map.get((px, py), E_NONE)
-        if cur_ent != E_CONVEYOR and conv_dir is not None:
+        needs_build = cur_ent not in (E_CONVEYOR, E_BRIDGE)
+        if needs_build and conv_dir is not None:
             my_pos = Position(px, py)
             # Clear existing building first
             if cur_ent != E_NONE:
@@ -1430,17 +1452,35 @@ class Player:
                     self._conveyor_mode = False
                     self._is_merge_chain = False
                     self._my_chain_tiles = set()
+                    self._my_bridge_tiles = set()
                     self._walk_waypoint = None
                     self._recalc_goal = True
                     self._goal_is_ore = False
                     return
-                # Merge: last remaining tile is the existing conveyor — chain complete
+                # Merge: last remaining tile is the existing conveyor/bridge — chain complete
                 if self._is_merge_chain and len(path) == 1:
                     merge_x, merge_y = path[0][0], path[0][1]
-                    if self.entity_map.get((merge_x, merge_y), E_NONE) == E_CONVEYOR:
+                    merge_ent = self.entity_map.get((merge_x, merge_y), E_NONE)
+                    if merge_ent in (E_CONVEYOR, E_BRIDGE):
                         self._conveyor_mode = False
                         self._is_merge_chain = False
                         self._my_chain_tiles = set()
+                        self._my_bridge_tiles = set()
+                        self._walk_waypoint = None
+                        self._recalc_goal = True
+                        self._goal_is_ore = False
+                        return
+                # Auto-merge: next tile already has another bot's conveyor/bridge
+                if len(path) > 0:
+                    nxt_x, nxt_y = path[0][0], path[0][1]
+                    nxt_ent = self.entity_map.get((nxt_x, nxt_y), E_NONE)
+                    if (nxt_ent in (E_CONVEYOR, E_BRIDGE)
+                            and (nxt_x, nxt_y) not in self._my_chain_tiles
+                            and (nxt_x, nxt_y) not in self._my_bridge_tiles):
+                        self._conveyor_mode = False
+                        self._is_merge_chain = False
+                        self._my_chain_tiles = set()
+                        self._my_bridge_tiles = set()
                         self._walk_waypoint = None
                         self._recalc_goal = True
                         self._goal_is_ore = False
@@ -1451,7 +1491,41 @@ class Player:
                     move_dir = pos.direction_to(Position(step_x, step_y))
                     if ct.can_move(move_dir):
                         ct.move(move_dir)
+            else:
+                # can_build_conveyor failed — check if resource shortage
+                conv_ti, conv_ax = ct.get_conveyor_cost()
+                ti, ax = ct.get_global_resources()
+                if ti < conv_ti or ax < conv_ax:
+                    return  # wait for resources
             return
+
+        # --- Auto-merge detection: standing on another bot's conveyor/bridge ---
+        if (cur_ent in (E_CONVEYOR, E_BRIDGE)
+                and (px, py) not in self._my_chain_tiles
+                and (px, py) not in self._my_bridge_tiles):
+            # First tile of chain — existing conveyor/bridge already here, no need to build
+            if not self._my_chain_tiles and not self._my_bridge_tiles:
+                self._conveyor_mode = False
+                self._conveyor_path = None
+                self._conveyor_cache_pos = None
+                self._is_merge_chain = False
+                self._walk_waypoint = None
+                self._recalc_goal = True
+                self._goal_is_ore = False
+                return
+            for ddx, ddy in _CARDINAL_DELTAS:
+                nx, ny = px + ddx, py + ddy
+                if (nx, ny) in self._my_chain_tiles or (nx, ny) in self._my_bridge_tiles:
+                    self._conveyor_mode = False
+                    self._conveyor_path = None
+                    self._conveyor_cache_pos = None
+                    self._is_merge_chain = False
+                    self._my_chain_tiles = set()
+                    self._my_bridge_tiles = set()
+                    self._walk_waypoint = None
+                    self._recalc_goal = True
+                    self._goal_is_ore = False
+                    return
 
         # --- Current tile already has conveyor, advance to next tile ---
         if len(path) == 0:
@@ -1466,6 +1540,7 @@ class Player:
             self._conveyor_cache_pos = None
             self._is_merge_chain = False
             self._my_chain_tiles = set()
+            self._my_bridge_tiles = set()
             self._walk_waypoint = None
             self._recalc_goal = True
             self._goal_is_ore = False
@@ -1514,6 +1589,12 @@ class Player:
         if ent == E_NONE:
             if ct.can_build_road(target_pos):
                 ct.build_road(target_pos)
+            else:
+                # Check if resource shortage — wait for resources
+                road_ti, road_ax = ct.get_road_cost()
+                ti, ax = ct.get_global_resources()
+                if ti < road_ti or ax < road_ax:
+                    return  # wait for resources
             # Move onto road in same turn (move uses move_cooldown, not action_cooldown)
             move_dir = pos.direction_to(target_pos)
             if ct.can_move(move_dir):
@@ -1554,25 +1635,51 @@ class Player:
             if ct.can_fire(bridge_pos):
                 ct.fire(bridge_pos)
             return  # takes multiple rounds to destroy; retry next round
-        # Destroy friendly road only (don't destroy other friendly buildings)
+        # Destroy friendly road on bridge tile if needed
         if ent == E_ROAD:
             if ct.can_destroy(bridge_pos):
                 ct.destroy(bridge_pos)
+            else:
+                return
+        # Existing friendly conveyor/bridge — don't destroy, treat as auto-merge
+        if (ent in (E_CONVEYOR, E_BRIDGE)
+                and (bridge_x, bridge_y) not in self._my_chain_tiles
+                and (bridge_x, bridge_y) not in self._my_bridge_tiles):
+            self._conveyor_mode = False
+            self._conveyor_path = None
+            self._conveyor_cache_pos = None
+            self._is_merge_chain = False
+            self._my_chain_tiles = set()
+            self._my_bridge_tiles = set()
+            self._walk_waypoint = None
+            self._recalc_goal = True
+            self._goal_is_ore = False
+            return
 
         # Build bridge
         if ct.can_build_bridge(bridge_pos, target_pos):
             ct.build_bridge(bridge_pos, target_pos)
-            # If bridge target is an existing friendly conveyor, chain is complete
+            self._my_bridge_tiles.add((bridge_x, bridge_y))
+            # If bridge target is an existing friendly conveyor/bridge, chain is complete
             target_ent = self.entity_map.get((target_x, target_y), E_NONE)
-            if target_ent == E_CONVEYOR and (target_x, target_y) not in self._my_chain_tiles:
+            if (target_ent in (E_CONVEYOR, E_BRIDGE)
+                    and (target_x, target_y) not in self._my_chain_tiles
+                    and (target_x, target_y) not in self._my_bridge_tiles):
                 self._conveyor_mode = False
                 self._is_merge_chain = False
                 self._my_chain_tiles = set()
+                self._my_bridge_tiles = set()
                 self._walk_waypoint = None
                 self._recalc_goal = True
                 self._goal_is_ore = False
                 return
             self._walk_waypoint = (target_x, target_y)
+        else:
+            # Check if resource shortage — wait for resources
+            bridge_ti, bridge_ax = ct.get_bridge_cost()
+            ti, ax = ct.get_global_resources()
+            if ti < bridge_ti or ax < bridge_ax:
+                return  # wait for resources
 
     # ------------------------------------------------------------------
     # Attacker helpers
