@@ -693,23 +693,15 @@ class Player:
         return True
 
     def _calc_intermediate(self, sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h):
-        """Calculate a valid intermediate goal ~10 tiles toward (gx, gy).
-        Tries distances 10 down to 4, checking a 2x2 radius at each.
-        Returns (ix, iy) or (gx, gy) if nothing valid found."""
+        """Calculate an intermediate goal ~10 tiles toward (gx, gy) (botv4 style).
+        Returns (ix, iy) clamped to map bounds."""
         dx = gx - sx
         dy = gy - sy
         mag = max(abs(dx), abs(dy), 1)
-        for dist in range(10, 3, -1):
-            cx = sx + round(dx * dist / mag)
-            cy = sy + round(dy * dist / mag)
-            # Check 2x2 radius around the candidate
-            for ox in range(-2, 3):
-                for oy in range(-2, 3):
-                    nx = max(0, min(map_w - 1, cx + ox))
-                    ny = max(0, min(map_h - 1, cy + oy))
-                    if self._validate_goal(nx, ny, terrain_map, entity_map, map_w, map_h):
-                        return (nx, ny)
-        return (gx, gy)
+        return (
+            max(0, min(map_w - 1, sx + round(dx * 10 / mag))),
+            max(0, min(map_h - 1, sy + round(dy * 10 / mag))),
+        )
 
     def _astar_harness(self, sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_entity_map=None):
         """Wrapper around astar() with intermediate waypoint for long paths

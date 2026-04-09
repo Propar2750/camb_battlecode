@@ -1219,6 +1219,7 @@ class Player:
         merge_tiles.discard((px, py))
         # Don't merge into conveyors/bridges this bot built in the current chain
         merge_tiles -= self._my_chain_tiles
+        merge_tiles -= self._my_bridge_tiles
 
         if not use_goals and not merge_tiles:
             return
@@ -1288,18 +1289,6 @@ class Player:
         # --- Build conveyor at current tile if needed ---
         cur_ent = self.entity_map.get((px, py), E_NONE)
         needs_build = cur_ent not in (E_CONVEYOR, E_BRIDGE)
-        # Another bot's conveyor/bridge on our tile — destroy and rebuild with correct direction
-        if (cur_ent in (E_CONVEYOR, E_BRIDGE)
-                and (px, py) not in self._my_chain_tiles
-                and (px, py) not in self._my_bridge_tiles):
-            my_pos = Position(px, py)
-            if conv_dir is not None:
-                if ct.can_destroy(my_pos):
-                    ct.destroy(my_pos)
-                    needs_build = True
-                    cur_ent = E_NONE
-                else:
-                    return
         if needs_build and conv_dir is not None:
             my_pos = Position(px, py)
             # Clear existing building first
@@ -1376,6 +1365,16 @@ class Player:
         if (cur_ent in (E_CONVEYOR, E_BRIDGE)
                 and (px, py) not in self._my_chain_tiles
                 and (px, py) not in self._my_bridge_tiles):
+            # First tile of chain — existing conveyor/bridge already here, no need to build
+            if not self._my_chain_tiles and not self._my_bridge_tiles:
+                self._conveyor_mode = False
+                self._conveyor_path = None
+                self._conveyor_cache_pos = None
+                self._is_merge_chain = False
+                self._walk_waypoint = None
+                self._recalc_goal = True
+                self._goal_is_ore = False
+                return
             for ddx, ddy in _CARDINAL_DELTAS:
                 nx, ny = px + ddx, py + ddy
                 if (nx, ny) in self._my_chain_tiles or (nx, ny) in self._my_bridge_tiles:
@@ -1498,12 +1497,26 @@ class Player:
             if ct.can_fire(bridge_pos):
                 ct.fire(bridge_pos)
             return  # takes multiple rounds to destroy; retry next round
-        # Destroy friendly building on bridge tile if needed
-        if ent == E_ROAD or (ent in (E_CONVEYOR, E_BRIDGE) and (bridge_x, bridge_y) not in self._my_chain_tiles):
+        # Destroy friendly road on bridge tile if needed
+        if ent == E_ROAD:
             if ct.can_destroy(bridge_pos):
                 ct.destroy(bridge_pos)
             else:
                 return
+        # Existing friendly conveyor/bridge — don't destroy, treat as auto-merge
+        if (ent in (E_CONVEYOR, E_BRIDGE)
+                and (bridge_x, bridge_y) not in self._my_chain_tiles
+                and (bridge_x, bridge_y) not in self._my_bridge_tiles):
+            self._conveyor_mode = False
+            self._conveyor_path = None
+            self._conveyor_cache_pos = None
+            self._is_merge_chain = False
+            self._my_chain_tiles = set()
+            self._my_bridge_tiles = set()
+            self._walk_waypoint = None
+            self._recalc_goal = True
+            self._goal_is_ore = False
+            return
 
         # Build bridge
         if ct.can_build_bridge(bridge_pos, target_pos):
