@@ -32,14 +32,17 @@ CONV_ASTAR_TOTAL_CAP = 3000  # conveyor A* cumulative cap
 INITIAL_HARVESTERS = 4          # harvesters spawned unconditionally at start
 INITIAL_HARVESTER_TI_THRESHOLD = 0  # no resource gate for initial harvesters
 
-MAX_SCOUTS = 1
-SCOUT_TI_THRESHOLD = 501
+MAX_SCOUTS = 2
+SCOUT_TI_THRESHOLD = 300
+SCOUT_ROUND_THRESHOLD = 150       # min round before spawning scouts
 
 MAX_HARVESTERS = 8              # total harvesters (including initial)
-HARVESTER_TI_THRESHOLD = 600
+HARVESTER_TI_THRESHOLD = 400
+HARVESTER_ROUND_THRESHOLD = 50   # min round before spawning extra harvesters
 
 MAX_ATTACKERS = 1
-ATTACKER_TI_THRESHOLD = 700
+ATTACKER_TI_THRESHOLD = 500
+ATTACKER_ROUND_THRESHOLD = 300    # min round before spawning attackers
 
 ROLE_HARVESTER = 1
 ROLE_ATTACKER = 2
@@ -913,6 +916,7 @@ class Player:
         After that, resource thresholds control additional spawns."""
         self.spawn_queue.clear()
         ti, _ax = ct.get_global_resources()
+        current_round = ct.get_current_round()
 
         # Initial harvesters spawn unconditionally
         if self.num_harvesters_spawned < INITIAL_HARVESTERS:
@@ -921,17 +925,17 @@ class Player:
             return
 
         # Scouts
-        if ti > SCOUT_TI_THRESHOLD and self.num_scouts_spawned < MAX_SCOUTS:
+        if ti > SCOUT_TI_THRESHOLD and current_round > SCOUT_ROUND_THRESHOLD and self.num_scouts_spawned < MAX_SCOUTS:
             needed = MAX_SCOUTS - self.num_scouts_spawned
             self.spawn_queue.extend([ROLE_SCOUT] * needed)
 
         # Additional harvesters
-        if ti > HARVESTER_TI_THRESHOLD and self.num_harvesters_spawned < MAX_HARVESTERS:
+        if ti > HARVESTER_TI_THRESHOLD and current_round > HARVESTER_ROUND_THRESHOLD and self.num_harvesters_spawned < MAX_HARVESTERS:
             needed = MAX_HARVESTERS - self.num_harvesters_spawned
             self.spawn_queue.extend([ROLE_HARVESTER] * needed)
 
         # Attackers (requires known symmetry)
-        if ti > ATTACKER_TI_THRESHOLD and self.num_attackers_spawned < MAX_ATTACKERS and self._known_symmetry != 0:
+        if ti > ATTACKER_TI_THRESHOLD and current_round > ATTACKER_ROUND_THRESHOLD and self.num_attackers_spawned < MAX_ATTACKERS and self._known_symmetry != 0:
             needed = MAX_ATTACKERS - self.num_attackers_spawned
             self.spawn_queue.extend([ROLE_ATTACKER] * needed)
 
