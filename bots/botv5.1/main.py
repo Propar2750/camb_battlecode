@@ -562,11 +562,16 @@ def _pick_bulletin_tile(core_pos: Position, ct: Controller) -> Position:
 
     all_candidates = corner_candidates + edge_candidates
 
+    my_team = ct.get_team()
     for pos in all_candidates:
         if pos.x < 0 or pos.x >= map_w or pos.y < 0 or pos.y >= map_h:
             continue
         env = ct.get_tile_env(pos)
         if env != Environment.EMPTY:
+            continue
+        # Skip tiles occupied by enemy buildings (e.g., road built over our marker)
+        bid = ct.get_tile_building_id(pos)
+        if bid is not None and ct.get_team(bid) != my_team:
             continue
         if is_core and not ct.can_place_marker(pos):
             continue
@@ -574,6 +579,9 @@ def _pick_bulletin_tile(core_pos: Position, ct: Controller) -> Position:
     # fallback: first in-bounds candidate that core can place on (even on ore)
     for pos in all_candidates:
         if not (0 <= pos.x < map_w and 0 <= pos.y < map_h):
+            continue
+        bid = ct.get_tile_building_id(pos)
+        if bid is not None and ct.get_team(bid) != my_team:
             continue
         if is_core and not ct.can_place_marker(pos):
             continue
@@ -600,6 +608,7 @@ class Player:
         self.spawn_queue = []
         self._wait_turn = False        # True = skip one turn after spawn so bot can read bulletin
         self._known_symmetry = 0       # 0 = unknown, 1-3 = SYM_* (learned from scout)
+        self._last_marker_value = None # last marker value placed on bulletin tile (for restoration)
 
         # --- Local map ---
         self.my_team = None
@@ -937,6 +946,23 @@ class Player:
                 return d
         return None
 
+    def _protect_bulletin_marker(self, ct: Controller):
+        """Re-place the bulletin marker if the enemy destroyed it.
+        If the tile is permanently blocked (enemy building), relocate."""
+        if self.bulletin_tile is None or self._last_marker_value is None:
+            return
+        bid = ct.get_tile_building_id(self.bulletin_tile)
+        marker_alive = (bid is not None
+                        and ct.get_entity_type(bid) == EntityType.MARKER
+                        and ct.get_team(bid) == ct.get_team())
+        if marker_alive:
+            return
+        # Tile blocked by enemy building — pick a new bulletin tile
+        if not ct.can_place_marker(self.bulletin_tile):
+            self.bulletin_tile = _pick_bulletin_tile(self.core_pos, ct)
+        if ct.can_place_marker(self.bulletin_tile):
+            ct.place_marker(self.bulletin_tile, self._last_marker_value)
+
     def _run_core(self, ct: Controller):
         """Core logic: spawn one bot every two rounds.
         Round N  : place marker + spawn bot.
@@ -954,6 +980,9 @@ class Player:
                     role_bits = val & 0b111
                     if sym != 0 and role_bits == 0:
                         self._known_symmetry = sym
+
+        # --- Marker protection: restore bulletin if enemy destroyed it ---
+        self._protect_bulletin_marker(ct)
 
         self._refresh_spawn_queue(ct)
 
@@ -979,6 +1008,7 @@ class Player:
 
         if ct.can_place_marker(self.bulletin_tile):
             ct.place_marker(self.bulletin_tile, marker_value)
+            self._last_marker_value = marker_value
 
         if ct.can_spawn(spawn_pos):
             ct.spawn_builder(spawn_pos)
