@@ -693,48 +693,19 @@ class Player:
         return True
 
     def _calc_intermediate(self, sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h):
-        """Calculate an intermediate goal ~10 tiles toward (gx, gy) (botv4 style).
-        Returns (ix, iy) clamped to map bounds."""
+        """Calculate an intermediate goal ~10 tiles toward (gx, gy).
+        Returns (ix, iy) if valid, or None if the candidate is not passable."""
         dx = gx - sx
         dy = gy - sy
         mag = max(abs(dx), abs(dy), 1)
-        return (
-            max(0, min(map_w - 1, sx + round(dx * 10 / mag))),
-            max(0, min(map_h - 1, sy + round(dy * 10 / mag))),
-        )
+        ix = max(0, min(map_w - 1, sx + round(dx * 10 / mag)))
+        iy = max(0, min(map_h - 1, sy + round(dy * 10 / mag)))
+        if self._validate_goal(ix, iy, terrain_map, entity_map, map_w, map_h):
+            return (ix, iy)
+        return None
 
-    def _astar_harness(self, sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_entity_map=None):
-        """Wrapper around astar() with intermediate waypoint for long paths
-        and resumable A* across rounds."""
-        # If close to current intermediate, clear it
-        if self._intermediate_goal is not None:
-            ix, iy = self._intermediate_goal
-            if (sx - ix) ** 2 + (sy - iy) ** 2 <= 16: # Within 4 tiles of intermediate
-                self._intermediate_goal = None
-
-        # If goal is far, compute/use intermediate
-        dist_sq = (gx - sx) ** 2 + (gy - sy) ** 2
-        if dist_sq > 400:
-            if self._intermediate_goal is None:
-                self._intermediate_goal = self._calc_intermediate(
-                    sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h)
-            target_x, target_y = self._intermediate_goal
-        else:
-            self._intermediate_goal = None
-            target_x, target_y = gx, gy
-
-        # Check if we have saved A* state for this exact start/goal
-        saved_state = None
-        if self._astar_saved is not None:
-            s_sx, s_sy, s_gx, s_gy, s_state = self._astar_saved
-            if s_sx == sx and s_sy == sy and s_gx == target_x and s_gy == target_y:
-                saved_state = s_state
-            else:
-                self._astar_saved = None  # start/goal changed, discard
-
-        result = astar(sx, sy, target_x, target_y, terrain_map, entity_map,
-                       map_w, map_h, temp_entity_map, saved_state)
-
+    def _handle_astar_result(self, result, sx, sy, target_x, target_y):
+        """Process astar() return value."""
         if isinstance(result, tuple):
             if len(result) == 6:
                 # Budget exhausted (code 5) — save state for next round
@@ -746,7 +717,6 @@ class Player:
 
         self._astar_saved = None
         if result == 1:
-            # already at goal
             return None
         elif result == 2:
             # goal tile is impassable — clear intermediate so a new one is picked
@@ -754,7 +724,6 @@ class Player:
                 self._intermediate_goal = None
             return None
         elif result == 3:
-            # total expansion cap hit — path too complex
             return None
         elif result == 4:
             # goal is unreachable (walled off) — clear intermediate
@@ -762,6 +731,43 @@ class Player:
                 self._intermediate_goal = None
             return None
         return None
+
+    def _astar_harness(self, sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_entity_map=None):
+        """Wrapper around astar() with intermediate waypoint for long paths
+        and resumable A* across rounds."""
+        # --- Priority 1: resume saved A* state if it matches current start ---
+        if self._astar_saved is not None:
+            s_sx, s_sy, s_gx, s_gy, s_state = self._astar_saved
+            if s_sx == sx and s_sy == sy:
+                # Resume with the saved target — skip intermediate recalculation
+                result = astar(sx, sy, s_gx, s_gy, terrain_map, entity_map,
+                               map_w, map_h, temp_entity_map, s_state)
+                return self._handle_astar_result(result, sx, sy, s_gx, s_gy)
+            else:
+                self._astar_saved = None  # start changed, discard
+
+        # --- Priority 2: intermediate waypoint logic ---
+        # If close to current intermediate, clear it
+        if self._intermediate_goal is not None:
+            ix, iy = self._intermediate_goal
+            if (sx - ix) ** 2 + (sy - iy) ** 2 <= 16:
+                self._intermediate_goal = None
+
+        # If goal is far, try intermediate waypoint
+        dist_sq = (gx - sx) ** 2 + (gy - sy) ** 2
+        if dist_sq > 400 and self._intermediate_goal is None:
+            self._intermediate_goal = self._calc_intermediate(
+                sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h)
+
+        if self._intermediate_goal is not None:
+            target_x, target_y = self._intermediate_goal
+        else:
+            target_x, target_y = gx, gy
+
+        # --- Run A* fresh ---
+        result = astar(sx, sy, target_x, target_y, terrain_map, entity_map,
+                       map_w, map_h, temp_entity_map)
+        return self._handle_astar_result(result, sx, sy, target_x, target_y)
 
     # ------------------------------------------------------------------
     # Local map
