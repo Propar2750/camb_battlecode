@@ -891,6 +891,8 @@ class Player:
             self._run_core(ct)
         elif self.entity_type == EntityType.BUILDER_BOT:
             self._run_bot(ct)
+        elif self.entity_type == EntityType.GUNNER:
+            self._run_gunner(ct)
 
     # ==================================================================
     #  CORE
@@ -2007,6 +2009,13 @@ class Player:
             ct.build_road(move_pos)
         if ct.can_move(move_dir):
             ct.move(move_dir)
+
+    def _run_gunner(self, ct: Controller):
+        """Gunner unit: fire at enemies in range."""
+        # get_gunner_target returns the auto-target if one exists
+        target = ct.get_gunner_target()
+        if target is not None and ct.can_fire(target):
+            ct.fire(target)
 
     def _run_scout(self, ct: Controller):
         """Scout role — visit candidate enemy core positions, report symmetry via marker."""
