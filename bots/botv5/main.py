@@ -190,9 +190,6 @@ def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h,
                     or (te_get is not None and te_get(goal_key, 0) in impass_e))
     if goal_blocked:
         return 2
-        gx, gy = best_nb
-        if sx == gx and sy == gy:
-            return 1
 
     push = heapq.heappush
     pop = heapq.heappop
@@ -214,22 +211,28 @@ def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h,
     budget = ASTAR_BUDGET_PER_ROUND
 
     while heap:
-        expansions += 1
-        total_expansions += 1
-        if expansions > budget:
+        if expansions >= budget:
             return (5, heap, g_score, came_from, counter, total_expansions)
-        if total_expansions > ASTAR_TOTAL_EXPANSION_CAP:
+        if total_expansions >= ASTAR_TOTAL_EXPANSION_CAP:
             return 3
         f, _, cx, cy = pop(heap)
+        expansions += 1
+        total_expansions += 1
 
         if cx == gx and cy == gy:
-            # Walk came_from back to find the first step from start
+            # Walk came_from back — validate each tile is still passable
             nx, ny = gx, gy
             while True:
+                pk = (nx, ny)
+                if (t_get(pk, 0) in impass_t or e_get(pk, 0) in impass_e
+                        or (te_get is not None and te_get(pk, 0) in impass_e)):
+                    break  # path is stale — a tile became blocked
                 px, py = came_from[(nx, ny)]
                 if px == sx and py == sy:
                     return (nx, ny)
                 nx, ny = px, py
+            # Path blocked — treat as unreachable so harness retries
+            return 4
 
         cg = g_score.get((cx, cy))
         if cg is None or f > cg + max(abs(gx - cx), abs(gy - cy)):
