@@ -92,6 +92,7 @@ class Player(
         self._conv_stuck_count = 0    # rounds with no path found in conveyor mode
         self._walk_waypoint = None    # (x, y) walk target after building a bridge
         self._backtrack_target = None  # (x, y) bridge tile to walk back to and destroy
+        self._last_chain_pos = None   # (x, y) last conveyor/bridge built before current one
 
         # --- Attacker-only state ---
         self._atk_enemy_core = None       # (x, y) computed enemy core position
