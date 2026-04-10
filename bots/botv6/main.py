@@ -117,6 +117,7 @@ class Player(
 
         # --- Marker guard state ---
         self._mg_phase = None  # "attack" when on tile firing, "retreat" when stepping off
+        self._mg_heal_target = None  # (x, y) position of damaged friendly entity to heal
 
     # ------------------------------------------------------------------
     # One-time init
