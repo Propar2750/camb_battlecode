@@ -1,5 +1,9 @@
 """Bot v6 — Harvester mixin: ore exploration, harvester placement, conveyor chain building."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from cambc import Controller, Position
 
 from constants import (
@@ -11,9 +15,47 @@ from constants import (
 )
 from pathfinding import conveyor_astar, _get_core_adjacent_goals
 
+if TYPE_CHECKING:
+    from typing import Optional
+
 
 class HarvesterMixin:
     """Mixin for harvester role: explore, build harvesters, chain conveyors to core."""
+
+    core_pos: Optional[Position]
+    terrain_map: dict
+    entity_map: dict
+    temp_entity_map: dict
+    goal: Optional[tuple]
+    _goal_is_ore: bool
+    _conveyor_mode: bool
+    _stuck_pos: Optional[tuple]
+    _stuck_count: int
+    _recalc_goal: bool
+    _visited_tiles: set
+    _intermediate_goal: Optional[tuple]
+    _astar_saved: Optional[tuple]
+    _my_bridge_tiles: set
+    _conveyor_path: Optional[list]
+    _conveyor_cache_pos: Optional[tuple]
+    _using_intermediate: bool
+    _conv_astar_saved: Optional[tuple]
+    _is_merge_chain: bool
+    _my_chain_tiles: set
+    _conv_stuck_count: int
+    _walk_waypoint: Optional[tuple]
+    unreachable_tiles: set
+    forbidden_tiles: set
+    init_dir: tuple
+
+    def _astar_harness(self, sx: int, sy: int, gx: int, gy: int,
+                       terrain_map: dict, entity_map: dict,
+                       map_w: int, map_h: int,
+                       temp_entity_map: Optional[dict] = None) -> object: ...
+    def _least_explored_dir(self, px: int, py: int, map_w: int, map_h: int) -> tuple: ...
+    def _calculate_goal(self, ct: Controller, pos: Position, map_w: int, map_h: int,
+                        ore_type: int = ...) -> None: ...
+    def update_goal_check(self, ct: Controller, pos: Position, map_w: int, map_h: int) -> None: ...
 
     def _run_harvester(self, ct: Controller):
         """Harvester state machine:

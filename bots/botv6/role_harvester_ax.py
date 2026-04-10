@@ -1,5 +1,9 @@
 """Bot v6 — Axionite harvester mixin."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from cambc import Controller, Position
 
 from constants import (
@@ -9,9 +13,37 @@ from constants import (
     ENEMY_OFFSET,
 )
 
+if TYPE_CHECKING:
+    from typing import Optional
+
 
 class HarvesterAxMixin:
     """Mixin for axionite harvester role: find ax ore, build harvester, chain to core."""
+
+    terrain_map: dict
+    entity_map: dict
+    temp_entity_map: dict
+    goal: Optional[tuple]
+    _ax_goal_is_ore: bool
+    unreachable_tiles: set
+    init_dir: tuple
+    _stuck_pos: Optional[tuple]
+    _stuck_count: int
+    _recalc_goal: bool
+    _visited_tiles: set
+    _intermediate_goal: Optional[tuple]
+    _astar_saved: Optional[tuple]
+    _my_bridge_tiles: set
+    _conveyor_mode: bool
+    _my_chain_tiles: set
+
+    def _astar_harness(self, sx: int, sy: int, gx: int, gy: int,
+                       terrain_map: dict, entity_map: dict,
+                       map_w: int, map_h: int,
+                       temp_entity_map: Optional[dict] = None) -> object: ...
+    def _least_explored_dir(self, px: int, py: int, map_w: int, map_h: int) -> tuple: ...
+    def update_goal_check(self, ct: Controller, pos: Position, map_w: int, map_h: int) -> None: ...
+    def _run_conveyor_build(self, ct: Controller, pos: Position, map_w: int, map_h: int) -> None: ...
 
     def _calculate_goal_ax(self, ct: Controller):
         """Calculate goal: nearest axionite tile, or extend direction from core outward."""

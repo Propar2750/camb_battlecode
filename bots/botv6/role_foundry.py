@@ -1,6 +1,9 @@
 """Bot v6 — Foundry builder mixin: splitter placement, foundry construction, conveyor connection."""
 
+from __future__ import annotations
+
 import random
+from typing import TYPE_CHECKING
 
 from cambc import Controller, EntityType, Position, ResourceType
 
@@ -13,9 +16,41 @@ from constants import (
 )
 from pathfinding import dbg
 
+if TYPE_CHECKING:
+    from typing import Optional
+
 
 class FoundryBuilderMixin:
     """Mixin for foundry builder role: find raw-ax conveyors, place splitters and foundries."""
+
+    core_pos: Optional[Position]
+    terrain_map: dict
+    entity_map: dict
+    temp_entity_map: dict
+    _fb_target_pos: Optional[tuple]
+    _fb_target_dir: object  # Direction or None
+    _fb_phase: int
+    _fb_foundry_target: Optional[tuple]
+    _fb_stepped_off: bool
+    _fb_ax_chain: set
+    _fb_all_processed_chains: set
+    _conveyor_mode: bool
+    _my_chain_tiles: set
+    _my_bridge_tiles: set
+    _conveyor_path: Optional[list]
+    _conveyor_cache_pos: Optional[tuple]
+    _conv_astar_saved: Optional[tuple]
+    _is_merge_chain: bool
+    _conv_stuck_count: int
+    _walk_waypoint: Optional[tuple]
+    _astar_saved: Optional[tuple]
+    _intermediate_goal: Optional[tuple]
+
+    def _astar_harness(self, sx: int, sy: int, gx: int, gy: int,
+                       terrain_map: dict, entity_map: dict,
+                       map_w: int, map_h: int,
+                       temp_entity_map: Optional[dict] = None) -> object: ...
+    def _run_conveyor_build(self, ct: Controller, pos: Position, map_w: int, map_h: int) -> None: ...
 
     def _run_foundry_builder(self, ct: Controller):
         """Foundry builder role:

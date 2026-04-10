@@ -1,5 +1,9 @@
 """Bot v6 — Local map caching mixin."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from cambc import EntityType
 
 from constants import (
@@ -7,9 +11,23 @@ from constants import (
     T_ORE_TI, E_NONE, E_CORE, ENEMY_OFFSET,
 )
 
+if TYPE_CHECKING:
+    from typing import Optional
+
 
 class LocalMapMixin:
     """Mixin for updating the local terrain/entity map from vision data."""
+
+    my_team: int
+    terrain_map: dict
+    entity_map: dict
+    temp_entity_map: dict
+    _visited_tiles: set
+    _goal_is_ore: bool
+    _recalc_goal: bool
+    goal: Optional[tuple]
+    unreachable_tiles: set
+    entity_type: object
 
     def _update_local_map(self, ct):
         """Refresh local map from vision data. Terrain is write-once (only updates

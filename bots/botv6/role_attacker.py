@@ -1,5 +1,9 @@
 """Bot v6 — Attacker mixin: navigate to enemy core, destroy conveyors, place gunners."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from cambc import Controller, Position
 
 from constants import (
@@ -10,9 +14,32 @@ from constants import (
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
 )
 
+if TYPE_CHECKING:
+    from typing import Optional
+
 
 class AttackerMixin:
     """Mixin for attacker role: travel to enemy core, destroy supply chains, place gunners."""
+
+    core_pos: Optional[Position]
+    known_symmetry: int
+    terrain_map: dict
+    entity_map: dict
+    temp_entity_map: dict
+    _astar_saved: Optional[tuple]
+    _intermediate_goal: Optional[tuple]
+    _atk_enemy_core: Optional[tuple]
+    _atk_phase: str
+    _atk_travel_goal: Optional[tuple]
+    _atk_target: Optional[tuple]
+    _atk_destroyed: bool
+    _atk_stepoff_pos: Optional[tuple]
+    _atk_protected_tiles: set
+
+    def _astar_harness(self, sx: int, sy: int, gx: int, gy: int,
+                       terrain_map: dict, entity_map: dict,
+                       map_w: int, map_h: int,
+                       temp_entity_map: Optional[dict] = None) -> object: ...
 
     def _compute_enemy_core(self, ct: Controller):
         """Derive enemy core position from known symmetry (or assume rotation)."""

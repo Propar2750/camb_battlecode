@@ -4,24 +4,24 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Cambridge Battlecode (cambc) competition project. Bots are written in Python and use the `cambc` library which provides a `Controller` API for unit control. Each unit gets its own `Player` instance; the engine calls `Player.run(ct: Controller)` once per round. Only Python standard library is available -- no external packages. **WORK IN VERSION 5** (botv5).
+Cambridge Battlecode (cambc) competition project. Bots are written in Python and use the `cambc` library which provides a `Controller` API for unit control. Each unit gets its own `Player` instance; the engine calls `Player.run(ct: Controller)` once per round. Only Python standard library is available -- no external packages. **WORK IN VERSION 6** (botv6).
 
 ## Key Commands
 
 ```bash
 # Run a local match (bot dirs are under bots/)
-cambc run bots/botv5 bots/starter maps/default_small1.map26
-cambc run bots/botv5 bots/starter --map-random    # random map
-cambc run bots/botv5 bots/starter --watch          # auto-open visualizer after
+cambc run bots/botv6 bots/starter maps/default_small1.map26
+cambc run bots/botv6 bots/starter --map-random    # random map
+cambc run bots/botv6 bots/starter --watch          # auto-open visualizer after
 
 # Test with enforced time limits (2ms/unit/round) -- local runner does NOT enforce time
-cambc test-run bots/botv5 bots/starter maps/default_small1.map26
+cambc test-run bots/botv6 bots/starter maps/default_small1.map26
 
 # Watch a replay
 cambc watch replay.replay26
 
 # Submit bot to platform
-cambc submit bots/botv5
+cambc submit bots/botv6
 
 # Check ladder / team status
 cambc ladder
@@ -31,31 +31,62 @@ cambc status
 ## Architecture
 
 - **`bots/`** -- Each subdirectory is a self-contained bot. A bot must have a `main.py` with a `Player` class exposing `def run(self, ct: Controller) -> None`.
-- **`bots/botv5/`** -- **Latest bot** (~2400 lines). Role-based (harvester/attacker/defender/harvester_ax) with bulletin-board marker communication, resumable A* pathfinding with per-round budgets, conveyor chain building with merge + bridge support, local map caching (terrain + entity layers), axionite harvesting + foundry support.
-- **`bots/botv4.1/`** -- Previous version (~1860 lines). Refined A* and intermediate waypoints.
+- **`bots/botv6/`** -- **Latest bot** (~6300 lines across 16 files). Mixin-based modular refactor of botv5.2. See "Bot Architecture (v6)" below.
+- **`bots/botv5.2/`** -- Previous monolithic version (~2925 lines). Refined axionite delivery, marker re-placement.
+- **`bots/botv5.1/`** -- (~2181 lines). Leader attacker, gunner placement.
+- **`bots/botv5/`** -- (~1958 lines). Per-round A* budgets, ROLE_HARVESTER_AX.
+- **`bots/botv4.1/`** -- (~1860 lines). Refined A* and intermediate waypoints.
 - **`bots/botv4/`** -- (~1755 lines). First version with full A*, attacker coordination, conveyor cost model.
 - **`bots/botv3/`** -- (~1627 lines). Added scouts and symmetry detection.
 - **`bots/botv2/`** -- (~1168 lines). First role-based version.
-- **`bots/botv1/`** -- Strategy planned in `STRATEGY.md` (420-line design doc covering bulletin protocol, exploration, A*, conveyor algorithms) but no implementation.
+- **`bots/botv1/`** -- Strategy planned in `STRATEGY.md` but no implementation.
 - **`bots/starter/`** -- Minimal reference bot (~60 lines).
-- **`maps/`** -- 41 map files (`.map26`), sizes 20x20 to 50x50, all rotationally/reflectionally symmetric.
+- **`maps/`** -- 61 map files (`.map26`), sizes 20x20 to 50x50, all rotationally/reflectionally symmetric.
 - **`documentation/`** -- Full game spec (`spec/`), API reference (`api/`), and getting started guides.
 - **`cambc.toml`** -- Project config: `bots_dir`, `maps_dir`, replay path, seed.
 
-## Bot Architecture (v4+)
+## Bot Architecture (v6)
 
-All production bots share this structure in a single `main.py`:
+v6 is a mixin-based modular refactor. The `Player` class in `main.py` composes mixins via MRO:
 
-**Player class**: `__init__` sets up state → `run(ct)` dispatches to `_run_core()` or `_run_bot()` → bot reads role from bulletin marker on first run → executes role-specific handler (`_run_harvester()`, `_run_attacker()`, `_run_defender()`, `_run_scout()`, `_run_harvester_ax()` in v5).
+```
+Player(CoreMixin, BulletinMixin, LocalMapMixin, NavigationMixin, SharedBotMixin,
+       HarvesterMixin, HarvesterAxMixin, AttackerMixin, ScoutMixin,
+       FoundryBuilderMixin, MarkerGuardMixin, GunnerMixin, DefenderMixin)
+```
+
+**Dispatch**: `run(ct)` → `_run_core()` (if core) or `_run_bot()` (builder bots) or `_run_gunner()` (gunners). Bots read role from bulletin marker on first run via `_init_bot()`.
+
+**Module breakdown**:
+- `main.py` (198 lines) — Player class, `__init__` state, `run()` dispatch
+- `constants.py` (184 lines) — All codes, direction maps, A* budgets, spawn thresholds
+- `pathfinding.py` (354 lines) — `astar()` and `conveyor_astar()` implementations
+- `navigation.py` (125 lines) — `_astar_harness()` with intermediate waypoints & resume state
+- `local_map.py` (101 lines) — Terrain/entity/temp_entity map caching from vision
+- `bulletin.py` (114 lines) — `_pick_bulletin_tile()` with complex fallback, `_read_bulletin()`
+- `shared.py` (162 lines) — Goal calculation, exploration direction, utility methods
+- `role_core.py` (187 lines) — Core spawning, queue management, raw axionite detection
+- `role_harvester.py` (602 lines) — Ore exploration, harvester placement, conveyor chain building
+- `role_harvester_ax.py` (230 lines) — Axionite ore targeting (similar to harvester)
+- `role_attacker.py` (333 lines) — Enemy core pathfinding, conveyor destruction, gunner placement
+- `role_scout.py` (159 lines) — Symmetry detection via candidate visitation
+- `role_foundry.py` (496 lines) — Raw-ax detection, splitter placement, foundry building (4-phase)
+- `role_defender.py` (17 lines) — Stub (TODO)
+- `role_guard.py` (77 lines) — Bulletin marker protection & restoration
+- `role_gunner.py` (14 lines) — Auto-fire on enemies
 
 **Module-level shared state**: `_atk_claimed_targets` dict maps `(x,y) → round_number` for attacker coordination across all Player instances in the same process.
 
+### Bot Architecture (v4–v5, legacy)
+
+Older bots (v4 through v5.2) use a monolithic single `main.py` with the same role-based dispatch but all code inline.
+
 ### Marker Communication Protocol
 
-**Bulletin tile**: Fixed at 2 tiles west of core center `(cx-2, cy)`. Fallback: east → north → south if wall. Within core's action radius (dist²=4 ≤ 8) and any bot's vision from core tiles (dist²=10 ≤ 20).
+**Bulletin tile**: v6 uses `_pick_bulletin_tile()` with complex fallback: prefers far diagonals (dist²=8 from core, away from enemy), then cardinal dist-2, knight-like positions, edge candidates. Both core and bots call the same function to agree on the tile. Must be within core's action radius (dist² ≤ 8) and bot vision from core tiles (dist² ≤ 20).
 
 **Encoding** (u32): `value = (symmetry << 3) | role`
-- Bits 0-2: Role (1=harvester, 2=attacker, 3=defender, 4=scout, 5=harvester_ax)
+- Bits 0-2: Role (1=harvester, 2=attacker, 3=defender, 4=scout, 5=harvester_ax, 6=foundry_builder, 7=marker_guard)
 - Bits 3-4: Symmetry (0=unknown, 1=180° rotation, 2=vertical reflection, 3=horizontal reflection)
 
 **Protocol**: Core places marker with role+symmetry, then spawns bot. Bot reads marker on first `run()`. Core skips the next round to avoid overwriting. Scouts report symmetry by placing a marker with role bits=0 and symmetry bits set.
@@ -71,26 +102,32 @@ Updated in `_update_local_map()` every round from `get_nearby_tiles()` and `get_
 
 ### A* Pathfinding
 
-**Next-step A*** (`astar()`): Returns next tile toward goal. 8-directional movement, Chebyshev distance heuristic. Treats walls, barriers, harvesters, foundries, markers, builder bots, turrets, enemy cores as impassable.
+Both live in `pathfinding.py`; the resume harness is in `navigation.py`.
 
-**v5 budget system**: 350 expansions/round (ASTAR_BUDGET_PER_ROUND), 2000 cumulative cap (ASTAR_TOTAL_EXPANSION_CAP). Returns resumption state if budget exhausted mid-search.
+**Next-step A*** (`astar()`): Returns next tile toward goal. 8-directional movement, Chebyshev distance heuristic. Treats walls, barriers, harvesters, foundries, markers, builder bots, turrets, enemy cores as impassable. Budget: 350 expansions/round (ASTAR_BUDGET_PER_ROUND), 2000 cumulative cap (ASTAR_TOTAL_EXPANSION_CAP). Returns resumption state if budget exhausted mid-search.
 
-**Conveyor A*** (`conveyor_astar()`): Cardinal-only movement for building conveyor chains from harvester to core. Bridge edges (dist² ≤ 9) over walls. Tile costs: empty=1, unknown=2, ore_ti=4, ore_ax=8, bridge=7, merge=5, enemy_conv=12, enemy_armoured=30. Budget: 200/round, 3000 cumulative (v5).
+**Conveyor A*** (`conveyor_astar()`): Cardinal-only movement for building conveyor chains from harvester to core. Bridge edges (dist² ≤ 9) over walls. Tile costs: empty=1, unknown=2, ore_ti=4, ore_ax=8, bridge=7, merge=5, enemy_conv=12, enemy_armoured=30. Budget: 200/round, 3000 cumulative.
 
-### Spawn Configuration (v5)
+### Spawn Configuration (v6)
 
 ```
-Initial harvesters: 4 (no resource gate)
-Total Ti harvesters: 4 max, Ti > 1000 for additional
-Ax harvesters: 2 max, Ti > 500
-Scouts: 0 (disabled)
-Attackers: 0 (disabled)
+1. Marker guard: 1 (spawned first, before anything else)
+2. Initial harvesters: 4 (no resource gate)
+3. Scouts: up to 2 (Ti > 300, round > 75)
+4. Additional harvesters: up to 8 total (Ti > 400, round > 100)
+5. Ax harvesters: up to 1 (Ti > 700, round > 400, only if raw ax detected)
+6. Foundry builder: up to 1 (triggered when raw ax found on conveyors)
+7. Attackers: up to 1 (Ti > 500, round > 200, only if symmetry known)
 ```
+
+Core spawns one bot every 2 rounds (places marker round N, skips N+1 so bot can read it).
 
 ### Key Differences Between Versions
 
 - **v4 → v4.1**: Refined A* logic, better intermediate waypoint handling, improved bridge pathfinding.
 - **v4.1 → v5**: Per-round A* budgets with resume state (vs hard 500-cap), new ROLE_HARVESTER_AX for axionite mining + foundry building, `dbg()` function for stderr logging, higher penalties for enemy conveyors in conveyor A*.
+- **v5 → v5.2**: Refined axionite delivery, gunner logic, marker re-placement, leader attacker.
+- **v5.2 → v6**: Refactored monolithic main.py into 16 mixin-based modules (~6300 lines total). Added marker guard role (bulletin protection), foundry builder role (4-phase splitter+foundry pipeline), gunner role. Complex bulletin tile selection with directional fallback.
 
 ## Bot API (cambc library)
 

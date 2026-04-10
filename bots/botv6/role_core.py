@@ -1,6 +1,10 @@
 """Bot v6 — Core mixin: spawning, bulletin management, axionite detection."""
 
-from cambc import Controller, EntityType, ResourceType
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from cambc import Controller, EntityType, Position, ResourceType
 
 from constants import (
     CARDINALS,
@@ -14,9 +18,29 @@ from constants import (
 )
 from bulletin import _pick_bulletin_tile
 
+if TYPE_CHECKING:
+    from typing import Optional
+
 
 class CoreMixin:
     """Mixin for core entity logic: spawning bots, bulletin markers, axionite detection."""
+
+    core_pos: Optional[Position]
+    my_team: int
+    bulletin_tile: Optional[Position]
+    spawn_order: list
+    spawn_queue: list
+    num_spawned: int
+    num_harvesters_spawned: int
+    num_attackers_spawned: int
+    num_scouts_spawned: int
+    num_harvesters_ax_spawned: int
+    num_foundry_builders_spawned: int
+    _marker_guard_spawned: bool
+    _raw_ax_detected: bool
+    _wait_turn: bool
+    _known_symmetry: int
+    _last_marker_value: Optional[int]
 
     def _init_core(self, ct: Controller):
         self.core_pos = ct.get_position()

@@ -1,6 +1,9 @@
 """Bot v6 — Shared bot methods used by multiple roles (harvester, harvester_ax)."""
 
+from __future__ import annotations
+
 import random
+from typing import TYPE_CHECKING
 
 from cambc import Controller
 
@@ -9,9 +12,23 @@ from constants import (
     ENEMY_OFFSET,
 )
 
+if TYPE_CHECKING:
+    from typing import Optional
+
 
 class SharedBotMixin:
     """Mixin for shared goal calculation, exploration, and utility methods."""
+
+    terrain_map: dict
+    entity_map: dict
+    temp_entity_map: dict
+    unreachable_tiles: set
+    goal: Optional[tuple]
+    _goal_is_ore: bool
+    _ax_goal_is_ore: bool
+    init_dir: tuple
+    _visited_tiles: set
+    _recalc_goal: bool
 
     def _calculate_goal(self, ct: Controller):
         """Calculate goal: nearest titanium tile, or extend direction from core outward."""

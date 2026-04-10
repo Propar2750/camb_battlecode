@@ -1,10 +1,28 @@
 """Bot v6 — Marker guard mixin."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from cambc import Controller, EntityType, Position
+
+if TYPE_CHECKING:
+    from typing import Optional
 
 
 class MarkerGuardMixin:
     """Mixin for marker guard role: protects and restores the bulletin marker."""
+
+    bulletin_tile: Optional[Position]
+    terrain_map: dict
+    entity_map: dict
+    temp_entity_map: dict
+    _mg_last_marker_value: Optional[int]
+
+    def _astar_harness(self, sx: int, sy: int, gx: int, gy: int,
+                       terrain_map: dict, entity_map: dict,
+                       map_w: int, map_h: int,
+                       temp_entity_map: Optional[dict] = None) -> Optional[Position]: ...
 
     def _run_marker_guard(self, ct: Controller):
         """Marker guard: stays near the bulletin tile and protects the marker.

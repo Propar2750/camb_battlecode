@@ -1,6 +1,9 @@
 """Bot v6 — Scout mixin: symmetry detection and reporting."""
 
+from __future__ import annotations
+
 import random
+from typing import TYPE_CHECKING
 
 from cambc import Controller, EntityType, Position
 
@@ -9,9 +12,30 @@ from constants import (
 )
 from pathfinding import dbg
 
+if TYPE_CHECKING:
+    from typing import Optional
+
 
 class ScoutMixin:
     """Mixin for scout role: visit symmetry candidates, report via marker."""
+
+    core_pos: Optional[Position]
+    my_team: int
+    bulletin_tile: Optional[Position]
+    terrain_map: dict
+    entity_map: dict
+    temp_entity_map: dict
+    _scout_candidates: list
+    _scout_candidate_idx: int
+    _scout_found_symmetry: Optional[int]
+    _scout_reported: bool
+    _intermediate_goal: Optional[tuple]
+    _astar_saved: Optional[tuple]
+
+    def _astar_harness(self, sx: int, sy: int, gx: int, gy: int,
+                       terrain_map: dict, entity_map: dict,
+                       map_w: int, map_h: int,
+                       temp_entity_map: Optional[dict] = None) -> object: ...
 
     def _run_scout(self, ct: Controller):
         """Scout role — visit candidate enemy core positions, report symmetry via marker."""

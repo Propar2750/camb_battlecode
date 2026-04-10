@@ -1,11 +1,23 @@
 """Bot v6 — A* harness with intermediate waypoint and resumable state."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from constants import _DELTAS, _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES
 from pathfinding import astar
+
+if TYPE_CHECKING:
+    from typing import Optional
 
 
 class NavigationMixin:
     """Mixin providing the A* harness (intermediate waypoints, resumable across rounds)."""
+
+    unreachable_tiles: set
+    _visited_tiles: set
+    _intermediate_goal: Optional[tuple]
+    _astar_saved: Optional[tuple]
 
     def _validate_goal(self, x, y, terrain_map, entity_map, map_w, map_h):
         """Check if (x, y) is a valid goal: not in unreachable_tiles and not

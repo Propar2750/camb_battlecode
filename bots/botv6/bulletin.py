@@ -1,8 +1,15 @@
 """Bot v6 — Bulletin-board tile selection and reading."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from cambc import Controller, EntityType, Environment, Position
 
 from constants import VALID_ROLES, ROLE_HARVESTER
+
+if TYPE_CHECKING:
+    from typing import Optional
 
 
 def _pick_bulletin_tile(core_pos: Position, ct: Controller) -> Position:
@@ -81,6 +88,10 @@ def _pick_bulletin_tile(core_pos: Position, ct: Controller) -> Position:
 
 class BulletinMixin:
     """Mixin for reading the bulletin-board marker."""
+
+    bulletin_tile: Optional[Position]
+    known_symmetry: int
+    role: int
 
     def _read_bulletin(self, ct: Controller):
         """Read the bulletin-board marker to learn role and symmetry.
