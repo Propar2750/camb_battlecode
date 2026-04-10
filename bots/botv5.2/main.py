@@ -32,7 +32,7 @@ CONV_ASTAR_TOTAL_CAP = 3000  # conveyor A* cumulative cap
 INITIAL_HARVESTERS = 4          # harvesters spawned unconditionally at start
 INITIAL_HARVESTER_TI_THRESHOLD = 0  # no resource gate for initial harvesters
 
-MAX_SCOUTS = 0
+MAX_SCOUTS = 2
 SCOUT_TI_THRESHOLD = 300
 SCOUT_ROUND_THRESHOLD = 75       # min round before spawning scouts
 
@@ -40,13 +40,13 @@ MAX_HARVESTERS = 8              # total harvesters (including initial)
 HARVESTER_TI_THRESHOLD = 400
 HARVESTER_ROUND_THRESHOLD = 100   # min round before spawning extra harvesters
 
-MAX_ATTACKERS = 0
+MAX_ATTACKERS = 1
 ATTACKER_TI_THRESHOLD = 500
 ATTACKER_ROUND_THRESHOLD = 200    # min round before spawning attackers
 
 MAX_HARVESTERS_AX = 1             # max axionite harvesters
 HARVESTER_AX_TI_THRESHOLD = 700   # Ti needed before spawning ax harvesters
-HARVESTER_AX_ROUND_THRESHOLD = 150  # min round before spawning ax harvesters
+HARVESTER_AX_ROUND_THRESHOLD = 400  # min round before spawning ax harvesters
 
 ROLE_HARVESTER = 1
 ROLE_ATTACKER = 2
@@ -54,7 +54,8 @@ ROLE_DEFENDER = 3
 ROLE_SCOUT = 4
 ROLE_HARVESTER_AX = 5
 ROLE_FOUNDRY_BUILDER = 6
-VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT, ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER)
+ROLE_MARKER_GUARD = 7
+VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT, ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD)
 
 # Symmetry types (stored in bits 3-4 of bulletin marker)
 SYM_ROTATION = 1    # 180° rotation: (W-1-x, H-1-y)
@@ -616,6 +617,7 @@ class Player:
         self.num_scouts_spawned = 0
         self.num_harvesters_ax_spawned = 0
         self.num_foundry_builders_spawned = 0
+        self._marker_guard_spawned = False
         self._raw_ax_detected = False  # True when core sees raw axionite on nearby conveyors
         self.spawn_queue = []
         self._wait_turn = False        # True = skip one turn after spawn so bot can read bulletin
@@ -680,6 +682,9 @@ class Player:
         self._fb_stepped_off = False      # True after bot walked onto target and stepped off
         self._fb_ax_chain = set()         # tiles belonging to the current incoming ax supply chain
         self._fb_all_processed_chains = set()  # union of all ax chains we've already set up foundries for
+
+        # --- Marker guard state ---
+        self._mg_last_marker_value = None  # last known marker value to restore
 
     # ------------------------------------------------------------------
     # One-time init
@@ -939,6 +944,11 @@ class Player:
         ti, _ax = ct.get_global_resources()
         current_round = ct.get_current_round()
 
+        # Marker guard — very first spawn
+        if not self._marker_guard_spawned:
+            self.spawn_queue.append(ROLE_MARKER_GUARD)
+            return
+
         # Initial harvesters spawn unconditionally
         if self.num_harvesters_spawned < INITIAL_HARVESTERS:
             needed = INITIAL_HARVESTERS - self.num_harvesters_spawned
@@ -981,19 +991,14 @@ class Player:
         return None
 
     def _protect_bulletin_marker(self, ct: Controller):
-        """Re-place the bulletin marker if the enemy destroyed it.
-        If the tile is permanently blocked (enemy building), relocate."""
+        """Re-place the bulletin marker if it was destroyed. Never relocates."""
         if self.bulletin_tile is None or self._last_marker_value is None:
             return
         bid = ct.get_tile_building_id(self.bulletin_tile)
-        marker_alive = (bid is not None
-                        and ct.get_entity_type(bid) == EntityType.MARKER
-                        and ct.get_team(bid) == ct.get_team())
-        if marker_alive:
+        if (bid is not None
+                and ct.get_entity_type(bid) == EntityType.MARKER
+                and ct.get_team(bid) == ct.get_team()):
             return
-        # Tile blocked by enemy building — pick a new bulletin tile
-        if not ct.can_place_marker(self.bulletin_tile):
-            self.bulletin_tile = _pick_bulletin_tile(self.core_pos, ct)
         if ct.can_place_marker(self.bulletin_tile):
             ct.place_marker(self.bulletin_tile, self._last_marker_value)
 
@@ -1077,6 +1082,8 @@ class Player:
                 self.num_harvesters_ax_spawned += 1
             elif role == ROLE_FOUNDRY_BUILDER:
                 self.num_foundry_builders_spawned += 1
+            elif role == ROLE_MARKER_GUARD:
+                self._marker_guard_spawned = True
             self.spawn_queue.pop(0)
 
     # ==================================================================
@@ -1100,6 +1107,8 @@ class Player:
             self._run_harvester_ax(ct)
         elif self.role == ROLE_FOUNDRY_BUILDER:
             self._run_foundry_builder(ct)
+        elif self.role == ROLE_MARKER_GUARD:
+            self._run_marker_guard(ct)
 
     # ------------------------------------------------------------------
     # Bulletin reading
@@ -2228,6 +2237,62 @@ class Player:
                     # Reset intermediate so it recalculates from new position
                     self._intermediate_goal = None
                     break
+
+    # ------------------------------------------------------------------
+    # Marker guard
+    # ------------------------------------------------------------------
+
+    def _run_marker_guard(self, ct: Controller):
+        """Marker guard: stays near the bulletin tile and protects the marker.
+        If an enemy or friendly bot destroys/overwrites the marker, this bot
+        destroys whatever is on the tile and re-places the marker."""
+        if self.bulletin_tile is None:
+            return
+
+        pos = ct.get_position()
+        bx, by = self.bulletin_tile.x, self.bulletin_tile.y
+
+        # Read and remember the marker value whenever it's visible and valid
+        if ct.is_in_vision(self.bulletin_tile):
+            bid = ct.get_tile_building_id(self.bulletin_tile)
+            if (bid is not None
+                    and ct.get_entity_type(bid) == EntityType.MARKER
+                    and ct.get_team(bid) == ct.get_team()):
+                self._mg_last_marker_value = ct.get_marker_value(bid)
+
+        # If within action range (r²=2), guard the marker
+        dist_sq = (pos.x - bx) ** 2 + (pos.y - by) ** 2
+        if dist_sq <= 2:
+            bid = ct.get_tile_building_id(self.bulletin_tile)
+            if bid is not None:
+                etype = ct.get_entity_type(bid)
+                if etype == EntityType.MARKER and ct.get_team(bid) == ct.get_team():
+                    return  # marker is fine
+                # Something else on the tile — destroy it
+                if ct.can_destroy(self.bulletin_tile):
+                    ct.destroy(self.bulletin_tile)
+                elif ct.can_fire(self.bulletin_tile):
+                    ct.fire(self.bulletin_tile)
+                return
+            # Tile is empty — re-place the marker
+            if self._mg_last_marker_value is not None:
+                if ct.can_place_marker(self.bulletin_tile):
+                    ct.place_marker(self.bulletin_tile, self._mg_last_marker_value)
+            return
+
+        # Not near bulletin tile — walk toward it
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        nxt = self._astar_harness(pos.x, pos.y, bx, by,
+                                  self.terrain_map, self.entity_map,
+                                  map_w, map_h, self.temp_entity_map)
+        if nxt and nxt is not False:
+            move_pos = Position(nxt[0], nxt[1])
+            move_dir = pos.direction_to(move_pos)
+            if ct.can_build_road(move_pos):
+                ct.build_road(move_pos)
+            if ct.can_move(move_dir):
+                ct.move(move_dir)
 
     # ------------------------------------------------------------------
     # Foundry builder
