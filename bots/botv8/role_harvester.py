@@ -45,8 +45,6 @@ class HarvesterMixin:
     _my_chain_tiles: set
     _conv_stuck_count: int
     _walk_waypoint: Optional[tuple]
-    _backtrack_target: Optional[tuple]
-    _last_chain_pos: Optional[tuple]
     unreachable_tiles: set
     forbidden_tiles: set
     init_dir: tuple
@@ -92,7 +90,6 @@ class HarvesterMixin:
             self._intermediate_goal = None
             self._astar_saved = None
             self._my_bridge_tiles = set()
-            self._last_chain_pos = None
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
         goal_x, goal_y = self.goal
@@ -130,7 +127,6 @@ class HarvesterMixin:
                     self._conveyor_mode = True
                     self._my_chain_tiles = set()
                     self._my_bridge_tiles = set()
-                    self._last_chain_pos = None
                     self._goal_is_ore = False
                 elif ent != E_NONE and ent != E_ROAD:
                     # Friendly building (conveyor/bridge/etc.) blocking — skip this ore
@@ -217,23 +213,14 @@ class HarvesterMixin:
                 nxt = self._astar_harness(px, py, wx, wy,
                                           self.terrain_map, self.entity_map,
                                           map_w, map_h, self.temp_entity_map)
-                if nxt is False:
-                    return  # A* still computing
-                if nxt is None:
-                    self._enter_backtrack((wx, wy))
-                    return
-                move_pos = Position(nxt[0], nxt[1])
-                move_dir = pos.direction_to(move_pos)
-                if ct.can_build_road(move_pos):
-                    ct.build_road(move_pos)
-                if ct.can_move(move_dir):
-                    ct.move(move_dir)
+                if nxt and nxt is not False:
+                    move_pos = Position(nxt[0], nxt[1])
+                    move_dir = pos.direction_to(move_pos)
+                    if ct.can_build_road(move_pos):
+                        ct.build_road(move_pos)
+                    if ct.can_move(move_dir):
+                        ct.move(move_dir)
                 return
-
-        # --- Backtrack phase: walk to last bridge and destroy it ---
-        if self._backtrack_target is not None:
-            self._run_backtrack(ct, pos, map_w, map_h)
-            return
 
         # --- Compute core-adjacent goal tiles ---
         goals = _get_core_adjacent_goals(cx, cy, self.terrain_map,
@@ -317,7 +304,6 @@ class HarvesterMixin:
                 self._is_merge_chain = False
                 self._my_chain_tiles = set()
                 self._my_bridge_tiles = set()
-                self._last_chain_pos = None
                 self._walk_waypoint = None
                 self._recalc_goal = True
                 self._goal_is_ore = False
@@ -379,7 +365,6 @@ class HarvesterMixin:
                         return
             if ct.can_build_conveyor(my_pos, conv_dir):
                 ct.build_conveyor(my_pos, conv_dir)
-                self._last_chain_pos = (px, py)
                 self._my_chain_tiles.add((px, py))
                 self._conveyor_path = None
                 self._conveyor_cache_pos = None
@@ -389,7 +374,6 @@ class HarvesterMixin:
                     self._is_merge_chain = False
                     self._my_chain_tiles = set()
                     self._my_bridge_tiles = set()
-                    self._last_chain_pos = None
                     self._walk_waypoint = None
                     self._recalc_goal = True
                     self._goal_is_ore = False
@@ -403,7 +387,6 @@ class HarvesterMixin:
                         self._is_merge_chain = False
                         self._my_chain_tiles = set()
                         self._my_bridge_tiles = set()
-                        self._last_chain_pos = None
                         self._walk_waypoint = None
                         self._recalc_goal = True
                         self._goal_is_ore = False
@@ -419,7 +402,6 @@ class HarvesterMixin:
                         self._is_merge_chain = False
                         self._my_chain_tiles = set()
                         self._my_bridge_tiles = set()
-                        self._last_chain_pos = None
                         self._walk_waypoint = None
                         self._recalc_goal = True
                         self._goal_is_ore = False
@@ -461,7 +443,6 @@ class HarvesterMixin:
                     self._is_merge_chain = False
                     self._my_chain_tiles = set()
                     self._my_bridge_tiles = set()
-                    self._last_chain_pos = None
                     self._walk_waypoint = None
                     self._recalc_goal = True
                     self._goal_is_ore = False
@@ -481,7 +462,6 @@ class HarvesterMixin:
             self._is_merge_chain = False
             self._my_chain_tiles = set()
             self._my_bridge_tiles = set()
-            self._last_chain_pos = None
             self._walk_waypoint = None
             self._recalc_goal = True
             self._goal_is_ore = False
@@ -507,17 +487,13 @@ class HarvesterMixin:
             nxt = self._astar_harness(pos.x, pos.y, step_x, step_y,
                                       self.terrain_map, self.entity_map,
                                       map_w, map_h, self.temp_entity_map)
-            if nxt is False:
-                return  # A* still computing
-            if nxt is None:
-                self._enter_backtrack((step_x, step_y))
-                return
-            move_pos = Position(nxt[0], nxt[1])
-            move_dir = pos.direction_to(move_pos)
-            if ct.can_build_road(move_pos):
-                ct.build_road(move_pos)
-            if ct.can_move(move_dir):
-                ct.move(move_dir)
+            if nxt and nxt is not False:
+                move_pos = Position(nxt[0], nxt[1])
+                move_dir = pos.direction_to(move_pos)
+                if ct.can_build_road(move_pos):
+                    ct.build_road(move_pos)
+                if ct.can_move(move_dir):
+                    ct.move(move_dir)
             return
 
         ent = self.entity_map.get((step_x, step_y), E_NONE)
@@ -564,17 +540,13 @@ class HarvesterMixin:
             nxt = self._astar_harness(pos.x, pos.y, bridge_x, bridge_y,
                                       self.terrain_map, self.entity_map,
                                       map_w, map_h, self.temp_entity_map)
-            if nxt is False:
-                return  # A* still computing
-            if nxt is None:
-                self._enter_backtrack((bridge_x, bridge_y))
-                return
-            move_pos = Position(nxt[0], nxt[1])
-            move_dir = pos.direction_to(move_pos)
-            if ct.can_build_road(move_pos):
-                ct.build_road(move_pos)
-            if ct.can_move(move_dir):
-                ct.move(move_dir)
+            if nxt and nxt is not False:
+                move_pos = Position(nxt[0], nxt[1])
+                move_dir = pos.direction_to(move_pos)
+                if ct.can_build_road(move_pos):
+                    ct.build_road(move_pos)
+                if ct.can_move(move_dir):
+                    ct.move(move_dir)
             return
 
         ent = self.entity_map.get((bridge_x, bridge_y), E_NONE)
@@ -600,21 +572,14 @@ class HarvesterMixin:
             self._is_merge_chain = False
             self._my_chain_tiles = set()
             self._my_bridge_tiles = set()
-            self._last_chain_pos = None
             self._walk_waypoint = None
             self._recalc_goal = True
             self._goal_is_ore = False
             return
 
-        # Don't bridge to a tile known to be unreachable
-        if (target_x, target_y) in self.forbidden_tiles:
-            self._invalidate_conveyor_state()
-            return
-
         # Build bridge
         if ct.can_build_bridge(bridge_pos, target_pos):
             ct.build_bridge(bridge_pos, target_pos)
-            self._last_chain_pos = (bridge_x, bridge_y)
             self._my_bridge_tiles.add((bridge_x, bridge_y))
             # If bridge target is an existing friendly conveyor/bridge, chain is complete
             target_ent = self.entity_map.get((target_x, target_y), E_NONE)
@@ -625,7 +590,6 @@ class HarvesterMixin:
                 self._is_merge_chain = False
                 self._my_chain_tiles = set()
                 self._my_bridge_tiles = set()
-                self._last_chain_pos = None
                 self._walk_waypoint = None
                 self._recalc_goal = True
                 self._goal_is_ore = False
@@ -637,79 +601,3 @@ class HarvesterMixin:
             ti, ax = ct.get_global_resources()
             if ti < bridge_ti or ax < bridge_ax:
                 return  # wait for resources
-
-    def _invalidate_conveyor_state(self):
-        """Reset conveyor path cache to force recomputation."""
-        self._conveyor_path = None
-        self._conveyor_cache_pos = None
-        self._conv_astar_saved = None
-        self._walk_waypoint = None
-
-    def _enter_backtrack(self, forbidden_pos):
-        """Mark tile as forbidden and set up backtrack to destroy the last bridge."""
-        if forbidden_pos is not None:
-            self.forbidden_tiles.add(forbidden_pos)
-        if self._my_bridge_tiles:
-            target = next(iter(self._my_bridge_tiles))
-            self._backtrack_target = target
-        self._invalidate_conveyor_state()
-
-    def _run_backtrack(self, ct, pos, map_w, map_h):
-        """Walk back to the bridge we built and destroy it, then walk to the
-        last conveyor/bridge before it so conveyor_astar resumes from there."""
-        bx, by = self._backtrack_target
-        px, py = pos.x, pos.y
-
-        # Phase 1: destroy the bridge
-        ent = self.entity_map.get((bx, by), E_NONE)
-        if ent == E_BRIDGE or (bx, by) in self._my_bridge_tiles:
-            dist_sq = (px - bx) ** 2 + (py - by) ** 2
-            if dist_sq <= 2:
-                bridge_pos = Position(bx, by)
-                if ct.can_destroy(bridge_pos):
-                    ct.destroy(bridge_pos)
-                    self._my_bridge_tiles.discard((bx, by))
-                # Bridge destroyed — now navigate to last chain pos
-                if self._last_chain_pos and self._last_chain_pos != (bx, by):
-                    self._backtrack_target = self._last_chain_pos
-                else:
-                    self._backtrack_target = None
-                return
-            # Walk toward the bridge to destroy it
-            nxt = self._astar_harness(px, py, bx, by,
-                                      self.terrain_map, self.entity_map,
-                                      map_w, map_h, self.temp_entity_map)
-            if nxt is False:
-                return
-            if nxt is None:
-                # Can't reach the bridge — give up, just replan
-                self._backtrack_target = None
-                return
-            move_pos = Position(nxt[0], nxt[1])
-            move_dir = pos.direction_to(move_pos)
-            if ct.can_build_road(move_pos):
-                ct.build_road(move_pos)
-            if ct.can_move(move_dir):
-                ct.move(move_dir)
-            return
-
-        # Phase 2: bridge already destroyed, walk to last chain position
-        if px == bx and py == by:
-            # Arrived at last chain pos — done, conveyor_astar resumes from here
-            self._backtrack_target = None
-            return
-        nxt = self._astar_harness(px, py, bx, by,
-                                  self.terrain_map, self.entity_map,
-                                  map_w, map_h, self.temp_entity_map)
-        if nxt is False:
-            return
-        if nxt is None:
-            # Can't reach last chain pos — give up, replan from here
-            self._backtrack_target = None
-            return
-        move_pos = Position(nxt[0], nxt[1])
-        move_dir = pos.direction_to(move_pos)
-        if ct.can_build_road(move_pos):
-            ct.build_road(move_pos)
-        if ct.can_move(move_dir):
-            ct.move(move_dir)
