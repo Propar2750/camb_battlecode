@@ -51,7 +51,9 @@ class Player(
         self.num_scouts_spawned = 0
         self.num_harvesters_ax_spawned = 0
         self.num_foundry_builders_spawned = 0
+        self.num_defenders_spawned = 0
         self._marker_guard_spawned = False
+        self._detected_enemy_pos = None   # Position of enemy detected by core (for defender spawn direction)
         self._raw_ax_detected = False  # True when core sees raw axionite on nearby conveyors
         self.spawn_queue = []
         self._wait_turn = False        # True = skip one turn after spawn so bot can read bulletin
@@ -120,6 +122,10 @@ class Player(
         # --- Marker guard state ---
         self._mg_phase = None  # "attack" when on tile firing, "retreat" when stepping off
         self._mg_heal_target = None  # (x, y) position of damaged friendly entity to heal
+
+        # --- Defender state ---
+        self._def_phase = None         # None, "heal_walk", "heal", "chase"
+        self._def_heal_target = None   # (x, y) position of damaged friendly to heal
 
     # ------------------------------------------------------------------
     # One-time init

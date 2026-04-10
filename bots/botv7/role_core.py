@@ -8,14 +8,15 @@ from typing import TYPE_CHECKING
 from cambc import Controller, EntityType, Position, ResourceType
 
 from constants import (
-    CARDINALS,
-    ROLE_HARVESTER, ROLE_ATTACKER, ROLE_SCOUT,
+    CARDINALS, DIRECTIONS,
+    ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT,
     ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD,
     INITIAL_HARVESTERS,
     MAX_SCOUTS, SCOUT_TI_THRESHOLD, SCOUT_ROUND_THRESHOLD,
     MAX_HARVESTERS, HARVESTER_TI_THRESHOLD, HARVESTER_ROUND_THRESHOLD,
     MAX_ATTACKERS, ATTACKER_TI_THRESHOLD, ATTACKER_ROUND_THRESHOLD,
     MAX_HARVESTERS_AX, HARVESTER_AX_TI_THRESHOLD, HARVESTER_AX_ROUND_THRESHOLD,
+    MAX_DEFENDERS,
 )
 from bulletin import _pick_bulletin_tile
 
@@ -37,11 +38,13 @@ class CoreMixin:
     num_scouts_spawned: int
     num_harvesters_ax_spawned: int
     num_foundry_builders_spawned: int
+    num_defenders_spawned: int
     _marker_guard_spawned: bool
     _raw_ax_detected: bool
     _wait_turn: bool
     _known_symmetry: int
     _last_marker_value: Optional[int]
+    _detected_enemy_pos: Optional[Position]
 
     def _init_core(self, ct: Controller):
         self.core_pos = ct.get_position()
@@ -68,6 +71,12 @@ class CoreMixin:
             needed = INITIAL_HARVESTERS - self.num_harvesters_spawned
             self.spawn_queue.extend([ROLE_HARVESTER] * needed)
             return
+
+        # Defenders — on-demand when enemy detected near core
+        enemy_pos = self._detect_nearby_enemy(ct)
+        if enemy_pos is not None and self.num_defenders_spawned < MAX_DEFENDERS:
+            self._detected_enemy_pos = enemy_pos
+            self.spawn_queue.append(ROLE_DEFENDER)
 
         # Scouts
         if ti > SCOUT_TI_THRESHOLD and current_round > SCOUT_ROUND_THRESHOLD and self.num_scouts_spawned < MAX_SCOUTS:
@@ -103,6 +112,34 @@ class CoreMixin:
             if ct.can_spawn(self.core_pos.add(d)):
                 return d
         return None
+
+    def _detect_nearby_enemy(self, ct: Controller) -> Optional[Position]:
+        """Scan nearby units for enemy builder bots. Returns position of closest, or None."""
+        my_team = ct.get_team()
+        best_pos = None
+        best_dist = float('inf')
+        for uid in ct.get_nearby_units():
+            if ct.get_team(uid) == my_team:
+                continue
+            epos = ct.get_position(uid)
+            d = self.core_pos.distance_squared(epos)
+            if d < best_dist:
+                best_dist = d
+                best_pos = epos
+        return best_pos
+
+    def _pick_spawn_toward(self, ct: Controller, target: Position):
+        """Pick the spawn tile (adjacent to core) closest to target. Falls back to any available."""
+        best_dir = None
+        best_dist = float('inf')
+        for d in DIRECTIONS:
+            sp = self.core_pos.add(d)
+            if ct.can_spawn(sp):
+                dist = sp.distance_squared(target)
+                if dist < best_dist:
+                    best_dist = dist
+                    best_dir = d
+        return best_dir
 
     def _detect_raw_axionite(self, ct: Controller):
         """Scan nearby buildings for conveyors carrying raw axionite toward core."""
@@ -163,7 +200,11 @@ class CoreMixin:
         role = self.spawn_queue[0]
         marker_value = (self._known_symmetry << 4) | role
 
-        spawn_dir = self._pick_spawn_direction(ct)
+        # Defenders get spawned toward the detected enemy
+        if role == ROLE_DEFENDER and self._detected_enemy_pos is not None:
+            spawn_dir = self._pick_spawn_toward(ct, self._detected_enemy_pos)
+        else:
+            spawn_dir = self._pick_spawn_direction(ct)
         if spawn_dir is None:
             return
 
@@ -189,4 +230,6 @@ class CoreMixin:
                 self.num_foundry_builders_spawned += 1
             elif role == ROLE_MARKER_GUARD:
                 self._marker_guard_spawned = True
+            elif role == ROLE_DEFENDER:
+                self.num_defenders_spawned += 1
             self.spawn_queue.pop(0)

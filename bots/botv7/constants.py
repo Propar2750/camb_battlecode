@@ -36,6 +36,7 @@ MAX_HARVESTERS = 8              # total harvesters (including initial)
 HARVESTER_TI_THRESHOLD = 400
 HARVESTER_ROUND_THRESHOLD = 100   # min round before spawning extra harvesters
 
+MAX_DEFENDERS = 3                 # defenders spawned on-demand when core sees enemy
 MAX_ATTACKERS = 1
 ATTACKER_TI_THRESHOLD = 500
 ATTACKER_ROUND_THRESHOLD = 200    # min round before spawning attackers
