@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 
 from cambc import Controller, EntityType, Position
 
+from constants import DIRECTIONS
+
 if TYPE_CHECKING:
     from typing import Optional
 
@@ -17,7 +19,7 @@ class MarkerGuardMixin:
     terrain_map: dict
     entity_map: dict
     temp_entity_map: dict
-    _mg_last_marker_value: Optional[int]
+    _mg_phase: Optional[str]
 
     def _astar_harness(self, sx: int, sy: int, gx: int, gy: int,
                        terrain_map: dict, entity_map: dict,
@@ -25,41 +27,57 @@ class MarkerGuardMixin:
                        temp_entity_map: Optional[dict] = None) -> Optional[Position]: ...
 
     def _run_marker_guard(self, ct: Controller):
-        """Marker guard: stays near the bulletin tile and protects the marker.
-        If an enemy or friendly bot destroys/overwrites the marker, this bot
-        destroys whatever is on the tile and re-places the marker."""
+        """Marker guard: stays near the bulletin tile and clears threats.
+        If an enemy builds on the tile, walks onto it, fires until destroyed,
+        then steps back off. Does NOT re-place the marker — the core handles that."""
         if self.bulletin_tile is None:
             return
 
         pos = ct.get_position()
         bx, by = self.bulletin_tile.x, self.bulletin_tile.y
-
-        # Read and remember the marker value whenever it's visible and valid
-        if ct.is_in_vision(self.bulletin_tile):
-            bid = ct.get_tile_building_id(self.bulletin_tile)
-            if (bid is not None
-                    and ct.get_entity_type(bid) == EntityType.MARKER
-                    and ct.get_team(bid) == ct.get_team()):
-                self._mg_last_marker_value = ct.get_marker_value(bid)
-
-        # If within action range (r²=2), guard the marker
         dist_sq = (pos.x - bx) ** 2 + (pos.y - by) ** 2
+
+        # --- Phase: on bulletin tile, attacking enemy building ---
+        if self._mg_phase == "attack":
+            bid = ct.get_tile_building_id(self.bulletin_tile)
+            if bid is not None:
+                etype = ct.get_entity_type(bid)
+                if etype == EntityType.MARKER and ct.get_team(bid) == ct.get_team():
+                    # Our marker is back — retreat
+                    self._mg_phase = "retreat"
+                else:
+                    # Enemy building still present — keep firing
+                    if ct.can_fire(pos):
+                        ct.fire(pos)
+                    return
+            else:
+                # Building destroyed — step off
+                self._mg_phase = "retreat"
+            # Fall through to retreat
+
+        # --- Phase: step off bulletin tile ---
+        if self._mg_phase == "retreat":
+            for d in DIRECTIONS:
+                if ct.can_move(d):
+                    ct.move(d)
+                    self._mg_phase = None
+                    return
+            return  # can't move yet, wait for next round
+
+        # --- Normal guarding from adjacent (dist²≤2) ---
         if dist_sq <= 2:
             bid = ct.get_tile_building_id(self.bulletin_tile)
             if bid is not None:
                 etype = ct.get_entity_type(bid)
                 if etype == EntityType.MARKER and ct.get_team(bid) == ct.get_team():
-                    return  # marker is fine
-                # Something else on the tile — destroy it
-                if ct.can_destroy(self.bulletin_tile):
-                    ct.destroy(self.bulletin_tile)
-                elif ct.can_fire(self.bulletin_tile):
-                    ct.fire(self.bulletin_tile)
+                    return  # friendly marker is fine
+                # Enemy building — walk onto tile to fire from own tile
+                move_dir = pos.direction_to(self.bulletin_tile)
+                if ct.can_move(move_dir):
+                    ct.move(move_dir)
+                    self._mg_phase = "attack"
                 return
-            # Tile is empty — re-place the marker
-            if self._mg_last_marker_value is not None:
-                if ct.can_place_marker(self.bulletin_tile):
-                    ct.place_marker(self.bulletin_tile, self._mg_last_marker_value)
+            # Tile is empty — nothing to do, core will re-place
             return
 
         # Not near bulletin tile — walk toward it

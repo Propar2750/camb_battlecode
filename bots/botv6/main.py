@@ -116,7 +116,7 @@ class Player(
         self._fb_all_processed_chains = set()  # union of all ax chains we've already set up foundries for
 
         # --- Marker guard state ---
-        self._mg_last_marker_value = None  # last known marker value to restore
+        self._mg_phase = None  # "attack" when on tile firing, "retreat" when stepping off
 
     # ------------------------------------------------------------------
     # One-time init

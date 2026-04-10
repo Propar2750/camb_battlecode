@@ -140,7 +140,11 @@ class CoreMixin:
         # --- Detect raw axionite on nearby conveyors ---
         self._detect_raw_axionite(ct)
 
-        # Marker protection handled by ROLE_MARKER_GUARD bot
+        # Re-place marker if tile is empty (guard clears threats, core restores)
+        bid = ct.get_tile_building_id(self.bulletin_tile)
+        if bid is None and self._last_marker_value is not None:
+            if ct.can_place_marker(self.bulletin_tile):
+                ct.place_marker(self.bulletin_tile, self._last_marker_value)
 
         self._refresh_spawn_queue(ct)
 

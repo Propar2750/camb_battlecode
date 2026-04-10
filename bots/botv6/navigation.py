@@ -117,7 +117,17 @@ class NavigationMixin:
         if self._intermediate_goal is not None:
             target_x, target_y = self._intermediate_goal
         else:
-            target_x, target_y = gx, gy
+            if self._validate_goal(gx, gy, terrain_map, entity_map, map_w, map_h):
+                target_x, target_y = gx, gy
+            else: 
+                # Pick an adjacent tile to the goal as target in a predicatable manner
+                for dx, dy in _DELTAS:
+                    adj_x, adj_y = gx + dx, gy + dy
+                    if self._validate_goal(adj_x, adj_y, terrain_map, entity_map, map_w, map_h):
+                        target_x, target_y = adj_x, adj_y
+                        break
+                else:
+                    return None  # no valid adjacent tile found
 
         # --- Run A* fresh ---
         result = astar(sx, sy, target_x, target_y, terrain_map, entity_map,
