@@ -184,6 +184,18 @@ class MarkerGuardMixin:
                                 ct.heal(target_pos)
                         else:
                             self._mg_phase = "heal_walk"
+                        return
+                    # Patrol: move to a different adjacent tile of the marker
+                    for d in DIRECTIONS:
+                        adj = self.bulletin_tile.add(d)
+                        if adj.x == pos.x and adj.y == pos.y:
+                            continue
+                        move_dir = pos.direction_to(adj)
+                        if ct.can_build_road(adj):
+                            ct.build_road(adj)
+                        if ct.can_move(move_dir):
+                            ct.move(move_dir)
+                            break
                     return
                 # Enemy building — walk onto tile to fire from own tile
                 move_dir = pos.direction_to(self.bulletin_tile)
@@ -204,6 +216,18 @@ class MarkerGuardMixin:
                         ct.heal(target_pos)
                 else:
                     self._mg_phase = "heal_walk"
+                return
+            # Patrol: move to a different adjacent tile of the marker
+            for d in DIRECTIONS:
+                adj = self.bulletin_tile.add(d)
+                if adj.x == pos.x and adj.y == pos.y:
+                    continue
+                move_dir = pos.direction_to(adj)
+                if ct.can_build_road(adj):
+                    ct.build_road(adj)
+                if ct.can_move(move_dir):
+                    ct.move(move_dir)
+                    break
             return
 
         # Not near bulletin tile — walk toward it
