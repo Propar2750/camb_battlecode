@@ -990,18 +990,6 @@ class Player:
                 return d
         return None
 
-    def _protect_bulletin_marker(self, ct: Controller):
-        """Re-place the bulletin marker if it was destroyed. Never relocates."""
-        if self.bulletin_tile is None or self._last_marker_value is None:
-            return
-        bid = ct.get_tile_building_id(self.bulletin_tile)
-        if (bid is not None
-                and ct.get_entity_type(bid) == EntityType.MARKER
-                and ct.get_team(bid) == ct.get_team()):
-            return
-        if ct.can_place_marker(self.bulletin_tile):
-            ct.place_marker(self.bulletin_tile, self._last_marker_value)
-
     def _detect_raw_axionite(self, ct: Controller):
         """Scan nearby buildings for conveyors carrying raw axionite toward core."""
         if self._raw_ax_detected:
@@ -1039,8 +1027,7 @@ class Player:
         # --- Detect raw axionite on nearby conveyors ---
         self._detect_raw_axionite(ct)
 
-        # --- Marker protection: restore bulletin if enemy destroyed it ---
-        self._protect_bulletin_marker(ct)
+        # Marker protection handled by ROLE_MARKER_GUARD bot
 
         self._refresh_spawn_queue(ct)
 

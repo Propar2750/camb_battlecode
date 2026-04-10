@@ -1,0 +1,184 @@
+"""Bot v6 — Constants, entity/terrain codes, direction maps, spawn config."""
+
+from cambc import Direction, EntityType, Environment
+
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+
+DIRECTIONS = [d for d in Direction if d != Direction.CENTRE]
+CARDINALS = [Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST]
+DIAGONALS = [
+    Direction.NORTHEAST,
+    Direction.SOUTHEAST,
+    Direction.SOUTHWEST,
+    Direction.NORTHWEST,
+]
+
+ASTAR_BUDGET_PER_ROUND = 350  # max expansions per round; tune as needed
+ASTAR_TOTAL_EXPANSION_CAP = 2000  # cumulative cap across rounds before giving up
+CONV_ASTAR_BUDGET_PER_ROUND = 200  # conveyor A* expansions per round
+CONV_ASTAR_TOTAL_CAP = 3000  # conveyor A* cumulative cap
+
+# ---------------------------------------------------------------------------
+# Spawn configuration
+# ---------------------------------------------------------------------------
+
+INITIAL_HARVESTERS = 4          # harvesters spawned unconditionally at start
+INITIAL_HARVESTER_TI_THRESHOLD = 0  # no resource gate for initial harvesters
+
+MAX_SCOUTS = 2
+SCOUT_TI_THRESHOLD = 300
+SCOUT_ROUND_THRESHOLD = 75       # min round before spawning scouts
+
+MAX_HARVESTERS = 8              # total harvesters (including initial)
+HARVESTER_TI_THRESHOLD = 400
+HARVESTER_ROUND_THRESHOLD = 100   # min round before spawning extra harvesters
+
+MAX_ATTACKERS = 1
+ATTACKER_TI_THRESHOLD = 500
+ATTACKER_ROUND_THRESHOLD = 200    # min round before spawning attackers
+
+MAX_HARVESTERS_AX = 1             # max axionite harvesters
+HARVESTER_AX_TI_THRESHOLD = 700   # Ti needed before spawning ax harvesters
+HARVESTER_AX_ROUND_THRESHOLD = 400  # min round before spawning ax harvesters
+
+ROLE_HARVESTER = 1
+ROLE_ATTACKER = 2
+ROLE_DEFENDER = 3
+ROLE_SCOUT = 4
+ROLE_HARVESTER_AX = 5
+ROLE_FOUNDRY_BUILDER = 6
+ROLE_MARKER_GUARD = 7
+VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT, ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD)
+
+# Symmetry types (stored in bits 3-4 of bulletin marker)
+SYM_ROTATION = 1    # 180° rotation: (W-1-x, H-1-y)
+SYM_VERTICAL = 2    # vertical (top-bottom) reflection: (x, H-1-y)
+SYM_HORIZONTAL = 3  # horizontal (left-right) reflection: (W-1-x, y)
+
+# Bulletin marker encoding:
+#   bits 0-2: role (1-4), 0 = scout report (no role)
+#   bits 3-4: symmetry (0 = unknown, 1-3 = see SYM_* above)
+# Value = (symmetry << 3) | role
+
+# ---------------------------------------------------------------------------
+# Entity codes (for local map entity layer)
+# ---------------------------------------------------------------------------
+
+# Integer codes for entities stored in the local map's entity layer.
+# Enemy entities are stored as base_code + ENEMY_OFFSET (16).
+E_NONE = 0
+E_CORE = 1
+E_BUILDER_BOT = 2
+E_CONVEYOR = 3
+E_SPLITTER = 4
+E_ARMOURED_CONVEYOR = 5
+E_BRIDGE = 6
+E_HARVESTER = 7
+E_FOUNDRY = 8
+E_ROAD = 9
+E_BARRIER = 10
+E_GUNNER = 11
+E_SENTINEL = 12
+E_BREACH = 13
+E_LAUNCHER = 14
+E_MARKER = 15
+
+ENEMY_OFFSET = 16  # add to base code for enemy entities
+
+
+_ETYPE_TO_CODE = {
+    EntityType.CORE: E_CORE,
+    EntityType.BUILDER_BOT: E_BUILDER_BOT,
+    EntityType.CONVEYOR: E_CONVEYOR,
+    EntityType.SPLITTER: E_SPLITTER,
+    EntityType.ARMOURED_CONVEYOR: E_ARMOURED_CONVEYOR,
+    EntityType.BRIDGE: E_BRIDGE,
+    EntityType.HARVESTER: E_HARVESTER,
+    EntityType.FOUNDRY: E_FOUNDRY,
+    EntityType.ROAD: E_ROAD,
+    EntityType.BARRIER: E_BARRIER,
+    EntityType.GUNNER: E_GUNNER,
+    EntityType.SENTINEL: E_SENTINEL,
+    EntityType.BREACH: E_BREACH,
+    EntityType.LAUNCHER: E_LAUNCHER,
+    EntityType.MARKER: E_MARKER,
+}
+
+# ---------------------------------------------------------------------------
+# Terrain codes (for local map terrain layer)
+# ---------------------------------------------------------------------------
+
+# Integer codes for terrain stored in the local map's terrain layer.
+# T_UNKNOWN = tile not yet observed (default for unseen tiles).
+T_UNKNOWN = 0
+T_EMPTY = 1
+T_WALL = 2
+T_ORE_TI = 3
+T_ORE_AX = 4
+
+_ENV_TO_TERRAIN = {
+    Environment.EMPTY: T_EMPTY,
+    Environment.WALL: T_WALL,
+    Environment.ORE_TITANIUM: T_ORE_TI,
+    Environment.ORE_AXIONITE: T_ORE_AX,
+}
+
+# ---------------------------------------------------------------------------
+# A* pathfinding (next-step only)
+# ---------------------------------------------------------------------------
+
+_DELTAS = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
+
+_IMPASSABLE_TERRAIN = frozenset((T_WALL,))
+
+_IMPASSABLE_ENTITIES = frozenset((
+    E_BARRIER, E_HARVESTER, E_FOUNDRY, E_MARKER,
+    E_BUILDER_BOT, E_BUILDER_BOT + ENEMY_OFFSET,
+    E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER,
+    E_BARRIER + ENEMY_OFFSET, E_HARVESTER + ENEMY_OFFSET,
+    E_FOUNDRY + ENEMY_OFFSET, E_CORE + ENEMY_OFFSET,
+    E_GUNNER + ENEMY_OFFSET, E_SENTINEL + ENEMY_OFFSET,
+    E_BREACH + ENEMY_OFFSET, E_LAUNCHER + ENEMY_OFFSET,
+))
+
+# ---------------------------------------------------------------------------
+# Conveyor pathfinding constants
+# ---------------------------------------------------------------------------
+
+_CARDINAL_DELTAS = ((1, 0), (-1, 0), (0, 1), (0, -1))
+
+_DELTA_TO_DIRECTION = {
+    (0, -1): Direction.NORTH,
+    (0, 1): Direction.SOUTH,
+    (1, 0): Direction.EAST,
+    (-1, 0): Direction.WEST,
+}
+_DIRECTION_TO_DELTA = {v: k for k, v in _DELTA_TO_DIRECTION.items()}
+
+# Edge types in conveyor A* path representation
+EDGE_CONVEYOR = 0  # normal cardinal conveyor step
+EDGE_BRIDGE = 1    # bridge hop over walls (dist² ≤ 9)
+
+# Costs for conveyor A* — tuned to prefer roads/empty > bridges > reusing conveyors
+CONV_COST_EMPTY = 1
+CONV_COST_UNKNOWN = 2       # slightly penalize unexplored tiles
+CONV_COST_ROAD = 1
+CONV_COST_ORE_TI = 4         # penalty for routing over titanium ore
+CONV_COST_ORE_AX = 8         # passable but expensive (higher than Ti ore)
+CONV_COST_BRIDGE = 7         # bridges are expensive but bypass walls
+CONV_COST_MERGE_PENALTY = 5  # extra cost when merging into existing chain
+CONV_COST_ENEMY_CONV = 12      # enemy conveyor/splitter: 20 HP / 2 dmg = 10 rounds
+CONV_COST_ENEMY_BRIDGE = 12    # enemy bridge: 20 HP / 2 dmg = 10 rounds
+CONV_COST_ENEMY_ARMOURED = 30  # enemy armoured conveyor: 50 HP / 2 dmg = 25 rounds
+
+_CONV_IMPASSABLE = frozenset((
+    E_CORE, E_HARVESTER, E_FOUNDRY, E_BARRIER, E_MARKER,
+    E_CORE + ENEMY_OFFSET, E_HARVESTER + ENEMY_OFFSET,
+    E_FOUNDRY + ENEMY_OFFSET, E_BARRIER + ENEMY_OFFSET,
+    E_BRIDGE,
+    E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER,
+    E_GUNNER + ENEMY_OFFSET, E_SENTINEL + ENEMY_OFFSET,
+    E_BREACH + ENEMY_OFFSET, E_LAUNCHER + ENEMY_OFFSET,
+))

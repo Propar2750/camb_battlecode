@@ -1,0 +1,135 @@
+"""Bot v6 — Scout mixin: symmetry detection and reporting."""
+
+import random
+
+from cambc import Controller, EntityType, Position
+
+from constants import (
+    DIRECTIONS, SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
+)
+from pathfinding import dbg
+
+
+class ScoutMixin:
+    """Mixin for scout role: visit symmetry candidates, report via marker."""
+
+    def _run_scout(self, ct: Controller):
+        """Scout role — visit candidate enemy core positions, report symmetry via marker."""
+        pos = ct.get_position()
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+
+        # --- Phase 0: already reported, idle ---
+        if self._scout_reported:
+            return
+
+        # --- Phase 1: init candidates on first call ---
+        if not self._scout_candidates:
+            cx, cy = self.core_pos.x, self.core_pos.y
+            raw = [
+                (map_w - 1 - cx, map_h - 1 - cy, SYM_ROTATION),
+                (cx, map_h - 1 - cy, SYM_VERTICAL),
+                (map_w - 1 - cx, cy, SYM_HORIZONTAL),
+            ]
+            seen = set()
+            deduped = []
+            for x, y, sym in raw:
+                if (x, y) not in seen:
+                    seen.add((x, y))
+                    deduped.append((x, y, sym))
+            deduped.sort(key=lambda c: (c[0] - cx) ** 2 + (c[1] - cy) ** 2)
+            self._scout_candidates = deduped
+            self._scout_candidate_idx = 0
+
+        # --- Every round: scan for enemy core in vision ---
+        if self._scout_found_symmetry is None:
+            for uid in ct.get_nearby_units():
+                if (ct.get_entity_type(uid) == EntityType.CORE
+                        and ct.get_team(uid) != self.my_team):
+                    enemy_pos = ct.get_position(uid)
+                    # Match to a candidate to determine symmetry
+                    for x, y, sym in self._scout_candidates:
+                        if enemy_pos.x == x and enemy_pos.y == y:
+                            self._scout_found_symmetry = sym
+                            break
+                    else:
+                        self._scout_found_symmetry = SYM_ROTATION
+                    break
+
+        # --- Phase 3: return to core and place marker ---
+        if self._scout_found_symmetry is not None:
+            self._scout_return_and_report(ct, pos, map_w, map_h)
+            return
+
+        # --- Phase 2: travel toward current candidate ---
+        if self._scout_candidate_idx >= len(self._scout_candidates):
+            return  # all candidates checked, no core found (shouldn't happen)
+
+        gx, gy, _sym = self._scout_candidates[self._scout_candidate_idx]
+
+        # If current candidate is within vision and no enemy core found, skip to next
+        dist_sq = (pos.x - gx) ** 2 + (pos.y - gy) ** 2
+        if dist_sq <= 20:  # builder bot vision radius²
+            self._scout_candidate_idx += 1
+            if self._scout_candidate_idx >= len(self._scout_candidates):
+                return
+            gx, gy, _sym = self._scout_candidates[self._scout_candidate_idx]
+
+        # Navigate toward candidate (with intermediate waypoint for long distances)
+        self._scout_move_toward(ct, pos, gx, gy, map_w, map_h)
+
+    def _scout_return_and_report(self, ct, pos, map_w, map_h):
+        """Navigate back to core and overwrite bulletin marker with symmetry."""
+        marker_value = self._scout_found_symmetry << 3  # role bits = 0 (scout report)
+
+        # If bulletin tile is in range, place the marker
+        dist_to_bulletin = (pos.x - self.bulletin_tile.x) ** 2 + (pos.y - self.bulletin_tile.y) ** 2
+        if dist_to_bulletin <= 2:  # within action radius
+            if ct.can_place_marker(self.bulletin_tile):
+                ct.place_marker(self.bulletin_tile, marker_value)
+                self._scout_reported = True
+                return
+
+        # Navigate to an adjacent tile of the bulletin tile (action radius r²=2)
+        best_dir = None
+        best_dist = float('inf')
+        bx, by = self.bulletin_tile.x, self.bulletin_tile.y
+        for d in DIRECTIONS:
+            dx, dy = d.delta()
+            nx, ny = bx + dx, by + dy
+            dist = (pos.x - nx) ** 2 + (pos.y - ny) ** 2
+            if dist < best_dist:
+                best_dist = dist
+                best_dir = d
+        goal_x, goal_y = bx + best_dir.delta()[0], by + best_dir.delta()[1]
+        self._scout_move_toward(ct, pos, goal_x, goal_y, map_w, map_h)
+
+    def _scout_move_toward(self, ct, pos, gx, gy, map_w, map_h):
+        """Move toward (gx, gy) using A* with intermediate waypoints."""
+        px, py = pos.x, pos.y
+
+        nxt = self._astar_harness(px, py, gx, gy,
+                                  self.terrain_map, self.entity_map,
+                                  map_w, map_h, self.temp_entity_map)
+        if nxt:
+            move_pos = Position(nxt[0], nxt[1])
+            move_dir = pos.direction_to(move_pos)
+            if ct.can_build_road(move_pos):
+                ct.build_road(move_pos)
+            if ct.can_move(move_dir):
+                ct.move(move_dir)
+        else:
+            # TODO: make sure you want to use this or not condition for fallback
+            # A* truly failed (not just in progress) — random walk to get unstuck
+            dbg("Scout A* failed, no path to candidate or bulletin tile")
+            dirs = list(DIRECTIONS)
+            random.shuffle(dirs)
+            for d in dirs:
+                move_pos = pos.add(d)
+                if ct.can_build_road(move_pos):
+                    ct.build_road(move_pos)
+                if ct.can_move(d):
+                    ct.move(d)
+                    # Reset intermediate so it recalculates from new position
+                    self._intermediate_goal = None
+                    break
