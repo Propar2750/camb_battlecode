@@ -11,7 +11,7 @@ from constants import (
     _CARDINAL_DELTAS, _DELTA_TO_DIRECTION,
     EDGE_CONVEYOR, EDGE_BRIDGE,
     T_UNKNOWN, T_WALL, T_ORE_TI, T_ORE_AX,
-    E_NONE, E_BUILDER_BOT, E_CONVEYOR, E_BRIDGE, E_ROAD, E_HARVESTER,
+    E_NONE, E_BUILDER_BOT, E_CONVEYOR, E_BRIDGE, E_ROAD, E_HARVESTER, E_MARKER,
     ENEMY_OFFSET,
 )
 from pathfinding import conveyor_astar, _get_core_adjacent_goals
@@ -479,9 +479,11 @@ class HarvesterMixin:
         needs_build = cur_ent not in (E_CONVEYOR, E_BRIDGE)
         if needs_build and conv_dir is not None:
             my_pos = Position(px, py)
-            # Clear existing building first
+            # Clear existing building first (enemy markers can be built over)
             if cur_ent != E_NONE:
-                if cur_ent >= ENEMY_OFFSET:
+                if cur_ent == E_MARKER + ENEMY_OFFSET:
+                    pass  # enemy marker — build over it
+                elif cur_ent >= ENEMY_OFFSET:
                     # Enemy building — attack it (2 damage for 2 Ti)
                     if ct.can_fire(my_pos):
                         ct.fire(my_pos)
@@ -692,8 +694,8 @@ class HarvesterMixin:
 
         ent = self.entity_map.get((bridge_x, bridge_y), E_NONE)
 
-        # Enemy building on bridge tile — attack it
-        if ent >= ENEMY_OFFSET:
+        # Enemy building on bridge tile — attack it (but build over enemy markers)
+        if ent >= ENEMY_OFFSET and ent != E_MARKER + ENEMY_OFFSET:
             if ct.can_fire(bridge_pos):
                 ct.fire(bridge_pos)
             return  # takes multiple rounds to destroy; retry next round

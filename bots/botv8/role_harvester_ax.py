@@ -168,6 +168,8 @@ class HarvesterAxMixin:
                 if ct.can_build_harvester(ore_pos):
                     ct.build_harvester(ore_pos)
                     self._conveyor_mode = True
+                    self._harvester_pos = (ore_x, ore_y)
+                    self._conv_start_tile = None
                     self._my_chain_tiles = set()
                     self._my_bridge_tiles = set()
                     self._ax_goal_is_ore = False
