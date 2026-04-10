@@ -1,0 +1,209 @@
+# pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
+
+"""Bot v6 — Main entry point. Player class with mixin-based role architecture."""
+
+from cambc import Controller, EntityType, Position
+
+from constants import (
+    ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT,
+    ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD,
+)
+from bulletin import _pick_bulletin_tile, BulletinMixin
+from local_map import LocalMapMixin
+from navigation import NavigationMixin
+from shared import SharedBotMixin
+from role_core import CoreMixin
+from role_harvester import HarvesterMixin
+from role_harvester_ax import HarvesterAxMixin
+from role_attacker import AttackerMixin
+from role_scout import ScoutMixin
+from role_foundry import FoundryBuilderMixin
+from role_guard import MarkerGuardMixin
+from role_gunner import GunnerMixin
+from role_defender import DefenderMixin
+
+
+class Player(
+    CoreMixin,
+    BulletinMixin,
+    LocalMapMixin,
+    NavigationMixin,
+    SharedBotMixin,
+    HarvesterMixin,
+    HarvesterAxMixin,
+    AttackerMixin,
+    ScoutMixin,
+    FoundryBuilderMixin,
+    MarkerGuardMixin,
+    GunnerMixin,
+    DefenderMixin,
+):
+    def __init__(self):
+        self.entity_type = None
+        self.core_pos = None
+        self.bulletin_tile = None
+
+        # --- Core-only ---
+        self.spawn_order = []
+        self.num_spawned = 0
+        self.num_harvesters_spawned = 0
+        self.num_attackers_spawned = 0
+        self.num_scouts_spawned = 0
+        self.num_harvesters_ax_spawned = 0
+        self.num_foundry_builders_spawned = 0
+        self.num_defenders_spawned = 0
+        self._marker_guard_spawned = False
+        self._detected_enemy_pos = None   # Position of enemy detected by core (for defender spawn direction)
+        self._raw_ax_detected = False  # True when core sees raw axionite on nearby conveyors
+        self.spawn_queue = []
+        self._wait_turn = False        # True = skip one turn after spawn so bot can read bulletin
+        self._known_symmetry = 0       # 0 = unknown, 1-3 = SYM_* (learned from scout)
+        self._last_marker_value = None # last marker value placed on bulletin tile (for restoration)
+
+        # --- Local map ---
+        self.my_team = None
+        self.entity_map = {}   # dict[(x,y)] -> entity code (E_* or E_*+ENEMY_OFFSET)
+        self.temp_entity_map = {}  # transient units (builder bots etc.) — rebuilt each turn
+        self.terrain_map = {}  # dict[(x,y)] -> terrain code (T_*)
+
+        # --- Bot-only state ---
+        self.role = None              # ROLE_HARVESTER / ROLE_ATTACKER / ROLE_DEFENDER / ROLE_SCOUT
+        self.known_symmetry = 0       # 0 = unknown, 1-3 = SYM_* (decoded from bulletin)
+        self.init_dir = (0, 0)        # exploration direction (away from core at spawn)
+        self.forbidden_tiles = set()  # tiles we must never build on (e.g., bulletin tile)
+        self.unreachable_tiles = set()  # tiles A* failed to reach — skipped in goal selection
+        self._visited_tiles = set()   # tiles bot has been on, prevents intermediate oscillation
+        self.goal = None              # (x, y) current navigation target
+        self._recalc_goal = False     # flag: recalculate goal next tick
+        self._stuck_pos = None        # last recorded position for stuck detection
+        self._stuck_count = 0         # rounds spent at the same position
+        self._goal_is_ore = False     # True when goal is a titanium tile (not just exploring)
+        # Conveyor chain state (active when _conveyor_mode is True)
+        self._conveyor_mode = False   # True while building conveyor chain back to core
+        self._conveyor_path = None    # cached conveyor A* path (list of step tuples)
+        self._conveyor_cache_pos = None  # position when path was last computed (cache key)
+        self._using_intermediate = False  # True if targeting an intermediate waypoint (long paths)
+        self._intermediate_goal = None    # (x, y) intermediate waypoint for long A* paths
+        self._astar_saved = None          # saved A* state for resuming across rounds
+        self._conv_astar_saved = None     # saved conveyor A* state for resuming across rounds
+        self._is_merge_chain = False  # True if chain will merge into an existing conveyor
+        self._my_chain_tiles = set()  # tiles THIS bot built in current chain (avoid self-merge)
+        self._my_bridge_tiles = set() # bridge tiles THIS bot built (for auto-merge detection only)
+        self._conv_stuck_count = 0    # rounds with no path found in conveyor mode
+        self._walk_waypoint = None    # (x, y) walk target after building a bridge
+        self._harvester_pos = None    # (x, y) harvester just built (for initial conveyor_astar)
+        self._conv_start_tile = None  # (x, y) optimal first conveyor tile from harvester
+
+        # --- Attacker-only state ---
+        self._atk_enemy_core = None       # (x, y) computed enemy core position
+        self._atk_phase = "travel"        # "travel" -> "attack" -> "attacking"
+        self._atk_travel_goal = None      # (x, y) passable tile near enemy core
+        self._atk_target = None           # (x, y) enemy conveyor/bridge to reach
+        self._atk_destroyed = False       # True once we destroyed the conveyor ourselves
+        self._atk_stepoff_pos = None      # (x, y) tile we stepped off to after destroying
+        self._atk_protected_tiles = set() # (x,y) upstream conveyors feeding our gunners
+
+        # --- Scout-only state ---
+        self._scout_candidates = []       # [(x, y, symmetry_code), ...]
+        self._scout_candidate_idx = 0     # which candidate we're heading to
+        self._scout_found_symmetry = None # symmetry code once enemy core found
+        self._scout_reported = False      # True after marker placed
+
+        # --- Ax harvester state ---
+        self._ax_goal_is_ore = False      # True when goal is an axionite tile
+
+        # --- Foundry builder state ---
+        self._fb_target_pos = None        # (x, y) conveyor tile carrying raw ax to destroy
+        self._fb_target_dir = None        # Direction the target conveyor was pointing
+        self._fb_phase = 1                # 1 = find & replace with splitter, 2 = place foundry, 3 = connect, 4 = done
+        self._fb_foundry_target = None    # (x, y) tile chosen for foundry placement (saved once)
+        self._fb_stepped_off = False      # True after bot walked onto target and stepped off
+        self._fb_ax_chain = set()         # tiles belonging to the current incoming ax supply chain
+        self._fb_all_processed_chains = set()  # union of all ax chains we've already set up foundries for
+
+        # --- Marker guard state ---
+        self._mg_phase = None  # "attack" when on tile firing, "retreat" when stepping off
+        self._mg_heal_target = None  # (x, y) position of damaged friendly entity to heal
+
+        # --- Defender state ---
+        self._def_phase = None         # None, "heal_walk", "heal", "chase"
+        self._def_heal_target = None   # (x, y) position of damaged friendly to heal
+
+    # ------------------------------------------------------------------
+    # One-time init
+    # ------------------------------------------------------------------
+
+    def _init_bot(self, ct: Controller):
+        """One-time bot setup: find our core, compute initial exploration direction,
+        locate the bulletin tile, and mark it as forbidden for building."""
+        self.my_team = ct.get_team()
+        # Scan nearby units to find our core
+        for eid in ct.get_nearby_units():
+            if (ct.get_entity_type(eid) == EntityType.CORE
+                    and ct.get_team(eid) == self.my_team):
+                self.core_pos = ct.get_position(eid)
+                break
+
+        if self.core_pos is not None:
+            # Compute initial exploration direction: away from core
+            bot_pos = ct.get_position()
+            dx = bot_pos.x - self.core_pos.x
+            dy = bot_pos.y - self.core_pos.y
+            self.init_dir = ((dx > 0) - (dx < 0), (dy > 0) - (dy < 0))
+            if self.init_dir == (0, 0):
+                self.init_dir = (1, 0)
+
+            self.bulletin_tile = _pick_bulletin_tile(self.core_pos, ct)
+            # Prevent building on the bulletin tile (would overwrite role marker)
+            self.forbidden_tiles.add(
+                (self.bulletin_tile.x, self.bulletin_tile.y)
+            )
+
+            # Read role immediately on spawn (before core can overwrite next round)
+            self._read_bulletin(ct)
+
+    # ------------------------------------------------------------------
+    # Entry point
+    # ------------------------------------------------------------------
+
+    def run(self, ct: Controller) -> None:
+        if self.entity_type is None:
+            self.entity_type = ct.get_entity_type()
+            if self.entity_type == EntityType.CORE:
+                self._init_core(ct)
+            elif self.entity_type == EntityType.BUILDER_BOT:
+                self._init_bot(ct)
+
+        if self.my_team is not None:
+            self._update_local_map(ct)
+
+        if self.entity_type == EntityType.CORE:
+            self._run_core(ct)
+        elif self.entity_type == EntityType.BUILDER_BOT:
+            self._run_bot(ct)
+        elif self.entity_type == EntityType.GUNNER:
+            self._run_gunner(ct)
+
+    # ------------------------------------------------------------------
+    # Bot dispatch
+    # ------------------------------------------------------------------
+
+    def _run_bot(self, ct: Controller):
+        # Fallback: if role wasn't read during init (e.g., bulletin not in vision)
+        if self.role is None:
+            self._read_bulletin(ct)
+
+        if self.role == ROLE_HARVESTER:
+            self._run_harvester(ct)
+        elif self.role == ROLE_ATTACKER:
+            self._run_attacker(ct)
+        elif self.role == ROLE_DEFENDER:
+            self._run_defender(ct)
+        elif self.role == ROLE_SCOUT:
+            self._run_scout(ct)
+        elif self.role == ROLE_HARVESTER_AX:
+            self._run_harvester_ax(ct)
+        elif self.role == ROLE_FOUNDRY_BUILDER:
+            self._run_foundry_builder(ct)
+        elif self.role == ROLE_MARKER_GUARD:
+            self._run_marker_guard(ct)
