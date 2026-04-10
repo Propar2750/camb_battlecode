@@ -4,24 +4,24 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Cambridge Battlecode (cambc) competition project. Bots are written in Python and use the `cambc` library which provides a `Controller` API for unit control. Each unit gets its own `Player` instance; the engine calls `Player.run(ct: Controller)` once per round. Only Python standard library is available -- no external packages. **WORK IN VERSION 6** (botv6).
+Cambridge Battlecode (cambc) competition project. Bots are written in Python and use the `cambc` library which provides a `Controller` API for unit control. Each unit gets its own `Player` instance; the engine calls `Player.run(ct: Controller)` once per round. Only Python standard library is available -- no external packages. **WORK IN VERSION 7** (botv7).
 
 ## Key Commands
 
 ```bash
 # Run a local match (bot dirs are under bots/)
-cambc run bots/botv6 bots/starter maps/default_small1.map26
-cambc run bots/botv6 bots/starter --map-random    # random map
-cambc run bots/botv6 bots/starter --watch          # auto-open visualizer after
+cambc run bots/botv7 bots/starter maps/default_small1.map26
+cambc run bots/botv7 bots/starter --map-random    # random map
+cambc run bots/botv7 bots/starter --watch          # auto-open visualizer after
 
 # Test with enforced time limits (2ms/unit/round) -- local runner does NOT enforce time
-cambc test-run bots/botv6 bots/starter maps/default_small1.map26
+cambc test-run bots/botv7 bots/starter maps/default_small1.map26
 
 # Watch a replay
 cambc watch replay.replay26
 
 # Submit bot to platform
-cambc submit bots/botv6
+cambc submit bots/botv7
 
 # Check ladder / team status
 cambc ladder
@@ -31,8 +31,9 @@ cambc status
 ## Architecture
 
 - **`bots/`** -- Each subdirectory is a self-contained bot. A bot must have a `main.py` with a `Player` class exposing `def run(self, ct: Controller) -> None`.
-- **`bots/botv6/`** -- **Latest bot** (~6300 lines across 16 files). Mixin-based modular refactor of botv5.2. See "Bot Architecture (v6)" below.
-- **`bots/botv5.2/`** -- Previous monolithic version (~2925 lines). Refined axionite delivery, marker re-placement.
+- **`bots/botv7/`** -- **Latest bot** (~3500 lines across 16 files). Iteration on v6 mixin architecture. See "Bot Architecture (v6)" below.
+- **`bots/botv6/`** -- (~6300 lines across 16 files). Mixin-based modular refactor of botv5.2.
+- **`bots/botv5.2/`** -- (~2925 lines). Refined axionite delivery, marker re-placement.
 - **`bots/botv5.1/`** -- (~2181 lines). Leader attacker, gunner placement.
 - **`bots/botv5/`** -- (~1958 lines). Per-round A* budgets, ROLE_HARVESTER_AX.
 - **`bots/botv4.1/`** -- (~1860 lines). Refined A* and intermediate waypoints.
