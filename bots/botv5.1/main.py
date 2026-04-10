@@ -34,15 +34,15 @@ INITIAL_HARVESTER_TI_THRESHOLD = 0  # no resource gate for initial harvesters
 
 MAX_SCOUTS = 2
 SCOUT_TI_THRESHOLD = 300
-SCOUT_ROUND_THRESHOLD = 150       # min round before spawning scouts
+SCOUT_ROUND_THRESHOLD = 75       # min round before spawning scouts
 
 MAX_HARVESTERS = 8              # total harvesters (including initial)
 HARVESTER_TI_THRESHOLD = 400
-HARVESTER_ROUND_THRESHOLD = 50   # min round before spawning extra harvesters
+HARVESTER_ROUND_THRESHOLD = 100   # min round before spawning extra harvesters
 
 MAX_ATTACKERS = 1
 ATTACKER_TI_THRESHOLD = 500
-ATTACKER_ROUND_THRESHOLD = 300    # min round before spawning attackers
+ATTACKER_ROUND_THRESHOLD = 200    # min round before spawning attackers
 
 ROLE_HARVESTER = 1
 ROLE_ATTACKER = 2
@@ -2048,8 +2048,8 @@ class Player:
         """Gunner unit: fire at enemies in range."""
         # get_gunner_target returns the auto-target if one exists
         target = ct.get_gunner_target()
-        if target is not None and ct.can_fire(target):
-            ct.fire(target)
+        # if target is not None and ct.can_fire(target):
+            # ct.fire(target)
 
     def _run_scout(self, ct: Controller):
         """Scout role — visit candidate enemy core positions, report symmetry via marker."""
