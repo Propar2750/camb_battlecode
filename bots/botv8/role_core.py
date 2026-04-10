@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from cambc import Controller, EntityType, Position, ResourceType
 
 from constants import (
-    CARDINALS, DIRECTIONS,
+    DIRECTIONS,
     ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT,
     ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD,
     INITIAL_HARVESTERS,
@@ -51,7 +51,14 @@ class CoreMixin:
         self.my_team = ct.get_team()
         self.bulletin_tile = _pick_bulletin_tile(self.core_pos, ct)
 
-        self.spawn_order = list(CARDINALS)  # N, E, S, W
+        # Compute directional spawn order for initial harvesters.
+        # H1 (the "odd one out") spawns opposite the bulletin tile.
+        # H2/H3 are 135° CW/CCW from H1, giving gaps of 90°, 135°, 135°.
+        bulletin_dir = self.core_pos.direction_to(self.bulletin_tile)
+        opp = bulletin_dir.opposite()
+        h2 = opp.rotate_right().rotate_right().rotate_right()  # 135° CW
+        h3 = opp.rotate_left().rotate_left().rotate_left()     # 135° CCW
+        self.spawn_order = [opp, h2, h3]
 
     def _refresh_spawn_queue(self, ct: Controller):
         """Rebuild spawn queue based on current resources and spawn counts.
@@ -61,22 +68,20 @@ class CoreMixin:
         ti, _ax = ct.get_global_resources()
         current_round = ct.get_current_round()
 
-        # Marker guard — very first spawn
-        if not self._marker_guard_spawned:
-            self.spawn_queue.append(ROLE_MARKER_GUARD)
-            return
-
         # Initial harvesters spawn unconditionally
         if self.num_harvesters_spawned < INITIAL_HARVESTERS:
             needed = INITIAL_HARVESTERS - self.num_harvesters_spawned
             self.spawn_queue.extend([ROLE_HARVESTER] * needed)
             return
 
-        # Defenders — on-demand when enemy detected near core
+        # Marker guard & defenders — on-demand when enemy detected near core
         enemy_pos = self._detect_nearby_enemy(ct)
-        if enemy_pos is not None and self.num_defenders_spawned < MAX_DEFENDERS:
+        if enemy_pos is not None:
             self._detected_enemy_pos = enemy_pos
-            self.spawn_queue.append(ROLE_DEFENDER)
+            if not self._marker_guard_spawned:
+                self.spawn_queue.append(ROLE_MARKER_GUARD)
+            if self.num_defenders_spawned < MAX_DEFENDERS:
+                self.spawn_queue.append(ROLE_DEFENDER)
 
         # Scouts
         if ti > SCOUT_TI_THRESHOLD and current_round > SCOUT_ROUND_THRESHOLD and self.num_scouts_spawned < MAX_SCOUTS:
@@ -108,7 +113,7 @@ class CoreMixin:
         preferred = self.spawn_order[idx]
         if ct.can_spawn(self.core_pos.add(preferred)):
             return preferred
-        for d in self.spawn_order:
+        for d in DIRECTIONS:
             if ct.can_spawn(self.core_pos.add(d)):
                 return d
         return None
@@ -200,9 +205,11 @@ class CoreMixin:
         role = self.spawn_queue[0]
         marker_value = (self._known_symmetry << 4) | role
 
-        # Defenders get spawned toward the detected enemy
+        # Defenders spawn toward enemy; guard spawns toward bulletin tile
         if role == ROLE_DEFENDER and self._detected_enemy_pos is not None:
             spawn_dir = self._pick_spawn_toward(ct, self._detected_enemy_pos)
+        elif role == ROLE_MARKER_GUARD:
+            spawn_dir = self._pick_spawn_toward(ct, self.bulletin_tile)
         else:
             spawn_dir = self._pick_spawn_direction(ct)
         if spawn_dir is None:

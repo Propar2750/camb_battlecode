@@ -25,7 +25,7 @@ CONV_ASTAR_TOTAL_CAP = 3000  # conveyor A* cumulative cap
 # Spawn configuration
 # ---------------------------------------------------------------------------
 
-INITIAL_HARVESTERS = 4          # harvesters spawned unconditionally at start
+INITIAL_HARVESTERS = 3          # harvesters spawned unconditionally at start
 INITIAL_HARVESTER_TI_THRESHOLD = 0  # no resource gate for initial harvesters
 
 MAX_SCOUTS = 2
