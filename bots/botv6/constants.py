@@ -17,7 +17,7 @@ DIAGONALS = [
 
 ASTAR_BUDGET_PER_ROUND = 350  # max expansions per round; tune as needed
 ASTAR_TOTAL_EXPANSION_CAP = 2000  # cumulative cap across rounds before giving up
-CONV_ASTAR_BUDGET_PER_ROUND = 200  # conveyor A* expansions per round
+CONV_ASTAR_BUDGET_PER_ROUND = 150  # conveyor A* expansions per round
 CONV_ASTAR_TOTAL_CAP = 3000  # conveyor A* cumulative cap
 
 # ---------------------------------------------------------------------------
