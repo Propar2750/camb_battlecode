@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Cambridge Battlecode (cambc) competition project. Bots are written in Python and use the `cambc` library which provides a `Controller` API for unit control. Each unit gets its own `Player` instance; the engine calls `Player.run(ct: Controller)` once per round. Only Python standard library is available -- no external packages. **WORK IN VERSION 7** (botv7).
+Cambridge Battlecode (cambc) competition project. Bots are written in Python and use the `cambc` library which provides a `Controller` API for unit control. Each unit gets its own `Player` instance; the engine calls `Player.run(ct: Controller)` once per round. Only Python standard library is available -- no external packages. **WORK IN VERSION 8** (botv8).
 
 ## Key Commands
 
@@ -190,3 +190,13 @@ Key imports: `Controller, Direction, EntityType, Environment, Position`
 | Launcher | 26 | -- |
 | Gunner | 13 | -- |
 | Breach | 13 | -- |
+
+## Important: Handling `nxt is None` from `_astar_harness`
+
+`_handle_astar_result()` in `navigation.py` is shared by **all roles** (harvester, attacker, scout, defender, guard, foundry, harvester_ax). When A* fails (result codes 1–4), it returns `None` to the caller. **Do NOT add role-specific recovery logic inside `_handle_astar_result`** — different callers need different recovery actions:
+
+- `calculate_goal` (harvester): marks goal unreachable, triggers recalculation.
+- `_advance_to_next` / `_execute_bridge_step` (conveyor building): currently silently no-ops on `None` — should invalidate the conveyor path to force a replan.
+- Other roles: have their own recovery (or idle).
+
+**Always handle `nxt is None` in the caller**, not in the shared handler. When adding new `_astar_harness` call sites, explicitly handle the `None` case with context-appropriate recovery (e.g., invalidate conveyor path, mark tile unreachable, pick new goal).

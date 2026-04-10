@@ -1,0 +1,235 @@
+# pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
+"""Bot v6 — Core mixin: spawning, bulletin management, axionite detection."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from cambc import Controller, EntityType, Position, ResourceType
+
+from constants import (
+    CARDINALS, DIRECTIONS,
+    ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT,
+    ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD,
+    INITIAL_HARVESTERS,
+    MAX_SCOUTS, SCOUT_TI_THRESHOLD, SCOUT_ROUND_THRESHOLD,
+    MAX_HARVESTERS, HARVESTER_TI_THRESHOLD, HARVESTER_ROUND_THRESHOLD,
+    MAX_ATTACKERS, ATTACKER_TI_THRESHOLD, ATTACKER_ROUND_THRESHOLD,
+    MAX_HARVESTERS_AX, HARVESTER_AX_TI_THRESHOLD, HARVESTER_AX_ROUND_THRESHOLD,
+    MAX_DEFENDERS,
+)
+from bulletin import _pick_bulletin_tile
+
+if TYPE_CHECKING:
+    from typing import Optional
+
+
+class CoreMixin:
+    """Mixin for core entity logic: spawning bots, bulletin markers, axionite detection."""
+
+    core_pos: Optional[Position]
+    my_team: int
+    bulletin_tile: Optional[Position]
+    spawn_order: list
+    spawn_queue: list
+    num_spawned: int
+    num_harvesters_spawned: int
+    num_attackers_spawned: int
+    num_scouts_spawned: int
+    num_harvesters_ax_spawned: int
+    num_foundry_builders_spawned: int
+    num_defenders_spawned: int
+    _marker_guard_spawned: bool
+    _raw_ax_detected: bool
+    _wait_turn: bool
+    _known_symmetry: int
+    _last_marker_value: Optional[int]
+    _detected_enemy_pos: Optional[Position]
+
+    def _init_core(self, ct: Controller):
+        self.core_pos = ct.get_position()
+        self.my_team = ct.get_team()
+        self.bulletin_tile = _pick_bulletin_tile(self.core_pos, ct)
+
+        self.spawn_order = list(CARDINALS)  # N, E, S, W
+
+    def _refresh_spawn_queue(self, ct: Controller):
+        """Rebuild spawn queue based on current resources and spawn counts.
+        First 4 spawns are always harvesters (no resource gate).
+        After that, resource thresholds control additional spawns."""
+        self.spawn_queue.clear()
+        ti, _ax = ct.get_global_resources()
+        current_round = ct.get_current_round()
+
+        # Marker guard — very first spawn
+        if not self._marker_guard_spawned:
+            self.spawn_queue.append(ROLE_MARKER_GUARD)
+            return
+
+        # Initial harvesters spawn unconditionally
+        if self.num_harvesters_spawned < INITIAL_HARVESTERS:
+            needed = INITIAL_HARVESTERS - self.num_harvesters_spawned
+            self.spawn_queue.extend([ROLE_HARVESTER] * needed)
+            return
+
+        # Defenders — on-demand when enemy detected near core
+        enemy_pos = self._detect_nearby_enemy(ct)
+        if enemy_pos is not None and self.num_defenders_spawned < MAX_DEFENDERS:
+            self._detected_enemy_pos = enemy_pos
+            self.spawn_queue.append(ROLE_DEFENDER)
+
+        # Scouts
+        if ti > SCOUT_TI_THRESHOLD and current_round > SCOUT_ROUND_THRESHOLD and self.num_scouts_spawned < MAX_SCOUTS:
+            needed = MAX_SCOUTS - self.num_scouts_spawned
+            self.spawn_queue.extend([ROLE_SCOUT] * needed)
+
+        # Additional harvesters
+        if ti > HARVESTER_TI_THRESHOLD and current_round > HARVESTER_ROUND_THRESHOLD and self.num_harvesters_spawned < MAX_HARVESTERS:
+            needed = MAX_HARVESTERS - self.num_harvesters_spawned
+            self.spawn_queue.extend([ROLE_HARVESTER] * needed)
+
+        # Axionite harvesters
+        if ti > HARVESTER_AX_TI_THRESHOLD and current_round > HARVESTER_AX_ROUND_THRESHOLD and self.num_harvesters_ax_spawned < MAX_HARVESTERS_AX:
+            needed = MAX_HARVESTERS_AX - self.num_harvesters_ax_spawned
+            self.spawn_queue.extend([ROLE_HARVESTER_AX] * needed)
+
+        # Foundry builder (triggered when raw axionite detected on conveyors near core)
+        if self._raw_ax_detected and self.num_foundry_builders_spawned < 1:
+            self.spawn_queue.append(ROLE_FOUNDRY_BUILDER)
+
+        # Attackers (requires known symmetry)
+        if ti > ATTACKER_TI_THRESHOLD and current_round > ATTACKER_ROUND_THRESHOLD and self.num_attackers_spawned < MAX_ATTACKERS and self._known_symmetry != 0:
+            needed = MAX_ATTACKERS - self.num_attackers_spawned
+            self.spawn_queue.extend([ROLE_ATTACKER] * needed)
+
+    def _pick_spawn_direction(self, ct: Controller):
+        """Next available spawn direction, or None."""
+        idx = self.num_spawned % len(self.spawn_order)
+        preferred = self.spawn_order[idx]
+        if ct.can_spawn(self.core_pos.add(preferred)):
+            return preferred
+        for d in self.spawn_order:
+            if ct.can_spawn(self.core_pos.add(d)):
+                return d
+        return None
+
+    def _detect_nearby_enemy(self, ct: Controller) -> Optional[Position]:
+        """Scan nearby units for enemy builder bots. Returns position of closest, or None."""
+        my_team = ct.get_team()
+        best_pos = None
+        best_dist = float('inf')
+        for uid in ct.get_nearby_units():
+            if ct.get_team(uid) == my_team:
+                continue
+            epos = ct.get_position(uid)
+            d = self.core_pos.distance_squared(epos)
+            if d < best_dist:
+                best_dist = d
+                best_pos = epos
+        return best_pos
+
+    def _pick_spawn_toward(self, ct: Controller, target: Position):
+        """Pick the spawn tile (adjacent to core) closest to target. Falls back to any available."""
+        best_dir = None
+        best_dist = float('inf')
+        for d in DIRECTIONS:
+            sp = self.core_pos.add(d)
+            if ct.can_spawn(sp):
+                dist = sp.distance_squared(target)
+                if dist < best_dist:
+                    best_dist = dist
+                    best_dir = d
+        return best_dir
+
+    def _detect_raw_axionite(self, ct: Controller):
+        """Scan nearby buildings for conveyors carrying raw axionite toward core."""
+        if self._raw_ax_detected:
+            return
+        my_team = ct.get_team()
+        for bid in ct.get_nearby_buildings():
+            etype = ct.get_entity_type(bid)
+            if etype not in (EntityType.CONVEYOR, EntityType.BRIDGE, EntityType.SPLITTER):
+                continue
+            if ct.get_team(bid) != my_team:
+                continue
+            res = ct.get_stored_resource(bid)
+            if res == ResourceType.RAW_AXIONITE:
+                self._raw_ax_detected = True
+                return
+
+    def _run_core(self, ct: Controller):
+        """Core logic: spawn one bot every two rounds.
+        Round N  : place marker + spawn bot.
+        Round N+1: skip (let the bot read its marker).
+        Round N+2: place next marker + spawn next bot.
+        Bulletin encoding: (symmetry << 4) | role."""
+        # Check bulletin for scout report (role bits = 0, symmetry bits set)
+        if self._known_symmetry == 0:
+            bid = ct.get_tile_building_id(self.bulletin_tile)
+            if bid is not None:
+                if (ct.get_entity_type(bid) == EntityType.MARKER
+                        and ct.get_team(bid) == ct.get_team()):
+                    val = ct.get_marker_value(bid)
+                    sym = (val >> 4) & 0b11
+                    role_bits = val & 0b1111
+                    if sym != 0 and role_bits == 0:
+                        self._known_symmetry = sym
+
+        # --- Detect raw axionite on nearby conveyors ---
+        self._detect_raw_axionite(ct)
+
+        # Re-place marker if tile is empty (guard clears threats, core restores)
+        bid = ct.get_tile_building_id(self.bulletin_tile)
+        if bid is None and self._last_marker_value is not None:
+            if ct.can_place_marker(self.bulletin_tile):
+                ct.place_marker(self.bulletin_tile, self._last_marker_value)
+
+        self._refresh_spawn_queue(ct)
+
+        if not self.spawn_queue:
+            return
+
+        if ct.get_action_cooldown() != 0:
+            return
+
+        # After spawning, wait one turn so the bot can read the bulletin
+        if self._wait_turn:
+            self._wait_turn = False
+            return
+
+        role = self.spawn_queue[0]
+        marker_value = (self._known_symmetry << 4) | role
+
+        # Defenders get spawned toward the detected enemy
+        if role == ROLE_DEFENDER and self._detected_enemy_pos is not None:
+            spawn_dir = self._pick_spawn_toward(ct, self._detected_enemy_pos)
+        else:
+            spawn_dir = self._pick_spawn_direction(ct)
+        if spawn_dir is None:
+            return
+
+        spawn_pos = self.core_pos.add(spawn_dir)
+
+        if ct.can_place_marker(self.bulletin_tile):
+            ct.place_marker(self.bulletin_tile, marker_value)
+            self._last_marker_value = marker_value
+
+        if ct.can_spawn(spawn_pos):
+            ct.spawn_builder(spawn_pos)
+            self._wait_turn = True
+            self.num_spawned += 1
+            if role == ROLE_HARVESTER:
+                self.num_harvesters_spawned += 1
+            elif role == ROLE_ATTACKER:
+                self.num_attackers_spawned += 1
+            elif role == ROLE_SCOUT:
+                self.num_scouts_spawned += 1
+            elif role == ROLE_HARVESTER_AX:
+                self.num_harvesters_ax_spawned += 1
+            elif role == ROLE_FOUNDRY_BUILDER:
+                self.num_foundry_builders_spawned += 1
+            elif role == ROLE_MARKER_GUARD:
+                self._marker_guard_spawned = True
+            elif role == ROLE_DEFENDER:
+                self.num_defenders_spawned += 1
+            self.spawn_queue.pop(0)

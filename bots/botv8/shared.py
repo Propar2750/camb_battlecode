@@ -1,0 +1,163 @@
+# pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
+"""Bot v6 — Shared bot methods used by multiple roles (harvester, harvester_ax)."""
+
+from __future__ import annotations
+
+import random
+from typing import TYPE_CHECKING
+
+from cambc import Controller
+
+from constants import (
+    DIRECTIONS, T_ORE_TI, E_NONE, E_HARVESTER, E_BUILDER_BOT,
+    ENEMY_OFFSET,
+)
+
+if TYPE_CHECKING:
+    from typing import Optional
+
+
+class SharedBotMixin:
+    """Mixin for shared goal calculation, exploration, and utility methods."""
+
+    terrain_map: dict
+    entity_map: dict
+    temp_entity_map: dict
+    unreachable_tiles: set
+    goal: Optional[tuple]
+    _goal_is_ore: bool
+    _ax_goal_is_ore: bool
+    init_dir: tuple
+    _visited_tiles: set
+    _recalc_goal: bool
+
+    def _calculate_goal(self, ct: Controller):
+        """Calculate goal: nearest titanium tile, or extend direction from core outward."""
+        pos = ct.get_position()
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+
+        # Check terrain_map for nearest titanium tile
+        best = None
+        best_dist = float('inf')
+        for (tx, ty), t_code in self.terrain_map.items():
+            if t_code == T_ORE_TI:
+                if (tx, ty) in self.unreachable_tiles:
+                    continue
+                ent = self.entity_map.get((tx, ty), E_NONE)
+                if ent == E_HARVESTER or ent == E_HARVESTER + ENEMY_OFFSET:
+                    continue
+                if self.temp_entity_map.get((tx, ty), E_NONE) == E_BUILDER_BOT:
+                    continue
+                dist = (tx - pos.x) ** 2 + (ty - pos.y) ** 2
+                if dist < best_dist:
+                    best_dist = dist
+                    best = (tx, ty)
+
+        if best is not None:
+            self.goal = best
+            self._goal_is_ore = True
+            return
+
+        # Fallback: extend init_dir from current position outward
+        dx, dy = self.init_dir
+        if dx == 0 and dy == 0:
+            dx, dy = 1, 0
+
+        gx, gy = pos.x, pos.y
+        n = 0
+        all_explored = True
+        while True:
+            nx, ny = gx + dx, gy + dy
+            if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                break
+            gx, gy = nx, ny
+            if (gx, gy) not in self.terrain_map:
+                all_explored = False
+            n += 1
+            if n > 10:
+                break
+
+        # Direction fully explored or no room — pick a new one
+        if all_explored or n == 0:
+            self.init_dir = self._least_explored_dir(ct)
+            dx, dy = self.init_dir
+            gx, gy = pos.x, pos.y
+            n = 0
+            while True:
+                nx, ny = gx + dx, gy + dy
+                if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                    break
+                gx, gy = nx, ny
+                n += 1
+                if n > 10:
+                    break
+
+        self.goal = (gx, gy)
+
+
+    def _at_map_edge(self, ct: Controller):
+        """Return True if current position is at the map edge in init_dir direction."""
+        pos = ct.get_position()
+        dx, dy = self.init_dir
+        nx, ny = pos.x + dx, pos.y + dy
+        return nx < 0 or nx >= ct.get_map_width() or ny < 0 or ny >= ct.get_map_height()
+
+    def _least_explored_dir(self, ct: Controller):
+        """Return the direction delta with the most unexplored tiles along a 15-tile ray."""
+        pos = ct.get_position()
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        terrain_map = self.terrain_map
+        best_count = -1
+        best_dirs = []
+        for d in DIRECTIONS:
+            dx, dy = d.delta()
+            count = 0
+            x, y = pos.x, pos.y
+            for _ in range(15):
+                x += dx
+                y += dy
+                if x < 0 or x >= map_w or y < 0 or y >= map_h:
+                    break
+                if (x, y) not in terrain_map:
+                    count += 1
+            if count > best_count:
+                best_count = count
+                best_dirs = [d]
+            elif count == best_count:
+                best_dirs.append(d)
+        return random.choice(best_dirs).delta()
+
+    def update_goal_check(self, ct: Controller):
+        # If we are in distance^2 16 of the goal and the goal is not ore, we recalculate the goal as in our exploring algorithm.
+        # TODO : Also checks if goal was ore and we are near ore. then we execute build ore and change state to
+        if self.goal is None:
+            return
+        pos = ct.get_position()
+        goal_x, goal_y = self.goal
+        dist_sq = (pos.x - goal_x) ** 2 + (pos.y - goal_y) ** 2
+        if dist_sq <= 16 and not self._goal_is_ore and not self._ax_goal_is_ore:
+            if self._at_map_edge(ct):
+                # Hit the edge — pick least-explored direction
+                self.init_dir = self._least_explored_dir(ct)
+            # Otherwise keep init_dir, just recalculate next intermediate goal
+            self._recalc_goal = True
+
+
+        '''
+        if dist_sq >= 225:
+            # Then store the final goal . and calculate an intermediate goal at distance square 100 from us.
+            # TODO : Add logic to change goal optimally
+            self._recalc_goal = True
+        '''
+
+
+    def _random_walk(self, ct: Controller):
+        """Simple random walk — placeholder for real role logic."""
+        move_dir = random.choice(DIRECTIONS)
+        move_pos = ct.get_position().add(move_dir)
+        if ct.can_build_road(move_pos):
+            ct.build_road(move_pos)
+        if ct.can_move(move_dir):
+            ct.move(move_dir)
