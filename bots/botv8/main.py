@@ -91,6 +91,8 @@ class Player(
         self._my_bridge_tiles = set() # bridge tiles THIS bot built (for auto-merge detection only)
         self._conv_stuck_count = 0    # rounds with no path found in conveyor mode
         self._walk_waypoint = None    # (x, y) walk target after building a bridge
+        self._harvester_pos = None    # (x, y) harvester just built (for initial conveyor_astar)
+        self._conv_start_tile = None  # (x, y) optimal first conveyor tile from harvester
 
         # --- Attacker-only state ---
         self._atk_enemy_core = None       # (x, y) computed enemy core position

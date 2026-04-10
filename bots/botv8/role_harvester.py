@@ -45,6 +45,8 @@ class HarvesterMixin:
     _my_chain_tiles: set
     _conv_stuck_count: int
     _walk_waypoint: Optional[tuple]
+    _harvester_pos: Optional[tuple]
+    _conv_start_tile: Optional[tuple]
     unreachable_tiles: set
     forbidden_tiles: set
     init_dir: tuple
@@ -125,6 +127,8 @@ class HarvesterMixin:
                 if ct.can_build_harvester(ore_pos):
                     ct.build_harvester(ore_pos)
                     self._conveyor_mode = True
+                    self._harvester_pos = (ore_x, ore_y)
+                    self._conv_start_tile = None
                     self._my_chain_tiles = set()
                     self._my_bridge_tiles = set()
                     self._goal_is_ore = False
@@ -204,6 +208,97 @@ class HarvesterMixin:
         map_h = ct.get_map_height()
         cx, cy = self.core_pos.x, self.core_pos.y
 
+        # --- Navigate to optimal chain start tile ---
+        if self._conv_start_tile is not None:
+            sx, sy = self._conv_start_tile
+            if px == sx and py == sy:
+                self._conv_start_tile = None
+                self._harvester_pos = None
+            else:
+                nxt = self._astar_harness(px, py, sx, sy,
+                                          self.terrain_map, self.entity_map,
+                                          map_w, map_h, self.temp_entity_map)
+                if nxt is False:
+                    return  # A* still computing
+                if nxt is None:
+                    # Can't reach start tile — fall back to normal conveyor from here
+                    self._conv_start_tile = None
+                    self._harvester_pos = None
+                    return
+                move_pos = Position(nxt[0], nxt[1])
+                move_dir = pos.direction_to(move_pos)
+                if ct.can_build_road(move_pos):
+                    ct.build_road(move_pos)
+                if ct.can_move(move_dir):
+                    ct.move(move_dir)
+                return
+
+        if self._harvester_pos is not None:
+            hx, hy = self._harvester_pos
+            goals = _get_core_adjacent_goals(cx, cy, self.terrain_map,
+                                              self.entity_map, map_w, map_h,
+                                              self.forbidden_tiles)
+            merge_tiles = set()
+            for tile_pos, ent in self.entity_map.items():
+                if ent in (E_CONVEYOR, E_BRIDGE):
+                    merge_tiles.add(tile_pos)
+            merge_tiles.discard((px, py))
+
+            if not goals and not merge_tiles:
+                self._harvester_pos = None
+                self._conv_astar_saved = None
+            else:
+                manhattan = abs(hx - cx) + abs(hy - cy)
+                if manhattan > 10:
+                    dx = cx - hx
+                    dy = cy - hy
+                    mag = max(abs(dx), abs(dy), 1)
+                    int_x = hx + round(dx * 10 / mag)
+                    int_y = hy + round(dy * 10 / mag)
+                    temp_goals = set()
+                    for ddx in range(-2, 3):
+                        for ddy in range(-2, 3):
+                            tx, ty = int_x + ddx, int_y + ddy
+                            if 0 <= tx < map_w and 0 <= ty < map_h:
+                                t = self.terrain_map.get((tx, ty), T_UNKNOWN)
+                                if t != T_WALL:
+                                    temp_goals.add((tx, ty))
+                    if temp_goals:
+                        use_goals = temp_goals
+                    else:
+                        use_goals = goals
+                else:
+                    use_goals = goals
+
+                conv_saved = None
+                if self._conv_astar_saved is not None:
+                    if self._conv_astar_saved[0] == (hx, hy):
+                        conv_saved = self._conv_astar_saved[1]
+                    else:
+                        self._conv_astar_saved = None
+
+                path, is_merge = conveyor_astar(hx, hy, use_goals, self.terrain_map,
+                                                self.entity_map, map_w, map_h,
+                                                self.forbidden_tiles, cx, cy,
+                                                merge_tiles=merge_tiles,
+                                                saved_state=conv_saved)
+
+                if isinstance(path, tuple) and len(path) > 0 and path[0] == "resume":
+                    self._conv_astar_saved = ((hx, hy), path)
+                    return
+                self._conv_astar_saved = None
+
+                if path and len(path) > 0 and path[0][2] == EDGE_CONVEYOR:
+                    # First step must be cardinal to harvester (not a bridge)
+                    self._conv_start_tile = (path[0][0], path[0][1])
+                    self._harvester_pos = None
+                    if px == self._conv_start_tile[0] and py == self._conv_start_tile[1]:
+                        self._conv_start_tile = None
+                else:
+                    # No path, or first step is a bridge — fall back to normal
+                    self._harvester_pos = None
+            return
+
         # --- Walking to bridge target ---
         if self._walk_waypoint is not None:
             wx, wy = self._walk_waypoint
@@ -221,6 +316,38 @@ class HarvesterMixin:
                     if ct.can_move(move_dir):
                         ct.move(move_dir)
                 return
+
+        # --- Early auto-merge: standing on another bot's conveyor/bridge ---
+        cur_ent_early = self.entity_map.get((px, py), E_NONE)
+        if (cur_ent_early in (E_CONVEYOR, E_BRIDGE)
+                and (px, py) not in self._my_chain_tiles
+                and (px, py) not in self._my_bridge_tiles):
+            if not self._my_chain_tiles and not self._my_bridge_tiles:
+                self._conveyor_mode = False
+                self._conveyor_path = None
+                self._conveyor_cache_pos = None
+                self._is_merge_chain = False
+                self._walk_waypoint = None
+                self._harvester_pos = None
+                self._conv_start_tile = None
+                self._recalc_goal = True
+                self._goal_is_ore = False
+                return
+            for ddx, ddy in _CARDINAL_DELTAS:
+                nx, ny = px + ddx, py + ddy
+                if (nx, ny) in self._my_chain_tiles or (nx, ny) in self._my_bridge_tiles:
+                    self._conveyor_mode = False
+                    self._conveyor_path = None
+                    self._conveyor_cache_pos = None
+                    self._is_merge_chain = False
+                    self._my_chain_tiles = set()
+                    self._my_bridge_tiles = set()
+                    self._walk_waypoint = None
+                    self._harvester_pos = None
+                    self._conv_start_tile = None
+                    self._recalc_goal = True
+                    self._goal_is_ore = False
+                    return
 
         # --- Compute core-adjacent goal tiles ---
         goals = _get_core_adjacent_goals(cx, cy, self.terrain_map,
@@ -305,6 +432,8 @@ class HarvesterMixin:
                 self._my_chain_tiles = set()
                 self._my_bridge_tiles = set()
                 self._walk_waypoint = None
+                self._harvester_pos = None
+                self._conv_start_tile = None
                 self._recalc_goal = True
                 self._goal_is_ore = False
                 self._conv_stuck_count = 0
@@ -375,6 +504,8 @@ class HarvesterMixin:
                     self._my_chain_tiles = set()
                     self._my_bridge_tiles = set()
                     self._walk_waypoint = None
+                    self._harvester_pos = None
+                    self._conv_start_tile = None
                     self._recalc_goal = True
                     self._goal_is_ore = False
                     return
@@ -388,6 +519,8 @@ class HarvesterMixin:
                         self._my_chain_tiles = set()
                         self._my_bridge_tiles = set()
                         self._walk_waypoint = None
+                        self._harvester_pos = None
+                        self._conv_start_tile = None
                         self._recalc_goal = True
                         self._goal_is_ore = False
                         return
@@ -403,6 +536,8 @@ class HarvesterMixin:
                         self._my_chain_tiles = set()
                         self._my_bridge_tiles = set()
                         self._walk_waypoint = None
+                        self._harvester_pos = None
+                        self._conv_start_tile = None
                         self._recalc_goal = True
                         self._goal_is_ore = False
                         return
@@ -431,6 +566,8 @@ class HarvesterMixin:
                 self._conveyor_cache_pos = None
                 self._is_merge_chain = False
                 self._walk_waypoint = None
+                self._harvester_pos = None
+                self._conv_start_tile = None
                 self._recalc_goal = True
                 self._goal_is_ore = False
                 return
@@ -444,6 +581,8 @@ class HarvesterMixin:
                     self._my_chain_tiles = set()
                     self._my_bridge_tiles = set()
                     self._walk_waypoint = None
+                    self._harvester_pos = None
+                    self._conv_start_tile = None
                     self._recalc_goal = True
                     self._goal_is_ore = False
                     return
@@ -463,6 +602,8 @@ class HarvesterMixin:
             self._my_chain_tiles = set()
             self._my_bridge_tiles = set()
             self._walk_waypoint = None
+            self._harvester_pos = None
+            self._conv_start_tile = None
             self._recalc_goal = True
             self._goal_is_ore = False
             return
@@ -573,6 +714,8 @@ class HarvesterMixin:
             self._my_chain_tiles = set()
             self._my_bridge_tiles = set()
             self._walk_waypoint = None
+            self._harvester_pos = None
+            self._conv_start_tile = None
             self._recalc_goal = True
             self._goal_is_ore = False
             return
@@ -591,6 +734,8 @@ class HarvesterMixin:
                 self._my_chain_tiles = set()
                 self._my_bridge_tiles = set()
                 self._walk_waypoint = None
+                self._harvester_pos = None
+                self._conv_start_tile = None
                 self._recalc_goal = True
                 self._goal_is_ore = False
                 return

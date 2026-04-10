@@ -311,7 +311,11 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
                 push(heap, (ng + abs(nx - h_cx) + abs(ny - h_cy), counter, nx, ny))
                 counter += 1
 
-        # --- Bridge edges (skip if no adjacent wall) ---
+        '''        
+        # --- Bridge edges (skip from start tile — may be unbuildable) ---
+        if ci == si:
+            continue
+        '''
         has_adj_wall = False
         for ddx, ddy in _CARDINAL_DELTAS:
             ax, ay = cur_x + ddx, cur_y + ddy

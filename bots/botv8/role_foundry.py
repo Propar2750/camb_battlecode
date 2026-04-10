@@ -148,9 +148,7 @@ class FoundryBuilderMixin:
             if conv_pos is not None:
                 self._fb_target_pos = (conv_pos.x, conv_pos.y)
                 self._fb_target_dir = ct.get_direction(conv_bid)
-                dbg(f"FB phase1: found raw ax conveyor at {self._fb_target_pos} dir={self._fb_target_dir}")
             else:
-                dbg("FB phase1: no raw ax conveyor visible, walking to core")
                 cx, cy = self.core_pos.x, self.core_pos.y
                 nxt = self._astar_harness(pos.x, pos.y, cx, cy,
                                           self.terrain_map, self.entity_map,
@@ -176,7 +174,6 @@ class FoundryBuilderMixin:
             if bid is not None:
                 etype = ct.get_entity_type(bid)
                 if etype == EntityType.SPLITTER:
-                    dbg(f"FB phase1: splitter already at {(tx,ty)}, entering phase 2")
                     self._fb_phase = 2
                     return
                 # Still a conveyor — detect upstream BEFORE destroying
@@ -185,33 +182,24 @@ class FoundryBuilderMixin:
                     upstream_dir = self._fb_find_upstream_dir(ct, tx, ty)
                     if upstream_dir is not None:
                         self._fb_target_dir = upstream_dir
-                        dbg(f"FB phase1: upstream detected, splitter dir={upstream_dir}")
                     else:
                         self._fb_target_dir = original_dir
-                        dbg(f"FB phase1: no upstream found (bridge?), keeping dir={original_dir}")
                     if ct.can_destroy(target_pos):
-                        dbg(f"FB phase1: destroying conveyor at {(tx,ty)}")
                         ct.destroy(target_pos)
                     return
                 # Something else on the tile — skip this round
-                dbg(f"FB phase1: unexpected entity {etype} at {(tx,ty)}")
                 return
 
             # Tile is now empty — place splitter
             splitter_dir = self._fb_target_dir
             if splitter_dir is None:
-                dbg("FB phase1: can't determine splitter direction, stuck")
                 return
             if ct.can_build_splitter(target_pos, splitter_dir):
-                dbg(f"FB phase1: placing splitter at {(tx,ty)} dir={splitter_dir}")
                 ct.build_splitter(target_pos, splitter_dir)
                 self._fb_phase = 2
-            else:
-                dbg(f"FB phase1: can't build splitter at {(tx,ty)} dir={splitter_dir}")
             return
 
         # --- Walk toward target conveyor ---
-        dbg(f"FB phase1: walking toward target {(tx,ty)}, dist_sq={dist_sq}")
         nxt = self._astar_harness(pos.x, pos.y, tx, ty,
                                   self.terrain_map, self.entity_map,
                                   map_w, map_h, self.temp_entity_map)
@@ -268,10 +256,8 @@ class FoundryBuilderMixin:
 
             target = empty_tile if empty_tile is not None else conveyor_tile
             if target is None:
-                dbg(f"FB phase2: no valid output tile for foundry, outputs={output_tiles}")
                 return
             self._fb_foundry_target = target
-            dbg(f"FB phase2: chose foundry target {target} (empty={empty_tile}, conv={conveyor_tile})")
 
         fx, fy = self._fb_foundry_target
         target_pos = Position(fx, fy)
@@ -284,30 +270,24 @@ class FoundryBuilderMixin:
             if bid is not None:
                 etype = ct.get_entity_type(bid)
                 if etype == EntityType.FOUNDRY:
-                    dbg(f"FB phase2: foundry already at {(fx,fy)}, done")
                     self._fb_phase = 3
                     return
                 # Something still there — destroy it
                 if ct.can_destroy(target_pos):
-                    dbg(f"FB phase2: destroying {etype} at {(fx,fy)}")
                     ct.destroy(target_pos)
                 return
 
             if ct.can_build_foundry(target_pos):
-                dbg(f"FB phase2: placing foundry at {(fx,fy)}")
                 ct.build_foundry(target_pos)
                 self._fb_phase = 3
             else:
                 ti, ax = ct.get_global_resources()
                 f_ti, f_ax = ct.get_foundry_cost()
                 cooldown = ct.get_action_cooldown()
-                dbg(f"FB phase2: can't build foundry at {(fx,fy)} — "
-                    f"resources: {ti}/{f_ti} Ti, {ax}/{f_ax} Ax, cooldown={cooldown}")
             return
 
         # --- Step 2: Standing on target tile — step off cardinally ---
         if dist_sq == 0:
-            dbg(f"FB phase2: on foundry target {(fx,fy)}, stepping off")
             for d in CARDINALS:
                 step_pos = pos.add(d)
                 sx, sy = step_pos.x, step_pos.y
@@ -327,9 +307,7 @@ class FoundryBuilderMixin:
                 if ct.can_move(d):
                     ct.move(d)
                     self._fb_stepped_off = True
-                    dbg(f"FB phase2: stepped off to {(sx, sy)}")
                     return
-            dbg("FB phase2: can't step off, stuck")
             return
 
         # --- Step 1: Walk to the target tile ---
@@ -339,15 +317,12 @@ class FoundryBuilderMixin:
             if bid is not None:
                 etype = ct.get_entity_type(bid)
                 if etype == EntityType.FOUNDRY:
-                    dbg(f"FB phase2: foundry already at {(fx,fy)}, done")
                     self._fb_phase = 3
                     return
                 if ct.can_destroy(target_pos):
-                    dbg(f"FB phase2: destroying {etype} at {(fx,fy)} before stepping on")
                     ct.destroy(target_pos)
                 return
 
-        dbg(f"FB phase2: walking to foundry target {(fx,fy)}, dist_sq={dist_sq}")
         nxt = self._astar_harness(pos.x, pos.y, fx, fy,
                                   self.terrain_map, self.entity_map,
                                   map_w, map_h, self.temp_entity_map)
@@ -415,7 +390,6 @@ class FoundryBuilderMixin:
         if not self._conveyor_mode:
             # Trace the incoming ax supply chain
             self._fb_ax_chain = self._fb_trace_ax_chain(ct)
-            dbg(f"FB phase3: traced ax chain ({len(self._fb_ax_chain)} tiles): {self._fb_ax_chain}")
 
             # Check if foundry already has an adjacent conveyor/bridge
             # that is NOT part of the ax chain — means it's already connected
@@ -426,13 +400,11 @@ class FoundryBuilderMixin:
                     continue
                 ent = self.entity_map.get((nx, ny), E_NONE)
                 if ent in (E_CONVEYOR, E_BRIDGE):
-                    dbg(f"FB phase3: foundry already connected via ({nx},{ny}), saving chain")
                     self._fb_all_processed_chains |= self._fb_ax_chain
                     self._fb_phase = 4
                     return
 
             # Not connected — enter conveyor build mode
-            dbg(f"FB phase3: foundry not connected, entering conveyor mode")
             self._conveyor_mode = True
             self._my_chain_tiles = set(self._fb_ax_chain)
             self._my_bridge_tiles = set()
@@ -448,7 +420,6 @@ class FoundryBuilderMixin:
 
         # Conveyor build finished — enter phase 4 (walk to core, then look for more)
         if not self._conveyor_mode:
-            dbg("FB phase3: conveyor chain complete, saving chain")
             self._fb_all_processed_chains |= self._fb_ax_chain
             self._fb_phase = 4
 
@@ -462,7 +433,6 @@ class FoundryBuilderMixin:
         # Reached core area — reset state and go back to phase 1
         dist_sq = (pos.x - cx) ** 2 + (pos.y - cy) ** 2
         if dist_sq <= 2:
-            dbg("FB phase4: reached core, resetting to phase 1")
             self._fb_target_pos = None
             self._fb_target_dir = None
             self._fb_foundry_target = None
@@ -485,7 +455,6 @@ class FoundryBuilderMixin:
             if ct.can_move(move_dir):
                 ct.move(move_dir)
         else:
-            dbg("FB phase4: A* to core failed, random walk")
             dirs = list(DIRECTIONS)
             random.shuffle(dirs)
             for d in dirs:

@@ -11,8 +11,6 @@ from cambc import Controller, EntityType, Position
 from constants import (
     DIRECTIONS, SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
 )
-from pathfinding import dbg
-
 if TYPE_CHECKING:
     from typing import Optional
 
@@ -146,7 +144,6 @@ class ScoutMixin:
         else:
             # TODO: make sure you want to use this or not condition for fallback
             # A* truly failed (not just in progress) — random walk to get unstuck
-            dbg("Scout A* failed, no path to candidate or bulletin tile")
             dirs = list(DIRECTIONS)
             random.shuffle(dirs)
             for d in dirs:
