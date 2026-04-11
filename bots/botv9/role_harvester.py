@@ -11,7 +11,7 @@ from constants import (
     _CARDINAL_DELTAS, _DELTA_TO_DIRECTION, _CONV_IMPASSABLE,
     EDGE_CONVEYOR, EDGE_BRIDGE,
     T_UNKNOWN, T_WALL, T_ORE_TI, T_ORE_AX,
-    E_NONE, E_BUILDER_BOT, E_CONVEYOR, E_BRIDGE, E_ROAD, E_HARVESTER, E_MARKER,
+    E_NONE, E_BUILDER_BOT, E_CONVEYOR, E_ARMOURED_CONVEYOR, E_BRIDGE, E_ROAD, E_HARVESTER, E_MARKER,
     ENEMY_OFFSET,
     CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES,
 )
@@ -131,6 +131,7 @@ class HarvesterMixin:
                     self._harvester_pos = (ore_x, ore_y)
                     self._conv_start_tile = None
                     self._my_chain_tiles = set()
+                    self._bad_merge_edges = set()
                     self._my_bridge_tiles = set()
                     self._goal_is_ore = False
                 elif ent != E_NONE and ent != E_ROAD:
@@ -289,7 +290,8 @@ class HarvesterMixin:
                                                 self.entity_map, map_w, map_h,
                                                 self.forbidden_tiles, cx, cy,
                                                 merge_tiles=merge_tiles,
-                                                saved_state=conv_saved)
+                                                saved_state=conv_saved,
+                                                bad_merge_edges=self._bad_merge_edges)
 
                 if isinstance(path, tuple) and len(path) > 0 and path[0] == "resume":
                     self._conv_astar_saved = ((hx, hy), path)
@@ -353,6 +355,7 @@ class HarvesterMixin:
                     self._conveyor_cache_pos = None
                     self._is_merge_chain = False
                     self._my_chain_tiles = set()
+                    self._bad_merge_edges = set()
                     self._my_bridge_tiles = set()
                     self._walk_waypoint = None
                     self._harvester_pos = None
@@ -430,7 +433,8 @@ class HarvesterMixin:
                                    self.entity_map, map_w, map_h,
                                    self.forbidden_tiles, cx, cy,
                                    merge_tiles=merge_tiles,
-                                   saved_state=conv_saved)
+                                   saved_state=conv_saved,
+                                   bad_merge_edges=self._bad_merge_edges)
 
             # Check if conveyor A* needs to resume next round
             if isinstance(path, tuple) and len(path) > 0 and path[0] == "resume":
@@ -449,6 +453,7 @@ class HarvesterMixin:
                 self._conveyor_cache_pos = None
                 self._is_merge_chain = False
                 self._my_chain_tiles = set()
+                self._bad_merge_edges = set()
                 self._my_bridge_tiles = set()
                 self._walk_waypoint = None
                 self._harvester_pos = None
@@ -493,6 +498,22 @@ class HarvesterMixin:
         ddy = next_y - py
         conv_dir = _DELTA_TO_DIRECTION.get((ddx, ddy))
 
+        # --- Reject merge if our direction is opposite to the target conveyor ---
+        if conv_dir is not None and (next_x, next_y) not in self._my_chain_tiles:
+            merge_ent = self.entity_map.get((next_x, next_y), E_NONE)
+            if merge_ent in (E_CONVEYOR, E_ARMOURED_CONVEYOR):
+                merge_pos = Position(next_x, next_y)
+                if ct.is_in_vision(merge_pos):
+                    merge_bid = ct.get_tile_building_id(merge_pos)
+                    if merge_bid is not None:
+                        existing_dir = ct.get_direction(merge_bid)
+                        if existing_dir == conv_dir.opposite():
+                            self._bad_merge_edges.add((px, py, next_x, next_y))
+                            self._conveyor_path = None
+                            self._conveyor_cache_pos = None
+                            self._conv_astar_saved = None
+                            return
+
         # --- Build conveyor at current tile if needed ---
         cur_ent = self.entity_map.get((px, py), E_NONE)
         needs_build = cur_ent not in (E_CONVEYOR, E_BRIDGE)
@@ -523,6 +544,7 @@ class HarvesterMixin:
                     self._conveyor_mode = False
                     self._is_merge_chain = False
                     self._my_chain_tiles = set()
+                    self._bad_merge_edges = set()
                     self._my_bridge_tiles = set()
                     self._walk_waypoint = None
                     self._harvester_pos = None
@@ -538,6 +560,7 @@ class HarvesterMixin:
                         self._conveyor_mode = False
                         self._is_merge_chain = False
                         self._my_chain_tiles = set()
+                        self._bad_merge_edges = set()
                         self._my_bridge_tiles = set()
                         self._walk_waypoint = None
                         self._harvester_pos = None
@@ -555,6 +578,7 @@ class HarvesterMixin:
                         self._conveyor_mode = False
                         self._is_merge_chain = False
                         self._my_chain_tiles = set()
+                        self._bad_merge_edges = set()
                         self._my_bridge_tiles = set()
                         self._walk_waypoint = None
                         self._harvester_pos = None
@@ -600,6 +624,7 @@ class HarvesterMixin:
                     self._conveyor_cache_pos = None
                     self._is_merge_chain = False
                     self._my_chain_tiles = set()
+                    self._bad_merge_edges = set()
                     self._my_bridge_tiles = set()
                     self._walk_waypoint = None
                     self._harvester_pos = None
@@ -621,6 +646,7 @@ class HarvesterMixin:
             self._conveyor_cache_pos = None
             self._is_merge_chain = False
             self._my_chain_tiles = set()
+            self._bad_merge_edges = set()
             self._my_bridge_tiles = set()
             self._walk_waypoint = None
             self._harvester_pos = None
@@ -739,6 +765,7 @@ class HarvesterMixin:
             self._conveyor_cache_pos = None
             self._is_merge_chain = False
             self._my_chain_tiles = set()
+            self._bad_merge_edges = set()
             self._my_bridge_tiles = set()
             self._walk_waypoint = None
             self._harvester_pos = None
@@ -759,6 +786,7 @@ class HarvesterMixin:
                 self._conveyor_mode = False
                 self._is_merge_chain = False
                 self._my_chain_tiles = set()
+                self._bad_merge_edges = set()
                 self._my_bridge_tiles = set()
                 self._walk_waypoint = None
                 self._harvester_pos = None

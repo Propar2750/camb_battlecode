@@ -176,7 +176,7 @@ def _has_wall_between(x1, y1, x2, y2, terrain_map, entity_map):
     return False
 
 
-def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidden, cx=0, cy=0, merge_tiles=None, saved_state=None):
+def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidden, cx=0, cy=0, merge_tiles=None, saved_state=None, bad_merge_edges=None):
     """Cardinal + bridge A* from (sx, sy) to any tile in goals or merge_tiles.
 
     Returns (path, is_merge) tuple:
@@ -189,6 +189,8 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
     """
     if merge_tiles is None:
         merge_tiles = set()
+    if bad_merge_edges is None:
+        bad_merge_edges = set()
     if not goals and not merge_tiles:
         return None, False
     if (sx, sy) in goals:
@@ -297,6 +299,8 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
             if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
                 continue
             if (nx, ny) in merge_tiles:
+                if (cur_x, cur_y, nx, ny) in bad_merge_edges:
+                    continue
                 tc = CONV_COST_MERGE_PENALTY
             else:
                 tc = tile_cost(nx, ny)
@@ -340,6 +344,8 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
                     if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
                         continue
                     if (nx, ny) in merge_tiles:
+                        if (cur_x, cur_y, nx, ny) in bad_merge_edges:
+                            continue
                         tc = CONV_COST_MERGE_PENALTY
                     else:
                         tc = tile_cost(nx, ny)
