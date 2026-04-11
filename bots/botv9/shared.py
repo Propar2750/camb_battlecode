@@ -31,6 +31,7 @@ class SharedBotMixin:
     init_dir: tuple
     _visited_tiles: set
     _recalc_goal: bool
+    core_pos: Optional[object]
 
     def _calculate_goal(self, ct: Controller):
         """Calculate goal: nearest titanium tile, or extend direction from core outward."""
@@ -38,12 +39,25 @@ class SharedBotMixin:
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
 
+        # Core-adjacent exclusion zone (12 cardinal tiles around 3x3 core)
+        core_adj = set()
+        if self.core_pos is not None:
+            cx, cy = self.core_pos.x, self.core_pos.y
+            for dx in range(-1, 2):
+                core_adj.add((cx + dx, cy - 2))
+                core_adj.add((cx + dx, cy + 2))
+            for dy in range(-1, 2):
+                core_adj.add((cx - 2, cy + dy))
+                core_adj.add((cx + 2, cy + dy))
+
         # Check terrain_map for nearest titanium tile
         best = None
         best_dist = float('inf')
         for (tx, ty), t_code in self.terrain_map.items():
             if t_code == T_ORE_TI:
                 if (tx, ty) in self.unreachable_tiles:
+                    continue
+                if (tx, ty) in core_adj:
                     continue
                 ent = self.entity_map.get((tx, ty), E_NONE)
                 if ent == E_HARVESTER or ent == E_HARVESTER + ENEMY_OFFSET:
