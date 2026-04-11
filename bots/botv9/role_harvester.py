@@ -14,8 +14,9 @@ from constants import (
     E_NONE, E_BUILDER_BOT, E_CONVEYOR, E_BRIDGE, E_ROAD, E_HARVESTER, E_MARKER,
     ENEMY_OFFSET,
     CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES,
+    ROLE_CONV_DEFENDER,
 )
-from pathfinding import conveyor_astar, _get_core_adjacent_goals
+from pathfinding import conveyor_astar, _get_core_adjacent_goals, dbg
 
 if TYPE_CHECKING:
     from typing import Optional
@@ -48,6 +49,7 @@ class HarvesterMixin:
     _walk_waypoint: Optional[tuple]
     _harvester_pos: Optional[tuple]
     _conv_start_tile: Optional[tuple]
+    _harvesters_setup: int
     unreachable_tiles: set
     forbidden_tiles: set
     init_dir: tuple
@@ -129,6 +131,7 @@ class HarvesterMixin:
                     ct.build_harvester(ore_pos)
                     self._conveyor_mode = True
                     self._harvester_pos = (ore_x, ore_y)
+                    self._cd_building_harvester_pos = (ore_x, ore_y)
                     self._conv_start_tile = None
                     self._my_chain_tiles = set()
                     self._my_bridge_tiles = set()
@@ -337,6 +340,11 @@ class HarvesterMixin:
             for ddx, ddy in _CARDINAL_DELTAS:
                 nx, ny = px + ddx, py + ddy
                 if (nx, ny) in self._my_chain_tiles or (nx, ny) in self._my_bridge_tiles:
+                    self._harvesters_setup += 1
+                    dbg(f"[HARVESTER] fully merged harvester #{self._harvesters_setup} at round {ct.get_current_round()}")
+                    self._cd_chain_tiles.update(self._my_chain_tiles)
+                    self._cd_bridge_tiles.update(self._my_bridge_tiles)
+                    self._cd_lines.append({"chain_tiles": set(self._my_chain_tiles), "bridge_tiles": set(self._my_bridge_tiles), "harvester_pos": self._cd_building_harvester_pos})
                     self._conveyor_mode = False
                     self._conveyor_path = None
                     self._conveyor_cache_pos = None
@@ -348,6 +356,10 @@ class HarvesterMixin:
                     self._conv_start_tile = None
                     self._recalc_goal = True
                     self._goal_is_ore = False
+                    if self._harvesters_setup >= 3:
+                        self.role = ROLE_CONV_DEFENDER
+                        self._astar_saved = None
+                        self._intermediate_goal = None
                     return
 
         # --- Compute core-adjacent goal tiles ---
@@ -502,6 +514,11 @@ class HarvesterMixin:
                 self._conveyor_cache_pos = None
                 # If at real goal (core-adjacent), chain is complete
                 if len(path) == 0 and not using_intermediate:
+                    self._harvesters_setup += 1
+                    dbg(f"[HARVESTER] fully merged harvester #{self._harvesters_setup} at round {ct.get_current_round()}")
+                    self._cd_chain_tiles.update(self._my_chain_tiles)
+                    self._cd_bridge_tiles.update(self._my_bridge_tiles)
+                    self._cd_lines.append({"chain_tiles": set(self._my_chain_tiles), "bridge_tiles": set(self._my_bridge_tiles), "harvester_pos": self._cd_building_harvester_pos})
                     self._conveyor_mode = False
                     self._is_merge_chain = False
                     self._my_chain_tiles = set()
@@ -511,12 +528,21 @@ class HarvesterMixin:
                     self._conv_start_tile = None
                     self._recalc_goal = True
                     self._goal_is_ore = False
+                    if self._harvesters_setup >= 3:
+                        self.role = ROLE_CONV_DEFENDER
+                        self._astar_saved = None
+                        self._intermediate_goal = None
                     return
                 # Merge: last remaining tile is the existing conveyor/bridge — chain complete
                 if self._is_merge_chain and len(path) == 1:
                     merge_x, merge_y = path[0][0], path[0][1]
                     merge_ent = self.entity_map.get((merge_x, merge_y), E_NONE)
                     if merge_ent in (E_CONVEYOR, E_BRIDGE):
+                        self._harvesters_setup += 1
+                        dbg(f"[HARVESTER] fully merged harvester #{self._harvesters_setup} at round {ct.get_current_round()}")
+                        self._cd_chain_tiles.update(self._my_chain_tiles)
+                        self._cd_bridge_tiles.update(self._my_bridge_tiles)
+                        self._cd_lines.append({"chain_tiles": set(self._my_chain_tiles), "bridge_tiles": set(self._my_bridge_tiles), "harvester_pos": self._cd_building_harvester_pos})
                         self._conveyor_mode = False
                         self._is_merge_chain = False
                         self._my_chain_tiles = set()
@@ -526,6 +552,10 @@ class HarvesterMixin:
                         self._conv_start_tile = None
                         self._recalc_goal = True
                         self._goal_is_ore = False
+                        if self._harvesters_setup >= 3:
+                            self.role = ROLE_CONV_DEFENDER
+                            self._astar_saved = None
+                            self._intermediate_goal = None
                         return
                 # Auto-merge: next tile already has another bot's conveyor/bridge
                 if len(path) > 0:
@@ -534,6 +564,11 @@ class HarvesterMixin:
                     if (nxt_ent in (E_CONVEYOR, E_BRIDGE)
                             and (nxt_x, nxt_y) not in self._my_chain_tiles
                             and (nxt_x, nxt_y) not in self._my_bridge_tiles):
+                        self._harvesters_setup += 1
+                        dbg(f"[HARVESTER] fully merged harvester #{self._harvesters_setup} at round {ct.get_current_round()}")
+                        self._cd_chain_tiles.update(self._my_chain_tiles)
+                        self._cd_bridge_tiles.update(self._my_bridge_tiles)
+                        self._cd_lines.append({"chain_tiles": set(self._my_chain_tiles), "bridge_tiles": set(self._my_bridge_tiles), "harvester_pos": self._cd_building_harvester_pos})
                         self._conveyor_mode = False
                         self._is_merge_chain = False
                         self._my_chain_tiles = set()
@@ -543,6 +578,10 @@ class HarvesterMixin:
                         self._conv_start_tile = None
                         self._recalc_goal = True
                         self._goal_is_ore = False
+                        if self._harvesters_setup >= 3:
+                            self.role = ROLE_CONV_DEFENDER
+                            self._astar_saved = None
+                            self._intermediate_goal = None
                         return
                 # Fix 3a: After building conveyor, also try to move forward
                 if len(path) > 0 and path[0][2] == EDGE_CONVEYOR:
@@ -577,6 +616,11 @@ class HarvesterMixin:
             for ddx, ddy in _CARDINAL_DELTAS:
                 nx, ny = px + ddx, py + ddy
                 if (nx, ny) in self._my_chain_tiles or (nx, ny) in self._my_bridge_tiles:
+                    self._harvesters_setup += 1
+                    dbg(f"[HARVESTER] fully merged harvester #{self._harvesters_setup} at round {ct.get_current_round()}")
+                    self._cd_chain_tiles.update(self._my_chain_tiles)
+                    self._cd_bridge_tiles.update(self._my_bridge_tiles)
+                    self._cd_lines.append({"chain_tiles": set(self._my_chain_tiles), "bridge_tiles": set(self._my_bridge_tiles), "harvester_pos": self._cd_building_harvester_pos})
                     self._conveyor_mode = False
                     self._conveyor_path = None
                     self._conveyor_cache_pos = None
@@ -588,6 +632,10 @@ class HarvesterMixin:
                     self._conv_start_tile = None
                     self._recalc_goal = True
                     self._goal_is_ore = False
+                    if self._harvesters_setup >= 3:
+                        self.role = ROLE_CONV_DEFENDER
+                        self._astar_saved = None
+                        self._intermediate_goal = None
                     return
 
         # --- Current tile already has conveyor, advance to next tile ---
@@ -598,6 +646,11 @@ class HarvesterMixin:
                 self._conveyor_cache_pos = None
                 return
             # At goal and already has conveyor — done
+            self._harvesters_setup += 1
+            dbg(f"[HARVESTER] fully merged harvester #{self._harvesters_setup} at round {ct.get_current_round()}")
+            self._cd_chain_tiles.update(self._my_chain_tiles)
+            self._cd_bridge_tiles.update(self._my_bridge_tiles)
+            self._cd_lines.append({"chain_tiles": set(self._my_chain_tiles), "bridge_tiles": set(self._my_bridge_tiles), "harvester_pos": self._cd_building_harvester_pos})
             self._conveyor_mode = False
             self._conveyor_path = None
             self._conveyor_cache_pos = None
@@ -609,6 +662,10 @@ class HarvesterMixin:
             self._conv_start_tile = None
             self._recalc_goal = True
             self._goal_is_ore = False
+            if self._harvesters_setup >= 3:
+                self.role = ROLE_CONV_DEFENDER
+                self._astar_saved = None
+                self._intermediate_goal = None
             return
 
         self._conveyor_path = path
@@ -710,6 +767,11 @@ class HarvesterMixin:
         if (ent in (E_CONVEYOR, E_BRIDGE)
                 and (bridge_x, bridge_y) not in self._my_chain_tiles
                 and (bridge_x, bridge_y) not in self._my_bridge_tiles):
+            self._harvesters_setup += 1
+            dbg(f"[HARVESTER] fully merged harvester #{self._harvesters_setup} at round {ct.get_current_round()}")
+            self._cd_chain_tiles.update(self._my_chain_tiles)
+            self._cd_bridge_tiles.update(self._my_bridge_tiles)
+            self._cd_lines.append({"chain_tiles": set(self._my_chain_tiles), "bridge_tiles": set(self._my_bridge_tiles), "harvester_pos": self._cd_building_harvester_pos})
             self._conveyor_mode = False
             self._conveyor_path = None
             self._conveyor_cache_pos = None
@@ -721,6 +783,10 @@ class HarvesterMixin:
             self._conv_start_tile = None
             self._recalc_goal = True
             self._goal_is_ore = False
+            if self._harvesters_setup >= 3:
+                self.role = ROLE_CONV_DEFENDER
+                self._astar_saved = None
+                self._intermediate_goal = None
             return
 
         # Build bridge
@@ -732,6 +798,11 @@ class HarvesterMixin:
             if (target_ent in (E_CONVEYOR, E_BRIDGE)
                     and (target_x, target_y) not in self._my_chain_tiles
                     and (target_x, target_y) not in self._my_bridge_tiles):
+                self._harvesters_setup += 1
+                dbg(f"[HARVESTER] fully merged harvester #{self._harvesters_setup} at round {ct.get_current_round()}")
+                self._cd_chain_tiles.update(self._my_chain_tiles)
+                self._cd_bridge_tiles.update(self._my_bridge_tiles)
+                self._cd_lines.append({"chain_tiles": set(self._my_chain_tiles), "bridge_tiles": set(self._my_bridge_tiles), "harvester_pos": self._cd_building_harvester_pos})
                 self._conveyor_mode = False
                 self._is_merge_chain = False
                 self._my_chain_tiles = set()
@@ -741,6 +812,10 @@ class HarvesterMixin:
                 self._conv_start_tile = None
                 self._recalc_goal = True
                 self._goal_is_ore = False
+                if self._harvesters_setup >= 3:
+                    self.role = ROLE_CONV_DEFENDER
+                    self._astar_saved = None
+                    self._intermediate_goal = None
                 return
             self._walk_waypoint = (target_x, target_y)
         else:

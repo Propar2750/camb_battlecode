@@ -7,6 +7,7 @@ from cambc import Controller, EntityType, Position
 from constants import (
     ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT,
     ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD,
+    ROLE_CONV_DEFENDER,
 )
 from bulletin import _pick_bulletin_tile, BulletinMixin
 from local_map import LocalMapMixin
@@ -21,6 +22,7 @@ from role_foundry import FoundryBuilderMixin
 from role_guard import MarkerGuardMixin
 from role_gunner import GunnerMixin
 from role_defender import DefenderMixin
+from role_conv_defender import ConvDefenderMixin
 
 
 class Player(
@@ -37,6 +39,7 @@ class Player(
     MarkerGuardMixin,
     GunnerMixin,
     DefenderMixin,
+    ConvDefenderMixin,
 ):
     def __init__(self):
         self.entity_type = None
@@ -93,6 +96,7 @@ class Player(
         self._walk_waypoint = None    # (x, y) walk target after building a bridge
         self._harvester_pos = None    # (x, y) harvester just built (for initial conveyor_astar)
         self._conv_start_tile = None  # (x, y) optimal first conveyor tile from harvester
+        self._harvesters_setup = 0    # count of fully merged harvesters this bot has built
 
         # --- Attacker-only state ---
         self._atk_enemy_core = None       # (x, y) computed enemy core position
@@ -125,9 +129,19 @@ class Player(
         self._mg_phase = None  # "attack" when on tile firing, "retreat" when stepping off
         self._mg_heal_target = None  # (x, y) position of damaged friendly entity to heal
 
+        # --- Conveyor defender state ---
+        self._cd_chain_tiles = set()   # union of all conveyor tiles this bot built
+        self._cd_bridge_tiles = set()  # union of all bridge tiles this bot built
+        self._cd_lines = []            # per-chain records: [{"chain_tiles": set, "bridge_tiles": set, "harvester_pos": (x,y)}, ...]
+        self._cd_building_harvester_pos = None  # harvester pos for the chain currently being built
+        self._cd_patrol_line_idx = 0   # which line in _cd_lines we're currently patrolling
+        self._cd_patrol_target = None  # (x, y) tile we're walking toward
+        self._cd_patrol_visited = set()  # tiles already checked in current line pass
+        self._cd_threats = []  # [(x, y, threat_type, priority), ...] — rebuilt each round
+        self._cd_committed_threat = None  # (x, y, threat_type, priority) — currently committed to
+        self._cd_committed_pos = None     # (x, y) — position we're walking toward for the threat
+
         # --- Defender state ---
-        self._def_phase = None         # None, "heal_walk", "heal", "chase"
-        self._def_heal_target = None   # (x, y) position of damaged friendly to heal
 
     # ------------------------------------------------------------------
     # One-time init
@@ -207,3 +221,5 @@ class Player(
             self._run_foundry_builder(ct)
         elif self.role == ROLE_MARKER_GUARD:
             self._run_marker_guard(ct)
+        elif self.role == ROLE_CONV_DEFENDER:
+            self._run_conv_defender(ct)
