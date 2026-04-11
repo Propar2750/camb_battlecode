@@ -30,6 +30,7 @@ class HarvesterMixin:
     temp_entity_map: dict
     goal: Optional[tuple]
     _goal_is_ore: bool
+    _goal_is_steal: bool
     _conveyor_mode: bool
     _stuck_pos: Optional[tuple]
     _stuck_count: int
@@ -100,20 +101,42 @@ class HarvesterMixin:
         # --- If goal is ore and we're cardinally adjacent, build harvester ---
         if self._goal_is_ore:
             ore_x, ore_y = goal_x, goal_y
-            # If a friendly harvester already exists on the target ore, abandon and recalculate
             ent = self.entity_map.get((ore_x, ore_y), E_NONE)
-            if ent == E_HARVESTER:
-                self._goal_is_ore = False
-                self.unreachable_tiles.add(self.goal)
-                self._recalc_goal = True
-                return
-            if self.temp_entity_map.get((ore_x, ore_y), E_NONE) == E_BUILDER_BOT:
-                self._goal_is_ore = False
-                self._recalc_goal = True
-                return
+
+            # --- Steal target: enemy harvester gone → recalculate ---
+            if self._goal_is_steal:
+                if ent != E_HARVESTER + ENEMY_OFFSET:
+                    self._goal_is_ore = False
+                    self._goal_is_steal = False
+                    self._recalc_goal = True
+                    return
+            else:
+                # If a friendly harvester already exists on the target ore, abandon and recalculate
+                if ent == E_HARVESTER:
+                    self._goal_is_ore = False
+                    self.unreachable_tiles.add(self.goal)
+                    self._recalc_goal = True
+                    return
+                if self.temp_entity_map.get((ore_x, ore_y), E_NONE) == E_BUILDER_BOT:
+                    self._goal_is_ore = False
+                    self._recalc_goal = True
+                    return
+
             dx, dy = ore_x - pos.x, ore_y - pos.y
             is_cardinal_adj = (dx == 0 or dy == 0) and (dx * dx + dy * dy == 1)
             if is_cardinal_adj:
+                if self._goal_is_steal:
+                    # Stealing: enter conveyor mode directly — no harvester build
+                    self._conveyor_mode = True
+                    self._harvester_pos = (ore_x, ore_y)
+                    self._conv_start_tile = None
+                    self._my_chain_tiles = set()
+                    self._bad_merge_edges = set()
+                    self._my_bridge_tiles = set()
+                    self._goal_is_ore = False
+                    self._goal_is_steal = False
+                    return
+
                 ore_pos = Position(ore_x, ore_y)
                 # Enemy building on ore — attack it (2 damage for 2 Ti)
                 if ent >= ENEMY_OFFSET:
@@ -172,7 +195,8 @@ class HarvesterMixin:
         if nxt is False:
             return  # A* still computing across rounds, wait
         if nxt is None:
-            self.unreachable_tiles.add(self.goal)
+            if not self._goal_is_steal:
+                self.unreachable_tiles.add(self.goal)
             if not self._goal_is_ore:
                 self.init_dir = self._least_explored_dir(ct)
             self._recalc_goal = True
@@ -746,11 +770,18 @@ class HarvesterMixin:
 
         ent = self.entity_map.get((bridge_x, bridge_y), E_NONE)
 
-        # Enemy building on bridge tile — attack it (but build over enemy markers)
+        # Enemy building on bridge tile — move onto it first, then fire next round
         if ent >= ENEMY_OFFSET and ent != E_MARKER + ENEMY_OFFSET:
-            if ct.can_fire(bridge_pos):
-                ct.fire(bridge_pos)
-            return  # takes multiple rounds to destroy; retry next round
+            if pos.x == bridge_x and pos.y == bridge_y:
+                # Standing on enemy building — fire to destroy
+                if ct.can_fire(bridge_pos):
+                    ct.fire(bridge_pos)
+            else:
+                # Adjacent — move onto it first
+                move_dir = pos.direction_to(bridge_pos)
+                if ct.can_move(move_dir):
+                    ct.move(move_dir)
+            return
         # Destroy friendly road on bridge tile if needed
         if ent == E_ROAD:
             if ct.can_destroy(bridge_pos):

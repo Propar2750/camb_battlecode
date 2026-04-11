@@ -9,9 +9,10 @@ from typing import TYPE_CHECKING
 from cambc import Controller
 
 from constants import (
-    DIRECTIONS, T_ORE_TI, E_NONE, E_HARVESTER, E_BUILDER_BOT,
+    DIRECTIONS, T_ORE_TI, T_WALL, E_NONE, E_HARVESTER, E_BUILDER_BOT,
     E_BRIDGE, E_CONVEYOR, ENEMY_OFFSET,
     GOAL_ARRIVAL_DIST_SQ,
+    _CARDINAL_DELTAS, _ENEMY_TURRETS, _IMPASSABLE_ENTITIES,
 )
 
 if TYPE_CHECKING:
@@ -27,6 +28,7 @@ class SharedBotMixin:
     unreachable_tiles: set
     goal: Optional[tuple]
     _goal_is_ore: bool
+    _goal_is_steal: bool
     _ax_goal_is_ore: bool
     init_dir: tuple
     _visited_tiles: set
@@ -71,9 +73,58 @@ class SharedBotMixin:
                     best_dist = dist
                     best = (tx, ty)
 
+        # --- Scan for stealable enemy harvesters ---
+        steal_best = None
+        steal_best_dist = float('inf')
+        enemy_harv_code = E_HARVESTER + ENEMY_OFFSET
+        for (hx, hy), ent_code in self.entity_map.items():
+            if ent_code != enemy_harv_code:
+                continue
+            # Check cardinal neighbors for turrets and friendly conveyors
+            has_turret = False
+            has_friendly_conv = False
+            reachable = False
+            for ddx, ddy in _CARDINAL_DELTAS:
+                nx, ny = hx + ddx, hy + ddy
+                if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                    continue
+                adj_ent = self.entity_map.get((nx, ny), E_NONE)
+                if adj_ent in _ENEMY_TURRETS:
+                    has_turret = True
+                    break
+                if adj_ent == E_CONVEYOR:
+                    has_friendly_conv = True
+                # Check if at least one cardinal neighbor is passable
+                t = self.terrain_map.get((nx, ny), 0)
+                if t != T_WALL and (nx, ny) not in self.unreachable_tiles and adj_ent not in _IMPASSABLE_ENTITIES:
+                    reachable = True
+            if has_turret or has_friendly_conv or not reachable:
+                continue
+            dist = (hx - pos.x) ** 2 + (hy - pos.y) ** 2
+            if dist < steal_best_dist:
+                steal_best_dist = dist
+                steal_best = (hx, hy)
+
+        # Pick the closer target: ore or steal
+        if best is not None and steal_best is not None:
+            if steal_best_dist < best_dist:
+                self.goal = steal_best
+                self._goal_is_ore = True
+                self._goal_is_steal = True
+            else:
+                self.goal = best
+                self._goal_is_ore = True
+                self._goal_is_steal = False
+            return
+        if steal_best is not None:
+            self.goal = steal_best
+            self._goal_is_ore = True
+            self._goal_is_steal = True
+            return
         if best is not None:
             self.goal = best
             self._goal_is_ore = True
+            self._goal_is_steal = False
             return
 
         # Fallback: extend init_dir from current position outward

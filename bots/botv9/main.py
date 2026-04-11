@@ -78,6 +78,7 @@ class Player(
         self._stuck_pos = None        # last recorded position for stuck detection
         self._stuck_count = 0         # rounds spent at the same position
         self._goal_is_ore = False     # True when goal is a titanium tile (not just exploring)
+        self._goal_is_steal = False   # True when goal is an enemy harvester to steal from
         # Conveyor chain state (active when _conveyor_mode is True)
         self._conveyor_mode = False   # True while building conveyor chain back to core
         self._conveyor_path = None    # cached conveyor A* path (list of step tuples)

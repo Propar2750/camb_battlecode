@@ -183,6 +183,10 @@ CONV_COST_ENEMY_CONV = 12      # enemy conveyor/splitter: 20 HP / 2 dmg = 10 rou
 CONV_COST_ENEMY_BRIDGE = 12    # enemy bridge: 20 HP / 2 dmg = 10 rounds
 CONV_COST_ENEMY_ARMOURED = 30  # enemy armoured conveyor: 50 HP / 2 dmg = 25 rounds
 
+_ENEMY_TURRETS = frozenset((
+    E_GUNNER + ENEMY_OFFSET, E_SENTINEL + ENEMY_OFFSET, E_BREACH + ENEMY_OFFSET,
+))
+
 _CONV_IMPASSABLE = frozenset((
     E_CORE, E_HARVESTER, E_FOUNDRY, E_BARRIER, E_MARKER,
     E_CORE + ENEMY_OFFSET, E_HARVESTER + ENEMY_OFFSET,
