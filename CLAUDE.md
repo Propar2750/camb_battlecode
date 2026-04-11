@@ -76,7 +76,7 @@ Player(CoreMixin, BulletinMixin, LocalMapMixin, NavigationMixin, SharedBotMixin,
 - `role_guard.py` (77 lines) — Bulletin marker protection & restoration
 - `role_gunner.py` (14 lines) — Auto-fire on enemies
 
-**Module-level shared state**: `_atk_claimed_targets` dict maps `(x,y) → round_number` for attacker coordination across all Player instances in the same process.
+**Module-level shared state**: None. Each unit runs in its own `Player` instance with no shared state between units. All inter-unit communication goes through markers.
 
 ### Bot Architecture (v4–v5, legacy)
 
