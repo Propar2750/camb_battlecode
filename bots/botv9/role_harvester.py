@@ -317,7 +317,8 @@ class HarvesterMixin:
             else:
                 nxt = self._astar_harness(px, py, wx, wy,
                                           self.terrain_map, self.entity_map,
-                                          map_w, map_h, self.temp_entity_map)
+                                          map_w, map_h, self.temp_entity_map,
+                                          strict_goal=True)
                 if nxt and nxt is not False:
                     move_pos = Position(nxt[0], nxt[1])
                     move_dir = pos.direction_to(move_pos)

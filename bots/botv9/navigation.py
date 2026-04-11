@@ -90,7 +90,7 @@ class NavigationMixin:
             return None
         return None
 
-    def _astar_harness(self, sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_entity_map=None):
+    def _astar_harness(self, sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_entity_map=None, strict_goal=False):
         """Wrapper around astar() with intermediate waypoint for long paths
         and resumable A* across rounds."""
         # --- Priority 1: resume saved A* state if it matches current start ---
@@ -117,12 +117,14 @@ class NavigationMixin:
             self._intermediate_goal = self._calc_intermediate(
                 sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h)
 
-        if self._intermediate_goal is not None:
+        if strict_goal:
+            target_x, target_y = gx, gy
+        elif self._intermediate_goal is not None:
             target_x, target_y = self._intermediate_goal
         else:
             if self._validate_goal(gx, gy, terrain_map, entity_map, map_w, map_h):
                 target_x, target_y = gx, gy
-            else: 
+            else:
                 # Pick an adjacent tile to the goal as target in a predicatable manner
                 for dx, dy in _DELTAS:
                     adj_x, adj_y = gx + dx, gy + dy
