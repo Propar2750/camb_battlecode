@@ -69,7 +69,7 @@ class AttackerMixin:
         nxt = self._astar_harness(px, py, gx, gy,
                                   self.terrain_map, self.entity_map,
                                   map_w, map_h, self.temp_entity_map)
-        if nxt:
+        if nxt is not None and nxt is not False:
             move_pos = Position(nxt[0], nxt[1])
             move_dir = pos.direction_to(move_pos)
             if ct.can_build_road(move_pos):

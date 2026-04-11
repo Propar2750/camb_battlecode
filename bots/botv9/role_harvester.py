@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from cambc import Controller, Position
 
 from constants import (
-    _CARDINAL_DELTAS, _DELTA_TO_DIRECTION,
+    _CARDINAL_DELTAS, _DELTA_TO_DIRECTION, _CONV_IMPASSABLE,
     EDGE_CONVEYOR, EDGE_BRIDGE,
     T_UNKNOWN, T_WALL, T_ORE_TI, T_ORE_AX,
     E_NONE, E_BUILDER_BOT, E_CONVEYOR, E_BRIDGE, E_ROAD, E_HARVESTER, E_MARKER,
@@ -256,14 +256,21 @@ class HarvesterMixin:
                     mag = max(abs(dx), abs(dy), 1)
                     int_x = hx + round(dx * 10 / mag)
                     int_y = hy + round(dy * 10 / mag)
+                    # TODO : Fallback intermediate
                     temp_goals = set()
                     for ddx in range(-2, 3):
                         for ddy in range(-2, 3):
                             tx, ty = int_x + ddx, int_y + ddy
                             if 0 <= tx < map_w and 0 <= ty < map_h:
                                 t = self.terrain_map.get((tx, ty), T_UNKNOWN)
-                                if t != T_WALL:
-                                    temp_goals.add((tx, ty))
+                                if t == T_WALL:
+                                    continue
+                                e = self.entity_map.get((tx, ty), E_NONE)
+                                if e in _CONV_IMPASSABLE:
+                                    continue
+                                if (tx, ty) in self.forbidden_tiles:
+                                    continue
+                                temp_goals.add((tx, ty))
                     if temp_goals:
                         use_goals = temp_goals
                     else:
@@ -316,6 +323,10 @@ class HarvesterMixin:
                         ct.build_road(move_pos)
                     if ct.can_move(move_dir):
                         ct.move(move_dir)
+                elif nxt is None:
+                    self._conveyor_path = None
+                    self._conveyor_cache_pos = None
+                    self._walk_waypoint = None
                 return
 
         # --- Early auto-merge: standing on another bot's conveyor/bridge ---
@@ -364,14 +375,21 @@ class HarvesterMixin:
             mag = max(abs(dx), abs(dy), 1)
             int_x = px + round(dx * INTERMEDIATE_STEP_TILES / mag)
             int_y = py + round(dy * INTERMEDIATE_STEP_TILES / mag)
+            # TODO : Fallback intermediate
             temp_goals = set()
             for ddx in range(-2, 3):
                 for ddy in range(-2, 3):
                     tx, ty = int_x + ddx, int_y + ddy
                     if 0 <= tx < map_w and 0 <= ty < map_h:
                         t = self.terrain_map.get((tx, ty), T_UNKNOWN)
-                        if t != T_WALL:
-                            temp_goals.add((tx, ty))
+                        if t == T_WALL:
+                            continue
+                        e = self.entity_map.get((tx, ty), E_NONE)
+                        if e in _CONV_IMPASSABLE:
+                            continue
+                        if (tx, ty) in self.forbidden_tiles:
+                            continue
+                        temp_goals.add((tx, ty))
             if temp_goals:
                 use_goals = temp_goals
                 using_intermediate = True
@@ -638,6 +656,9 @@ class HarvesterMixin:
                     ct.build_road(move_pos)
                 if ct.can_move(move_dir):
                     ct.move(move_dir)
+            elif nxt is None:
+                self._conveyor_path = None
+                self._conveyor_cache_pos = None
             return
 
         ent = self.entity_map.get((step_x, step_y), E_NONE)
@@ -691,6 +712,9 @@ class HarvesterMixin:
                     ct.build_road(move_pos)
                 if ct.can_move(move_dir):
                     ct.move(move_dir)
+            elif nxt is None:
+                self._conveyor_path = None
+                self._conveyor_cache_pos = None
             return
 
         ent = self.entity_map.get((bridge_x, bridge_y), E_NONE)
