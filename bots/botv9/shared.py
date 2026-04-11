@@ -10,7 +10,7 @@ from cambc import Controller
 
 from constants import (
     DIRECTIONS, T_ORE_TI, E_NONE, E_HARVESTER, E_BUILDER_BOT,
-    ENEMY_OFFSET,
+    E_BRIDGE, E_CONVEYOR, ENEMY_OFFSET,
     GOAL_ARRIVAL_DIST_SQ,
 )
 
@@ -47,6 +47,8 @@ class SharedBotMixin:
                     continue
                 ent = self.entity_map.get((tx, ty), E_NONE)
                 if ent == E_HARVESTER or ent == E_HARVESTER + ENEMY_OFFSET:
+                    continue
+                if ent == E_BRIDGE or ent == E_CONVEYOR:
                     continue
                 if self.temp_entity_map.get((tx, ty), E_NONE) == E_BUILDER_BOT:
                     continue
