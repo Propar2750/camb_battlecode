@@ -7,7 +7,7 @@ from cambc import Controller, EntityType, Position
 from constants import (
     ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT,
     ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD,
-    ROLE_OFFENSIVE_DEFENSE,
+    ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK,
 )
 from bulletin import _pick_bulletin_tile, BulletinMixin
 from local_map import LocalMapMixin
@@ -24,6 +24,7 @@ from role_gunner import GunnerMixin
 from role_defender import DefenderMixin
 from role_offensive_defense import OffensiveDefenseMixin
 from role_sentinel import SentinelMixin
+from role_random_attack import RandomAttackMixin
 from flow_measure import FlowMeasureMixin
 
 
@@ -43,6 +44,7 @@ class Player(
     DefenderMixin,
     OffensiveDefenseMixin,
     SentinelMixin,
+    RandomAttackMixin,
     FlowMeasureMixin,
 ):
     def __init__(self):
@@ -60,6 +62,7 @@ class Player(
         self.num_foundry_builders_spawned = 0
         self.num_defenders_spawned = 0
         self.num_offensive_defenders_spawned = 0
+        self.num_random_attackers_spawned = 0
         self._marker_guard_spawned = False
         self._detected_enemy_pos = None   # Position of enemy detected by core (for defender spawn direction)
         self._raw_ax_detected = False  # True when core sees raw axionite on nearby conveyors
@@ -247,3 +250,5 @@ class Player(
             self._run_marker_guard(ct)
         elif self.role == ROLE_OFFENSIVE_DEFENSE:
             self._run_offensive_defense(ct)
+        elif self.role == ROLE_RANDOM_ATTACK:
+            self._run_random_attack(ct)
