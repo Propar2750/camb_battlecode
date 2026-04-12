@@ -287,8 +287,17 @@ class OffensiveDefenseMixin:
         if self._odef_phase == "destroy_and_build":
             target_pos = Position(tx, ty)
 
-            # Double-check adjacency (could have been displaced)
+            # If standing ON the target tile, step off first — can't build
+            # a sentinel on a tile occupied by our own bot
             dist_sq = (px - tx) ** 2 + (py - ty) ** 2
+            if dist_sq == 0:
+                for d in DIRECTIONS:
+                    if ct.can_move(d):
+                        ct.move(d)
+                        return False
+                return False  # can't move, retry next round
+
+            # Double-check adjacency (could have been displaced)
             if dist_sq > 2:
                 self._odef_phase = "navigate"
                 return False
@@ -619,9 +628,13 @@ class OffensiveDefenseMixin:
                 self._odef_phase = "monitoring"
                 self._odef_idle_turns = 0
             elif result is None:
-                # Aborted (no enemy in range) — restart scan
-                self._odef_phase = None
-                self._odef_target = None
+                # Aborted (no enemy in range)
+                if self._odef_destroyed_info is not None:
+                    # We destroyed a conveyor but couldn't build — restore it
+                    self._odef_phase = "restore_navigate"
+                else:
+                    self._odef_phase = None
+                    self._odef_target = None
             return
 
         # --- MONITORING phase: check sentinel usefulness ---

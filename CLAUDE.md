@@ -200,3 +200,18 @@ Key imports: `Controller, Direction, EntityType, Environment, Position`
 - Other roles: have their own recovery (or idle).
 
 **Always handle `nxt is None` in the caller**, not in the shared handler. When adding new `_astar_harness` call sites, explicitly handle the `None` case with context-appropriate recovery (e.g., invalidate conveyor path, mark tile unreachable, pick new goal).
+
+## Important: Step Off Before Building Non-Walkable Buildings
+
+Builder bots can only build non-walkable buildings (sentinels, gunners, harvesters, barriers, etc.) on tiles they are **not** standing on. Conveyors and roads are walkable and can be built under the bot, but everything else requires the bot to be on an **adjacent** tile (action radius r²≤2, dist²>0).
+
+**Common bug**: A* paths the bot *onto* a passable target tile (empty tile, or a walkable conveyor). Then `can_build_sentinel(target_pos, dir)` returns `False` because the bot occupies the tile. The bot gets stuck retrying forever.
+
+**Always check `dist² == 0` before building non-walkable buildings.** If the bot is on the target tile, step off to any adjacent tile first, then build on the next round. Example pattern:
+```python
+if px == tx and py == ty:
+    for d in DIRECTIONS:
+        if ct.can_move(d):
+            ct.move(d)
+            return  # retry build next round
+```
