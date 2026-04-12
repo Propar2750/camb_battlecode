@@ -19,7 +19,7 @@ from constants import (
     MAX_HARVESTERS_AX, HARVESTER_AX_TI_THRESHOLD, HARVESTER_AX_ROUND_THRESHOLD,
     MAX_DEFENDERS, MAX_OFFENSIVE_DEFENDERS,
     MAX_RANDOM_ATTACKERS, RANDOM_ATTACK_TI_THRESHOLD, RANDOM_ATTACK_ROUND_THRESHOLD,
-    RESERVE_ROUND_THRESHOLD, RESERVE_MULTIPLIER,
+    RESERVE_MULTIPLIER,
 )
 from bulletin import _pick_bulletin_tile
 
@@ -235,14 +235,12 @@ class CoreMixin:
 
         # Reserve check: non-defense roles must leave titanium reserve intact
         if role not in (ROLE_OFFENSIVE_DEFENSE, ROLE_DEFENDER, ROLE_MARKER_GUARD):
-            current_round = ct.get_current_round()
-            if current_round >= RESERVE_ROUND_THRESHOLD:
-                ti, _ = ct.get_global_resources()
-                bot_ti, _ = ct.get_builder_bot_cost()
-                sent_ti, _ = ct.get_sentinel_cost()
-                reserve = RESERVE_MULTIPLIER * (bot_ti + sent_ti)
-                if (ti - bot_ti) < reserve:
-                    return
+            ti, _ = ct.get_global_resources()
+            bot_ti, _ = ct.get_builder_bot_cost()
+            sent_ti, _ = ct.get_sentinel_cost()
+            reserve = RESERVE_MULTIPLIER * (bot_ti + sent_ti)
+            if (ti - bot_ti) < reserve:
+                return
 
         if ct.can_spawn(spawn_pos):
             ct.spawn_builder(spawn_pos)
