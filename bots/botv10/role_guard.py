@@ -81,6 +81,9 @@ class MarkerGuardMixin:
                 if etype == EntityType.MARKER and ct.get_team(bid) == ct.get_team():
                     # Our marker is back — retreat
                     self._mg_phase = "retreat"
+                elif ct.get_team(bid) == ct.get_team():
+                    # Friendly non-marker — step off, destroy next round from adjacent
+                    self._mg_phase = "retreat"
                 else:
                     # Enemy building still present — keep firing
                     if ct.can_fire(pos):
@@ -196,6 +199,11 @@ class MarkerGuardMixin:
                         if ct.can_move(move_dir):
                             ct.move(move_dir)
                             break
+                    return
+                # Friendly non-marker building — destroy it from adjacent
+                if ct.get_team(bid) == ct.get_team():
+                    if ct.can_destroy(self.bulletin_tile):
+                        ct.destroy(self.bulletin_tile)
                     return
                 # Enemy building — walk onto tile to fire from own tile
                 move_dir = pos.direction_to(self.bulletin_tile)
