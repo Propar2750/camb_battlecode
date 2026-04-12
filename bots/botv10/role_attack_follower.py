@@ -18,6 +18,8 @@ from constants import (
     _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
 )
 
+_DELTAS_8 = ((-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1))
+
 
 class AttackFollowerMixin:
     """Mixin for attack follower bots that travel with the leader attacker."""
@@ -33,34 +35,44 @@ class AttackFollowerMixin:
     # Phase 1: Detect leader
     # ------------------------------------------------------------------
 
-    def _afol_scan_core_tiles(self, ct: Controller):
-        """Return set of friendly builder bot IDs on the 9 core tiles (dist² ≤ 2)."""
+    def _afol_scan_all_visible(self, ct: Controller):
+        """Scan entire vision radius. Returns (core_bots, all_bots) where
+        core_bots = friendly builder bot IDs on the 9 core tiles (dist² ≤ 2),
+        all_bots = every friendly builder bot ID in vision."""
         my_team = ct.get_team()
-        bots = set()
+        core_bots = set()
+        all_bots = set()
         for uid in ct.get_nearby_units():
             if ct.get_team(uid) != my_team:
                 continue
             if ct.get_entity_type(uid) != EntityType.BUILDER_BOT:
                 continue
+            all_bots.add(uid)
             if self.core_pos.distance_squared(ct.get_position(uid)) <= 2:
-                bots.add(uid)
-        return bots
+                core_bots.add(uid)
+        return core_bots, all_bots
 
     def _afol_phase1_detect_leader(self, ct: Controller):
-        """Phase 1: poll bulletin and scan core tiles to identify the leader.
+        """Phase 1: poll bulletin and scan to identify the leader.
+
+        Every round we track ALL friendly builder bots in our full vision radius
+        so we never mistake a returning harvester for the freshly spawned leader.
 
         Flow:
-        1. Each round, record friendly builder bot IDs on the 9 core tiles.
+        1. Each round, scan full vision and record every friendly bot ID.
         2. When bulletin shows ROLE_ATTACKER, set _afol_leader_spawning flag.
-        3. Next round, diff core-tile bots against known set — new bot is the leader.
+        3. Next round, scan core tiles for new bot AND full vision for roaming bots.
+           Diff core-tile bots against all known IDs — new bot is the leader.
         4. Store leader ID, advance to phase 2.
         """
         my_team = ct.get_team()
-        current_core_bots = self._afol_scan_core_tiles(ct)
+        core_bots, all_visible = self._afol_scan_all_visible(ct)
 
         if self._afol_leader_spawning:
-            # Leader should have spawned last round — find the new bot on core tiles
-            new_bots = current_core_bots - self._afol_known_bots
+            # Diff BEFORE updating known set — otherwise the leader gets added and the diff is empty
+            new_bots = core_bots - self._afol_known_bots
+            # Now track all visible bots (including the leader)
+            self._afol_known_bots |= all_visible
             if new_bots:
                 best_id = None
                 best_dist = float('inf')
@@ -71,11 +83,10 @@ class AttackFollowerMixin:
                         best_id = uid
                 self._afol_leader_id = best_id
                 self._afol_leader_spawning = False
+                self._afol_known_bots.add(best_id)
                 self._afol_phase = 2  # advance to next phase
                 print(f"FOLLOWER: locked leader ID={best_id}", file=sys.stderr)
                 ct.draw_indicator_dot(ct.get_position(), 255, 0, 0)
-            # Update known set either way
-            self._afol_known_bots |= current_core_bots
             return
 
         # Check bulletin for ROLE_ATTACKER
@@ -89,10 +100,12 @@ class AttackFollowerMixin:
                     if role == ROLE_ATTACKER:
                         self._afol_leader_spawning = True
                         print("FOLLOWER: bulletin shows ATTACKER, leader spawning next round", file=sys.stderr)
-                        return  # don't update known_bots — leader may already be on core tiles
+                        # Still track all visible bots this round
+                        self._afol_known_bots |= all_visible
+                        return
 
-        # Update known bots with whatever is on core tiles now
-        self._afol_known_bots |= current_core_bots
+        # Normal round — track every friendly bot in vision
+        self._afol_known_bots |= all_visible
 
     # ------------------------------------------------------------------
     # Phase 2: Follow leader
@@ -163,7 +176,6 @@ class AttackFollowerMixin:
         from the follower's perspective), sorted by distance to follower."""
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
-        _DELTAS_8 = ((-1,-1),(-1,0),(-1,1),(0,-1),(0,1),(1,-1),(1,0),(1,1))
 
         candidates = []
         for dx, dy in _DELTAS_8:

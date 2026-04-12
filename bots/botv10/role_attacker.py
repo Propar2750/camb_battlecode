@@ -219,6 +219,57 @@ class AttackerMixin:
                     queue.append((nx, ny))
                     count += 1
 
+    def _attacker_circle_enemy_core(self, ct: Controller, px, py):
+        """Circle around the enemy core to gain vision and find conveyors.
+        Uses waypoints at roughly dist²=9-25 from the enemy core, rotating clockwise."""
+        ecx, ecy = self._atk_enemy_core
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+
+        offsets = [
+            (4, 0), (3, 3), (0, 4), (-3, 3),
+            (-4, 0), (-3, -3), (0, -4), (3, -3),
+        ]
+
+        waypoints = []
+        for dx, dy in offsets:
+            wx, wy = ecx + dx, ecy + dy
+            if wx < 0 or wx >= map_w or wy < 0 or wy >= map_h:
+                continue
+            if self.terrain_map.get((wx, wy), 0) in _IMPASSABLE_TERRAIN:
+                continue
+            if self.entity_map.get((wx, wy), 0) in _IMPASSABLE_ENTITIES:
+                continue
+            waypoints.append((wx, wy))
+
+        if not waypoints:
+            self._attacker_move_toward(ct, ecx, ecy)
+            return
+
+        if self._atk_circle_idx is None:
+            best_idx = 0
+            best_dist = float('inf')
+            for i, (wx, wy) in enumerate(waypoints):
+                d = (px - wx) ** 2 + (py - wy) ** 2
+                if d < best_dist:
+                    best_dist = d
+                    best_idx = i
+            self._atk_circle_idx = best_idx
+
+        if self._atk_circle_idx >= len(waypoints):
+            self._atk_circle_idx = 0
+
+        wx, wy = waypoints[self._atk_circle_idx]
+
+        ct.draw_indicator_line(ct.get_position(), Position(wx, wy), 255, 128, 0)
+
+        dist_sq = (px - wx) ** 2 + (py - wy) ** 2
+        if dist_sq <= 4:
+            self._atk_circle_idx = (self._atk_circle_idx + 1) % len(waypoints)
+            self._astar_saved = None
+            wx, wy = waypoints[self._atk_circle_idx]
+        self._attacker_move_toward(ct, wx, wy)
+
     def _attacker_destroy_conveyor(self, ct: Controller):
         """Attack the enemy conveyor/bridge on the bot's current tile. Returns True if destroyed."""
         pos = ct.get_position()
@@ -277,6 +328,12 @@ class AttackerMixin:
         # --- REACHING CONVEYOR phase ---
         if self._atk_phase == "attack":
             self._attacker_reach_conveyor(ct, px, py, ecx, ecy)
+            # No target found — circle around enemy base to gain vision
+            if self._atk_target is None:
+                self._attacker_circle_enemy_core(ct, px, py)
+            else:
+                # Found a target, reset circling state
+                self._atk_circle_idx = None
             return
 
         # --- ATTACKING phase: destroy the enemy conveyor/bridge

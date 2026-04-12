@@ -132,6 +132,7 @@ class Player(
         self._atk_destroyed = False       # True once we destroyed the conveyor ourselves
         self._atk_stepoff_pos = None      # (x, y) tile we stepped off to after destroying
         self._atk_protected_tiles = set() # (x,y) upstream conveyors feeding our gunners
+        self._atk_circle_idx = None       # index into circle waypoints when no conveyor found
 
         # --- Scout-only state ---
         self._scout_candidates = []       # [(x, y, symmetry_code), ...]
