@@ -360,19 +360,13 @@ class HarvesterMixin:
                                           self.forbidden_tiles)
 
         # --- Intermediate targets for long distances ---
-        if self._bad_merge_edges:
-            # Bad merge detected — skip intermediate goals so A* can find
-            # alternate routes that deviate from the straight-line path.
+        int_goals, using_intermediate = self._compute_intermediate_goals(
+            px, py, cx, cy, map_w, map_h, CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES)
+        if int_goals:
+            use_goals = int_goals
+        else:
             use_goals = goals
             using_intermediate = False
-        else:
-            int_goals, using_intermediate = self._compute_intermediate_goals(
-                px, py, cx, cy, map_w, map_h, CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES)
-            if int_goals:
-                use_goals = int_goals
-            else:
-                use_goals = goals
-                using_intermediate = False
         self._using_intermediate = using_intermediate
 
         # --- Build merge_tiles: known friendly conveyors/bridges ---
