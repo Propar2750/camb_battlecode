@@ -63,6 +63,7 @@ class Player(
         self.num_defenders_spawned = 0
         self.num_offensive_defenders_spawned = 0
         self.num_random_attackers_spawned = 0
+        self._ra_enemy_core = None
         self._marker_guard_spawned = False
         self._detected_enemy_pos = None   # Position of enemy detected by core (for defender spawn direction)
         self._raw_ax_detected = False  # True when core sees raw axionite on nearby conveyors
