@@ -23,6 +23,7 @@ from role_guard import MarkerGuardMixin
 from role_gunner import GunnerMixin
 from role_defender import DefenderMixin
 from role_offensive_defense import OffensiveDefenseMixin
+from role_sentinel import SentinelMixin
 from flow_measure import FlowMeasureMixin
 
 
@@ -41,6 +42,7 @@ class Player(
     GunnerMixin,
     DefenderMixin,
     OffensiveDefenseMixin,
+    SentinelMixin,
     FlowMeasureMixin,
 ):
     def __init__(self):
@@ -137,8 +139,14 @@ class Player(
         self._mg_heal_target = None  # (x, y) position of damaged friendly entity to heal
 
         # --- Offensive defense state ---
-        self._odef_phase = None        # None (stub — to be implemented)
-        self._odef_target = None       # (x, y) target position (stub)
+        self._odef_phase = None        # None, "navigate", "destroy_and_build"
+        self._odef_target = None       # (x, y) target conveyor tile
+        self._odef_destroyed_info = None  # (x, y, EntityType, direction_or_None, bridge_target_or_None)
+        self._odef_idle_turns = 0      # consecutive turns with no enemy in sentinel range
+        self._odef_reorient_enemy = None  # (x, y) enemy pos when sentinel needs reorientation
+        self._odef_roam_target = None  # (x, y) current idle roam destination
+        self._odef_roam_stuck = 0      # rounds at same position during roam
+        self._odef_roam_last_pos = None  # last position for roam stuck detection
 
         # --- Defender state ---
         self._def_phase = None         # None, "heal_walk", "heal", "chase"
@@ -210,6 +218,8 @@ class Player(
             self._run_bot(ct)
         elif self.entity_type == EntityType.GUNNER:
             self._run_gunner(ct)
+        elif self.entity_type == EntityType.SENTINEL:
+            self._run_sentinel(ct)
 
     # ------------------------------------------------------------------
     # Bot dispatch

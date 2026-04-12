@@ -37,7 +37,7 @@ ATTACKER_CORE_ARRIVAL_DIST_SQ = 16    # dist² at which attacker transitions fro
 INITIAL_HARVESTERS = 3          # harvesters spawned unconditionally at start
 INITIAL_HARVESTER_TI_THRESHOLD = 0  # no resource gate for initial harvesters
 
-MAX_SCOUTS = 2
+MAX_SCOUTS = 1
 SCOUT_TI_THRESHOLD = 300
 SCOUT_ROUND_THRESHOLD = 75       # min round before spawning scouts
 
