@@ -44,7 +44,7 @@ class HarvesterAxMixin:
                        temp_entity_map: Optional[dict] = None) -> object: ...
     def _least_explored_dir(self, px: int, py: int, map_w: int, map_h: int) -> tuple: ...
     def update_goal_check(self, ct: Controller, pos: Position, map_w: int, map_h: int) -> None: ...
-    def _run_conveyor_build(self, ct: Controller, pos: Position, map_w: int, map_h: int) -> None: ...
+    def _run_conveyor_build(self, ct: Controller) -> None: ...
 
     def _calculate_goal_ax(self, ct: Controller):
         """Calculate goal: nearest axionite tile, or extend direction from core outward."""
@@ -187,6 +187,7 @@ class HarvesterAxMixin:
                     self._harvester_pos = (ore_x, ore_y)
                     self._conv_start_tile = None
                     self._my_chain_tiles = set()
+                    self._bad_merge_edges = set()
                     self._my_bridge_tiles = set()
                     self._ax_goal_is_ore = False
                 elif ent != E_NONE and ent != E_ROAD:

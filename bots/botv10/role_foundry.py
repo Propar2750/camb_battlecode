@@ -52,7 +52,7 @@ class FoundryBuilderMixin:
                        terrain_map: dict, entity_map: dict,
                        map_w: int, map_h: int,
                        temp_entity_map: Optional[dict] = None) -> object: ...
-    def _run_conveyor_build(self, ct: Controller, pos: Position, map_w: int, map_h: int) -> None: ...
+    def _run_conveyor_build(self, ct: Controller) -> None: ...
 
     def _run_foundry_builder(self, ct: Controller):
         """Foundry builder role:
@@ -413,6 +413,7 @@ class FoundryBuilderMixin:
             # Not connected — enter conveyor build mode
             self._conveyor_mode = True
             self._my_chain_tiles = set(self._fb_ax_chain)
+            self._bad_merge_edges = set()
             self._my_bridge_tiles = set()
             self._conveyor_path = None
             self._conveyor_cache_pos = None
@@ -420,6 +421,8 @@ class FoundryBuilderMixin:
             self._is_merge_chain = False
             self._conv_stuck_count = 0
             self._walk_waypoint = None
+            self._harvester_pos = None
+            self._conv_start_tile = None
             return
 
         self._run_conveyor_build(ct)
