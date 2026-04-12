@@ -30,6 +30,10 @@ FLOW_TRACK_TIMEOUT = 10                # max rounds to wait for second resource 
 GOAL_ARRIVAL_DIST_SQ = 16             # dist² at which exploration goal is considered reached
 ATTACKER_CORE_ARRIVAL_DIST_SQ = 16    # dist² at which attacker transitions from travel to attack
 
+# Titanium reserve for defense
+RESERVE_ROUND_THRESHOLD = 50   # reserve kicks in after round 50
+RESERVE_MULTIPLIER = 1.5       # 1.5x the cost of (builder bot + sentinel)
+
 # ---------------------------------------------------------------------------
 # Spawn configuration
 # ---------------------------------------------------------------------------

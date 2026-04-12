@@ -156,7 +156,8 @@ class FoundryBuilderMixin:
                 if nxt and nxt is not False:
                     move_pos = Position(nxt[0], nxt[1])
                     move_dir = pos.direction_to(move_pos)
-                    if ct.can_build_road(move_pos):
+                    road_ti, _ = ct.get_road_cost()
+                    if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
                         ct.build_road(move_pos)
                     if ct.can_move(move_dir):
                         ct.move(move_dir)
@@ -194,7 +195,8 @@ class FoundryBuilderMixin:
             splitter_dir = self._fb_target_dir
             if splitter_dir is None:
                 return
-            if ct.can_build_splitter(target_pos, splitter_dir):
+            split_ti, _ = ct.get_splitter_cost()
+            if self._check_ti_reserve(ct, split_ti) and ct.can_build_splitter(target_pos, splitter_dir):
                 ct.build_splitter(target_pos, splitter_dir)
                 self._fb_phase = 2
             return
@@ -206,7 +208,8 @@ class FoundryBuilderMixin:
         if nxt and nxt is not False:
             move_pos = Position(nxt[0], nxt[1])
             move_dir = pos.direction_to(move_pos)
-            if ct.can_build_road(move_pos):
+            road_ti, _ = ct.get_road_cost()
+            if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
                 ct.build_road(move_pos)
             if ct.can_move(move_dir):
                 ct.move(move_dir)
@@ -277,7 +280,8 @@ class FoundryBuilderMixin:
                     ct.destroy(target_pos)
                 return
 
-            if ct.can_build_foundry(target_pos):
+            foundry_ti, _ = ct.get_foundry_cost()
+            if self._check_ti_reserve(ct, foundry_ti) and ct.can_build_foundry(target_pos):
                 ct.build_foundry(target_pos)
                 self._fb_phase = 3
             else:
@@ -302,7 +306,8 @@ class FoundryBuilderMixin:
                 t = self.terrain_map.get((sx, sy), T_UNKNOWN)
                 if t == T_WALL:
                     continue
-                if ct.can_build_road(step_pos):
+                road_ti, _ = ct.get_road_cost()
+                if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(step_pos):
                     ct.build_road(step_pos)
                 if ct.can_move(d):
                     ct.move(d)
@@ -329,7 +334,8 @@ class FoundryBuilderMixin:
         if nxt and nxt is not False:
             move_pos = Position(nxt[0], nxt[1])
             move_dir = pos.direction_to(move_pos)
-            if ct.can_build_road(move_pos):
+            road_ti, _ = ct.get_road_cost()
+            if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
                 ct.build_road(move_pos)
             if ct.can_move(move_dir):
                 ct.move(move_dir)
@@ -450,7 +456,8 @@ class FoundryBuilderMixin:
         if nxt and nxt is not False:
             move_pos = Position(nxt[0], nxt[1])
             move_dir = pos.direction_to(move_pos)
-            if ct.can_build_road(move_pos):
+            road_ti, _ = ct.get_road_cost()
+            if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
                 ct.build_road(move_pos)
             if ct.can_move(move_dir):
                 ct.move(move_dir)
@@ -459,7 +466,8 @@ class FoundryBuilderMixin:
             random.shuffle(dirs)
             for d in dirs:
                 move_pos = pos.add(d)
-                if ct.can_build_road(move_pos):
+                road_ti, _ = ct.get_road_cost()
+                if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
                     ct.build_road(move_pos)
                 if ct.can_move(d):
                     ct.move(d)

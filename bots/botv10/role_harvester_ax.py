@@ -180,7 +180,8 @@ class HarvesterAxMixin:
                 if ent == E_ROAD:
                     if ct.can_destroy(ore_pos):
                         ct.destroy(ore_pos)
-                if ct.can_build_harvester(ore_pos):
+                harv_ti, _ = ct.get_harvester_cost()
+                if self._check_ti_reserve(ct, harv_ti) and ct.can_build_harvester(ore_pos):
                     ct.build_harvester(ore_pos)
                     self._conveyor_mode = True
                     self._harvester_pos = (ore_x, ore_y)
@@ -235,7 +236,8 @@ class HarvesterAxMixin:
         move_dir = pos.direction_to(move_pos)
         self.update_goal_check(ct)
 
-        if ct.can_build_road(move_pos):
+        road_ti, _ = ct.get_road_cost()
+        if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
             ct.build_road(move_pos)
         elif not ct.can_move(move_dir):
             ti, _ax = ct.get_global_resources()

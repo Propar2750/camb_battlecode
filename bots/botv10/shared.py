@@ -12,6 +12,7 @@ from constants import (
     DIRECTIONS, T_ORE_TI, T_WALL, E_NONE, E_HARVESTER, E_BUILDER_BOT,
     E_BRIDGE, E_CONVEYOR, ENEMY_OFFSET,
     GOAL_ARRIVAL_DIST_SQ,
+    RESERVE_ROUND_THRESHOLD, RESERVE_MULTIPLIER,
     _CARDINAL_DELTAS, _ENEMY_TURRETS, _IMPASSABLE_ENTITIES,
 )
 
@@ -34,6 +35,17 @@ class SharedBotMixin:
     _visited_tiles: set
     _recalc_goal: bool
     core_pos: Optional[object]
+
+    def _check_ti_reserve(self, ct: Controller, cost_ti: int) -> bool:
+        """Return True if spending cost_ti still leaves the defense reserve intact."""
+        current_round = ct.get_current_round()
+        if current_round < RESERVE_ROUND_THRESHOLD:
+            return True
+        ti, _ = ct.get_global_resources()
+        bot_ti, _ = ct.get_builder_bot_cost()
+        sent_ti, _ = ct.get_sentinel_cost()
+        reserve = RESERVE_MULTIPLIER * (bot_ti + sent_ti)
+        return (ti - cost_ti) >= reserve
 
     def _calculate_goal(self, ct: Controller):
         """Calculate goal: nearest titanium tile, or extend direction from core outward."""
@@ -225,7 +237,8 @@ class SharedBotMixin:
         """Simple random walk — placeholder for real role logic."""
         move_dir = random.choice(DIRECTIONS)
         move_pos = ct.get_position().add(move_dir)
-        if ct.can_build_road(move_pos):
+        road_ti, _ = ct.get_road_cost()
+        if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
             ct.build_road(move_pos)
         if ct.can_move(move_dir):
             ct.move(move_dir)
