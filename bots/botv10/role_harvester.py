@@ -73,7 +73,10 @@ class HarvesterMixin:
         self._conveyor_cache_pos = None
         self._is_merge_chain = False
         self._my_chain_tiles = set()
-        self._bad_merge_edges = set()
+        # NOTE: _bad_merge_edges is intentionally NOT cleared here.
+        # Clearing it causes an infinite loop: bot forgets the bad merge,
+        # rediscovers the same path, hits the same merge, resets, repeats.
+        # _bad_merge_edges is cleared when a NEW harvester chain starts (lines 238, 262).
         self._my_bridge_tiles = set()
         self._walk_waypoint = None
         self._harvester_pos = None
@@ -357,13 +360,19 @@ class HarvesterMixin:
                                           self.forbidden_tiles)
 
         # --- Intermediate targets for long distances ---
-        int_goals, using_intermediate = self._compute_intermediate_goals(
-            px, py, cx, cy, map_w, map_h, CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES)
-        if int_goals:
-            use_goals = int_goals
-        else:
+        if self._bad_merge_edges:
+            # Bad merge detected — skip intermediate goals so A* can find
+            # alternate routes that deviate from the straight-line path.
             use_goals = goals
             using_intermediate = False
+        else:
+            int_goals, using_intermediate = self._compute_intermediate_goals(
+                px, py, cx, cy, map_w, map_h, CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES)
+            if int_goals:
+                use_goals = int_goals
+            else:
+                use_goals = goals
+                using_intermediate = False
         self._using_intermediate = using_intermediate
 
         # --- Build merge_tiles: known friendly conveyors/bridges ---
