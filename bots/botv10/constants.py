@@ -38,30 +38,33 @@ RESERVE_MULTIPLIER = 1.5       # 1.5x the cost of (builder bot + sentinel)
 # Spawn configuration
 # ---------------------------------------------------------------------------
 
-INITIAL_HARVESTERS = 3          # harvesters spawned unconditionally at start
+INITIAL_HARVESTERS = 2          # harvesters spawned unconditionally at start
 INITIAL_HARVESTER_TI_THRESHOLD = 0  # no resource gate for initial harvesters
 
 MAX_SCOUTS = 1
-SCOUT_TI_THRESHOLD = 300
+SCOUT_TI_THRESHOLD = 200
 SCOUT_ROUND_THRESHOLD = 75       # min round before spawning scouts
 
-MAX_HARVESTERS = 8              # total harvesters (including initial)
+MAX_HARVESTERS = 0              # total harvesters (including initial)
 HARVESTER_TI_THRESHOLD = 400
-HARVESTER_ROUND_THRESHOLD = 100   # min round before spawning extra harvesters
+HARVESTER_ROUND_THRESHOLD = 300   # min round before spawning extra harvesters
 
 MAX_DEFENDERS = 3                 # defenders spawned on-demand when core sees enemy
-MAX_OFFENSIVE_DEFENDERS = 2       # offensive defenders spawned on-demand when core sees enemy
-MAX_ATTACKERS = 10
-ATTACKER_TI_THRESHOLD = 500
+MAX_OFFENSIVE_DEFENDERS = 2# offensive defenders spawned on-demand when core sees enemy
+
+MAX_ATTACKERS = 1
+ATTACKER_TI_THRESHOLD = 200
 ATTACKER_ROUND_THRESHOLD = 200    # min round before spawning attackers
 
-MAX_HARVESTERS_AX = 1             # max axionite harvesters
+MAX_HARVESTERS_AX = 0           # max axionite harvesters
 HARVESTER_AX_TI_THRESHOLD = 700   # Ti needed before spawning ax harvesters
 HARVESTER_AX_ROUND_THRESHOLD = 400  # min round before spawning ax harvesters
 
 MAX_RANDOM_ATTACKERS = 0
 RANDOM_ATTACK_TI_THRESHOLD = 1500
 RANDOM_ATTACK_ROUND_THRESHOLD = 200
+
+MAX_ATTACK_FOLLOWERS = 4           # follower bots that travel with the attacker (leader)
 
 ROLE_HARVESTER = 1
 ROLE_ATTACKER = 2
@@ -72,7 +75,8 @@ ROLE_FOUNDRY_BUILDER = 6
 ROLE_MARKER_GUARD = 7
 ROLE_OFFENSIVE_DEFENSE = 8
 ROLE_RANDOM_ATTACK = 9
-VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT, ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD, ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK)
+ROLE_ATTACK_FOLLOWER = 10
+VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT, ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD, ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK, ROLE_ATTACK_FOLLOWER)
 
 # Symmetry types (stored in bits 4-5 of bulletin marker)
 SYM_ROTATION = 1    # 180° rotation: (W-1-x, H-1-y)

@@ -61,6 +61,7 @@ class AttackerMixin:
 
     def _attacker_move_toward(self, ct: Controller, gx, gy):
         """Move toward (gx, gy) using A* with intermediate waypoints."""
+        self._debug_goal = (gx, gy)
         pos = ct.get_position()
         px, py = pos.x, pos.y
         map_w = ct.get_map_width()

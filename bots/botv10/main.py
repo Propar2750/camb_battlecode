@@ -8,6 +8,7 @@ from constants import (
     ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT,
     ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD,
     ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK,
+    ROLE_ATTACK_FOLLOWER,
 )
 from bulletin import _pick_bulletin_tile, BulletinMixin
 from local_map import LocalMapMixin
@@ -25,6 +26,7 @@ from role_defender import DefenderMixin
 from role_offensive_defense import OffensiveDefenseMixin
 from role_sentinel import SentinelMixin
 from role_random_attack import RandomAttackMixin
+from role_attack_follower import AttackFollowerMixin
 from flow_measure import FlowMeasureMixin
 
 
@@ -45,6 +47,7 @@ class Player(
     OffensiveDefenseMixin,
     SentinelMixin,
     RandomAttackMixin,
+    AttackFollowerMixin,
     FlowMeasureMixin,
 ):
     def __init__(self):
@@ -63,6 +66,7 @@ class Player(
         self.num_defenders_spawned = 0
         self.num_offensive_defenders_spawned = 0
         self.num_random_attackers_spawned = 0
+        self.num_attack_followers_spawned = 0
         self._ra_enemy_core = None
         self._marker_guard_spawned = False
         self._detected_enemy_pos = None   # Position of enemy detected by core (for defender spawn direction)
@@ -89,6 +93,7 @@ class Player(
         self.unreachable_tiles = set()  # tiles A* failed to reach — skipped in goal selection
         self._visited_tiles = set()   # tiles bot has been on, prevents intermediate oscillation
         self.goal = None              # (x, y) current navigation target
+        self._debug_goal = None       # (x, y) set by any role for debug line drawing
         self._recalc_goal = False     # flag: recalculate goal next tick
         self._stuck_pos = None        # last recorded position for stuck detection
         self._stuck_count = 0         # rounds spent at the same position
@@ -110,6 +115,14 @@ class Player(
         self._walk_waypoint = None    # (x, y) walk target after building a bridge
         self._harvester_pos = None    # (x, y) harvester just built (for initial conveyor_astar)
         self._conv_start_tile = None  # (x, y) optimal first conveyor tile from harvester
+
+        # --- Attack follower state ---
+        self._afol_phase = 1               # 1 = detect leader, 2 = follow leader
+        self._afol_leader_id = None        # unit ID of the leader (attacker) once detected
+        self._afol_leader_spawning = False  # True once bulletin shows ROLE_ATTACKER (leader about to spawn)
+        self._afol_known_bots = set()       # friendly builder bot IDs seen so far (to detect new spawns)
+        self._afol_last_leader_pos = None  # (x, y) last seen leader position (for when leader leaves vision)
+        self._afol_enemy_core = None       # (x, y) enemy core position (fallback destination)
 
         # --- Attacker-only state ---
         self._atk_enemy_core = None       # (x, y) computed enemy core position
@@ -230,10 +243,29 @@ class Player(
     # Bot dispatch
     # ------------------------------------------------------------------
 
+    # Role -> (R, G, B) for debug dots
+    _ROLE_COLORS = {
+        ROLE_HARVESTER:         (255, 255, 0),    # yellow
+        ROLE_ATTACKER:          (255, 0, 0),      # red
+        ROLE_DEFENDER:          (0, 0, 255),      # blue
+        ROLE_SCOUT:             (255, 255, 255),  # white
+        ROLE_HARVESTER_AX:      (255, 165, 0),    # orange
+        ROLE_FOUNDRY_BUILDER:   (128, 0, 128),    # purple
+        ROLE_MARKER_GUARD:      (0, 255, 255),    # cyan
+        ROLE_OFFENSIVE_DEFENSE: (0, 0, 128),      # dark blue
+        ROLE_RANDOM_ATTACK:     (128, 128, 128),  # gray
+        ROLE_ATTACK_FOLLOWER:   (0, 255, 0),      # green
+    }
+
     def _run_bot(self, ct: Controller):
         # Fallback: if role wasn't read during init (e.g., bulletin not in vision)
         if self.role is None:
             self._read_bulletin(ct)
+
+        # Debug: color dot per role
+        if self.role is not None:
+            r, g, b = self._ROLE_COLORS.get(self.role, (255, 255, 255))
+            ct.draw_indicator_dot(ct.get_position(), r, g, b)
 
         if self.role == ROLE_HARVESTER:
             self._run_harvester(ct)
@@ -253,3 +285,17 @@ class Player(
             self._run_offensive_defense(ct)
         elif self.role == ROLE_RANDOM_ATTACK:
             self._run_random_attack(ct)
+        elif self.role == ROLE_ATTACK_FOLLOWER:
+            self._run_attack_follower(ct)
+
+        # Fallback: use self.goal if role didn't set _debug_goal explicitly
+        if self._debug_goal is None and self.goal is not None:
+            self._debug_goal = self.goal
+
+        # Debug: draw line from bot to its current goal in role color
+        if self._debug_goal is not None and self.role is not None:
+            r, g, b = self._ROLE_COLORS.get(self.role, (255, 255, 255))
+            gx, gy = self._debug_goal
+            ct.draw_indicator_line(ct.get_position(), Position(gx, gy), r, g, b)
+            ct.draw_indicator_dot(Position(gx, gy), r, g, b)
+            self._debug_goal = None  # reset each round, role sets it fresh

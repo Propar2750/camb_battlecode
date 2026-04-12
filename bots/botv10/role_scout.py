@@ -10,6 +10,7 @@ from cambc import Controller, EntityType, Position
 
 from constants import (
     DIRECTIONS, SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
+    ROLE_HARVESTER_AX,
 )
 if TYPE_CHECKING:
     from typing import Optional
@@ -42,8 +43,10 @@ class ScoutMixin:
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
 
-        # --- Phase 0: already reported, idle ---
+        # --- Phase 0: already reported, switch to harvester_ax ---
         if self._scout_reported:
+            self.role = ROLE_HARVESTER_AX
+            self._run_harvester_ax(ct)
             return
 
         # --- Phase 1: init candidates on first call ---
@@ -129,6 +132,7 @@ class ScoutMixin:
 
     def _scout_move_toward(self, ct, pos, gx, gy, map_w, map_h):
         """Move toward (gx, gy) using A* with intermediate waypoints."""
+        self._debug_goal = (gx, gy)
         px, py = pos.x, pos.y
 
         nxt = self._astar_harness(px, py, gx, gy,
