@@ -9,7 +9,7 @@ import random
 
 from cambc import Controller, Direction, EntityType, Position
 
-from constants import DIRECTIONS
+from constants import DIRECTIONS, E_CORE, E_HARVESTER, E_FOUNDRY, E_BARRIER, ENEMY_OFFSET
 
 _ODEF_CHAIN_TRACE_CAP = 30  # max tiles traced per direction (upstream/downstream)
 
@@ -24,6 +24,15 @@ _ENEMY_TURRET_ETYPES = frozenset((
 
 _SENTINEL_RANGE_SQ = 32
 _ODEF_IDLE_THRESHOLD = 5  # consecutive turns with no enemy before sentinel considered inactive
+_ODEF_NAV_TIMEOUT = 20    # max rounds in navigate phase before aborting
+
+# Tiles where we can't place a sentinel (entity codes)
+_UNBUILDABLE_ENTITIES = frozenset((
+    E_CORE, E_CORE + ENEMY_OFFSET,
+    E_HARVESTER, E_HARVESTER + ENEMY_OFFSET,
+    E_FOUNDRY, E_FOUNDRY + ENEMY_OFFSET,
+    E_BARRIER, E_BARRIER + ENEMY_OFFSET,
+))
 
 
 class OffensiveDefenseMixin:
@@ -44,6 +53,7 @@ class OffensiveDefenseMixin:
     _odef_roam_target: Optional[tuple]
     _odef_roam_stuck: int
     _odef_roam_last_pos: Optional[tuple]
+    _odef_nav_stuck: int
     _visited_tiles: set
 
     def _astar_harness(self, sx: int, sy: int, gx: int, gy: int,
@@ -115,11 +125,14 @@ class OffensiveDefenseMixin:
 
         # --- Phase 4: Include empty tiles fed by active conveyors ---
         # These are potential sentinel spots that don't require destroying a conveyor
+        # Filter out tiles with unbuildable entities (core, harvester, foundry, barrier)
+        entity_map = self.entity_map
         feed_targets = set()
         for tile in active:
             out = conv_forward.get(tile)
             if out is not None and out not in active:
-                feed_targets.add(out)
+                if entity_map.get(out, 0) not in _UNBUILDABLE_ENTITIES:
+                    feed_targets.add(out)
         active.update(feed_targets)
 
         return active
@@ -245,7 +258,14 @@ class OffensiveDefenseMixin:
             if dist_sq <= 2:
                 # Adjacent — transition to destroy phase
                 self._odef_phase = "destroy_and_build"
+                self._odef_nav_stuck = 0
             else:
+                # Timeout: abort if stuck navigating too long
+                self._odef_nav_stuck += 1
+                if self._odef_nav_stuck >= _ODEF_NAV_TIMEOUT:
+                    self._odef_nav_stuck = 0
+                    self._odef_phase = None
+                    return None  # abort
                 # Pathfind toward the target tile (A* will stop adjacent since
                 # the conveyor tile itself is impassable in entity_map)
                 self._visited_tiles.clear()
@@ -273,9 +293,10 @@ class OffensiveDefenseMixin:
                 self._odef_phase = "navigate"
                 return False
 
-            # Store conveyor info before destroying
+            # Store conveyor info before destroying — but only if we haven't
+            # already stored it (reorient reuses the same tile with our sentinel)
             bid = ct.get_tile_building_id(target_pos)
-            if bid is not None:
+            if bid is not None and self._odef_destroyed_info is None:
                 etype = ct.get_entity_type(bid)
                 if etype == EntityType.BRIDGE:
                     bridge_target = ct.get_bridge_target(bid)
@@ -342,9 +363,11 @@ class OffensiveDefenseMixin:
         if not ct.is_in_vision(spos):
             return "out_of_vision"
 
-        # Check sentinel still exists
+        # Check sentinel still exists and is actually our sentinel
         bid = ct.get_tile_building_id(spos)
         if bid is None:
+            return "inactive"
+        if ct.get_entity_type(bid) != EntityType.SENTINEL or ct.get_team(bid) != ct.get_team():
             return "inactive"
 
         sentinel_dir = ct.get_direction(bid)
@@ -392,7 +415,12 @@ class OffensiveDefenseMixin:
             dist_sq = (px - tx) ** 2 + (py - ty) ** 2
             if dist_sq <= 2:
                 self._odef_phase = "restore_clear"
+                self._odef_nav_stuck = 0
             else:
+                self._odef_nav_stuck += 1
+                if self._odef_nav_stuck >= _ODEF_NAV_TIMEOUT:
+                    self._odef_nav_stuck = 0
+                    return "failed"
                 self._visited_tiles.clear()
                 map_w = ct.get_map_width()
                 map_h = ct.get_map_height()

@@ -144,6 +144,7 @@ class Player(
         self._odef_destroyed_info = None  # (x, y, EntityType, direction_or_None, bridge_target_or_None)
         self._odef_idle_turns = 0      # consecutive turns with no enemy in sentinel range
         self._odef_reorient_enemy = None  # (x, y) enemy pos when sentinel needs reorientation
+        self._odef_nav_stuck = 0       # rounds spent in navigate phase (timeout counter)
         self._odef_roam_target = None  # (x, y) current idle roam destination
         self._odef_roam_stuck = 0      # rounds at same position during roam
         self._odef_roam_last_pos = None  # last position for roam stuck detection
