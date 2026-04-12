@@ -303,6 +303,12 @@ class OffensiveDefenseMixin:
                 self._odef_phase = None
                 return None
 
+            # Check we can afford the sentinel (scaled cost) before destroying
+            ti_cost, ax_cost = ct.get_sentinel_cost()
+            ti, ax = ct.get_global_resources()
+            if ti < ti_cost or ax < ax_cost:
+                return False  # wait for funds, don't destroy yet
+
             # Destroy the friendly conveyor (no cooldown cost)
             if bid is not None and ct.can_destroy(target_pos):
                 ct.destroy(target_pos)
