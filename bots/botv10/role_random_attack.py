@@ -9,7 +9,7 @@ from cambc import Controller
 
 from constants import (
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
-    _DELTAS, _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
+    _CARDINAL_DELTAS, _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
     E_HARVESTER, ENEMY_OFFSET, T_ORE_TI,
 )
 
@@ -49,7 +49,7 @@ class RandomAttackMixin:
             return False
         if self.entity_map.get((x, y)) != E_HARVESTER + ENEMY_OFFSET:
             return False
-        for dx, dy in _DELTAS:
+        for dx, dy in _CARDINAL_DELTAS:
             nx, ny = x + dx, y + dy
             terrain = self.terrain_map.get((nx, ny), 0)
             entity = self.entity_map.get((nx, ny), 0)
