@@ -11,12 +11,13 @@ from constants import (
     DIRECTIONS,
     ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT,
     ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD,
+    ROLE_OFFENSIVE_DEFENSE,
     INITIAL_HARVESTERS,
     MAX_SCOUTS, SCOUT_TI_THRESHOLD, SCOUT_ROUND_THRESHOLD,
     MAX_HARVESTERS, HARVESTER_TI_THRESHOLD, HARVESTER_ROUND_THRESHOLD,
     MAX_ATTACKERS, ATTACKER_TI_THRESHOLD, ATTACKER_ROUND_THRESHOLD,
     MAX_HARVESTERS_AX, HARVESTER_AX_TI_THRESHOLD, HARVESTER_AX_ROUND_THRESHOLD,
-    MAX_DEFENDERS,
+    MAX_DEFENDERS, MAX_OFFENSIVE_DEFENDERS,
 )
 from bulletin import _pick_bulletin_tile
 
@@ -39,6 +40,7 @@ class CoreMixin:
     num_harvesters_ax_spawned: int
     num_foundry_builders_spawned: int
     num_defenders_spawned: int
+    num_offensive_defenders_spawned: int
     _marker_guard_spawned: bool
     _raw_ax_detected: bool
     _wait_turn: bool
@@ -74,10 +76,12 @@ class CoreMixin:
             self.spawn_queue.extend([ROLE_HARVESTER] * needed)
             return
 
-        # Marker guard & defenders — on-demand when enemy detected near core
+        # Offensive defense, marker guard & defenders — on-demand when enemy detected near core
         enemy_pos = self._detect_nearby_enemy(ct)
         if enemy_pos is not None:
             self._detected_enemy_pos = enemy_pos
+            if self.num_offensive_defenders_spawned < MAX_OFFENSIVE_DEFENDERS:
+                self.spawn_queue.append(ROLE_OFFENSIVE_DEFENSE)
             if not self._marker_guard_spawned:
                 self.spawn_queue.append(ROLE_MARKER_GUARD)
             if self.num_defenders_spawned < MAX_DEFENDERS:
@@ -205,8 +209,8 @@ class CoreMixin:
         role = self.spawn_queue[0]
         marker_value = (self._known_symmetry << 4) | role
 
-        # Defenders spawn toward enemy; guard spawns toward bulletin tile
-        if role == ROLE_DEFENDER and self._detected_enemy_pos is not None:
+        # Offensive defense & defenders spawn toward enemy; guard spawns toward bulletin tile
+        if role in (ROLE_OFFENSIVE_DEFENSE, ROLE_DEFENDER) and self._detected_enemy_pos is not None:
             spawn_dir = self._pick_spawn_toward(ct, self._detected_enemy_pos)
         elif role == ROLE_MARKER_GUARD:
             spawn_dir = self._pick_spawn_toward(ct, self.bulletin_tile)
@@ -239,4 +243,6 @@ class CoreMixin:
                 self._marker_guard_spawned = True
             elif role == ROLE_DEFENDER:
                 self.num_defenders_spawned += 1
+            elif role == ROLE_OFFENSIVE_DEFENSE:
+                self.num_offensive_defenders_spawned += 1
             self.spawn_queue.pop(0)

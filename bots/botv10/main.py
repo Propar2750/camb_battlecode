@@ -7,6 +7,7 @@ from cambc import Controller, EntityType, Position
 from constants import (
     ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT,
     ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD,
+    ROLE_OFFENSIVE_DEFENSE,
 )
 from bulletin import _pick_bulletin_tile, BulletinMixin
 from local_map import LocalMapMixin
@@ -21,6 +22,7 @@ from role_foundry import FoundryBuilderMixin
 from role_guard import MarkerGuardMixin
 from role_gunner import GunnerMixin
 from role_defender import DefenderMixin
+from role_offensive_defense import OffensiveDefenseMixin
 from flow_measure import FlowMeasureMixin
 
 
@@ -38,6 +40,7 @@ class Player(
     MarkerGuardMixin,
     GunnerMixin,
     DefenderMixin,
+    OffensiveDefenseMixin,
     FlowMeasureMixin,
 ):
     def __init__(self):
@@ -54,6 +57,7 @@ class Player(
         self.num_harvesters_ax_spawned = 0
         self.num_foundry_builders_spawned = 0
         self.num_defenders_spawned = 0
+        self.num_offensive_defenders_spawned = 0
         self._marker_guard_spawned = False
         self._detected_enemy_pos = None   # Position of enemy detected by core (for defender spawn direction)
         self._raw_ax_detected = False  # True when core sees raw axionite on nearby conveyors
@@ -131,6 +135,10 @@ class Player(
         # --- Marker guard state ---
         self._mg_phase = None  # "attack" when on tile firing, "retreat" when stepping off
         self._mg_heal_target = None  # (x, y) position of damaged friendly entity to heal
+
+        # --- Offensive defense state ---
+        self._odef_phase = None        # None (stub — to be implemented)
+        self._odef_target = None       # (x, y) target position (stub)
 
         # --- Defender state ---
         self._def_phase = None         # None, "heal_walk", "heal", "chase"
@@ -226,3 +234,5 @@ class Player(
             self._run_foundry_builder(ct)
         elif self.role == ROLE_MARKER_GUARD:
             self._run_marker_guard(ct)
+        elif self.role == ROLE_OFFENSIVE_DEFENSE:
+            self._run_offensive_defense(ct)
