@@ -10,7 +10,8 @@ from cambc import Controller, EntityType, Position
 
 from constants import (
     DIRECTIONS, SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
-    ROLE_HARVESTER_AX,
+    ROLE_HARVESTER_AX, E_MARKER,
+    _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
 )
 if TYPE_CHECKING:
     from typing import Optional
@@ -116,19 +117,48 @@ class ScoutMixin:
                 self._scout_reported = True
                 return
 
-        # Navigate to an adjacent tile of the bulletin tile (action radius r²=2)
-        best_dir = None
-        best_dist = float('inf')
+        # Pick return goal once — passable tile adjacent to bulletin, closest to scout
+        if self._scout_return_goal is None:
+            self._scout_return_goal = self._scout_pick_return_goal(pos, map_w, map_h)
+            if self._scout_return_goal is None:
+                return
+
+        goal_x, goal_y = self._scout_return_goal
+
+        # If goal is visible and blocked (entity or bot appeared), repick
+        goal_pos = Position(goal_x, goal_y)
+        if ct.is_in_vision(goal_pos):
+            blocked = (self.entity_map.get((goal_x, goal_y), 0) in _IMPASSABLE_ENTITIES
+                       or self.temp_entity_map.get((goal_x, goal_y), 0) != 0)
+            if blocked:
+                self._scout_return_goal = self._scout_pick_return_goal(pos, map_w, map_h)
+                if self._scout_return_goal is None:
+                    return
+                goal_x, goal_y = self._scout_return_goal
+
+        self._scout_move_toward(ct, pos, goal_x, goal_y, map_w, map_h)
+
+    def _scout_pick_return_goal(self, pos, map_w, map_h):
+        """Pick a passable tile adjacent to bulletin, closest to scout. Skips walls."""
         bx, by = self.bulletin_tile.x, self.bulletin_tile.y
+        candidates = []
         for d in DIRECTIONS:
             dx, dy = d.delta()
             nx, ny = bx + dx, by + dy
+            if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                continue
+            if self.terrain_map.get((nx, ny), 0) in _IMPASSABLE_TERRAIN:
+                continue
+            if self.entity_map.get((nx, ny), 0) in _IMPASSABLE_ENTITIES:
+                continue
+            if self.temp_entity_map.get((nx, ny), 0) != 0:
+                continue
             dist = (pos.x - nx) ** 2 + (pos.y - ny) ** 2
-            if dist < best_dist:
-                best_dist = dist
-                best_dir = d
-        goal_x, goal_y = bx + best_dir.delta()[0], by + best_dir.delta()[1]
-        self._scout_move_toward(ct, pos, goal_x, goal_y, map_w, map_h)
+            candidates.append((dist, nx, ny))
+        if not candidates:
+            return None
+        candidates.sort()
+        return (candidates[0][1], candidates[0][2])
 
     def _scout_move_toward(self, ct, pos, gx, gy, map_w, map_h):
         """Move toward (gx, gy) using A* with intermediate waypoints."""
@@ -153,6 +183,9 @@ class ScoutMixin:
             random.shuffle(dirs)
             for d in dirs:
                 move_pos = pos.add(d)
+                # Avoid stepping on markers
+                if self.entity_map.get((move_pos.x, move_pos.y), 0) == E_MARKER:
+                    continue
                 road_ti, _ = ct.get_road_cost()
                 if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
                     ct.build_road(move_pos)
