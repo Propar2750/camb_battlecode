@@ -8,9 +8,13 @@ from typing import TYPE_CHECKING
 from cambc import EntityType
 
 from constants import (
-    _ENV_TO_TERRAIN, _ETYPE_TO_CODE,
+    _ENV_TO_TERRAIN, _ETYPE_TO_CODE, _DIRECTION_TO_DELTA,
     T_ORE_TI, E_NONE, E_CORE, ENEMY_OFFSET,
+    E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_BRIDGE,
 )
+
+_CONV_CODES = frozenset((E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR))
+_CONV_CODES_ALL = frozenset((E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_BRIDGE))
 
 if TYPE_CHECKING:
     from typing import Optional
@@ -23,6 +27,8 @@ class LocalMapMixin:
     terrain_map: dict
     entity_map: dict
     temp_entity_map: dict
+    conv_forward: dict
+    conv_reverse: dict
     _visited_tiles: set
     _goal_is_ore: bool
     _recalc_goal: bool
@@ -51,7 +57,10 @@ class LocalMapMixin:
         get_team = ct.get_team
         get_position = ct.get_position
 
-        # Single pass: update terrain (only unknown tiles) + clear entities
+        conv_forward = self.conv_forward
+        conv_reverse = self.conv_reverse
+
+        # Single pass: update terrain (only unknown tiles) + clear entities + clear conv maps
         for pos in ct.get_nearby_tiles():
             key = (pos.x, pos.y)
             if key not in terrain_map:
@@ -67,21 +76,47 @@ class LocalMapMixin:
                         if new_dist < cur_dist:
                             self._recalc_goal = True
             entity_map.pop(key, None)
+            # Clear stale conveyor map entry
+            old_out = conv_forward.pop(key, None)
+            if old_out is not None:
+                rev = conv_reverse.get(old_out)
+                if rev is not None:
+                    rev.discard(key)
+                    if not rev:
+                        del conv_reverse[old_out]
 
         # Populate entities from buildings
         unreachable = self.unreachable_tiles
+        get_direction = ct.get_direction
+        get_bridge_target = ct.get_bridge_target
+        dir_to_delta = _DIRECTION_TO_DELTA
         for bid in ct.get_nearby_buildings():
             code = etype_to_code.get(get_entity_type(bid), 0)
             if code == 0:
                 continue
-            if get_team(bid) != my_team:
+            is_friendly = get_team(bid) == my_team
+            if not is_friendly:
                 code += ENEMY_OFFSET
             epos = get_position(bid)
-            old_code = entity_map.get((epos.x, epos.y), E_NONE)
-            entity_map[(epos.x, epos.y)] = code
+            bkey = (epos.x, epos.y)
+            old_code = entity_map.get(bkey, E_NONE)
+            entity_map[bkey] = code
             # If entity changed, tile may now be reachable — clear stale entry
             if old_code != code:
-                unreachable.discard((epos.x, epos.y))
+                unreachable.discard(bkey)
+            # Update conveyor maps for friendly conveyor-type buildings
+            if is_friendly and code in _CONV_CODES:
+                delta = dir_to_delta.get(get_direction(bid))
+                if delta is not None:
+                    out = (epos.x + delta[0], epos.y + delta[1])
+                    conv_forward[bkey] = out
+                    conv_reverse.setdefault(out, set()).add(bkey)
+            elif is_friendly and code == E_BRIDGE:
+                target = get_bridge_target(bid)
+                if target is not None:
+                    out = (target.x, target.y)
+                    conv_forward[bkey] = out
+                    conv_reverse.setdefault(out, set()).add(bkey)
 
         # Populate temporary entities from units (transient — rebuilt each turn)
         temp_entity_map = self.temp_entity_map

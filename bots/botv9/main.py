@@ -21,6 +21,7 @@ from role_foundry import FoundryBuilderMixin
 from role_guard import MarkerGuardMixin
 from role_gunner import GunnerMixin
 from role_defender import DefenderMixin
+from flow_measure import FlowMeasureMixin
 
 
 class Player(
@@ -37,6 +38,7 @@ class Player(
     MarkerGuardMixin,
     GunnerMixin,
     DefenderMixin,
+    FlowMeasureMixin,
 ):
     def __init__(self):
         self.entity_type = None
@@ -65,6 +67,9 @@ class Player(
         self.entity_map = {}   # dict[(x,y)] -> entity code (E_* or E_*+ENEMY_OFFSET)
         self.temp_entity_map = {}  # transient units (builder bots etc.) — rebuilt each turn
         self.terrain_map = {}  # dict[(x,y)] -> terrain code (T_*)
+        self.conv_forward = {}   # (x,y) -> (nx,ny) conveyor output tile
+        self.conv_reverse = {}   # (x,y) -> {(sx,sy), ...} what feeds into each tile
+        self.conv_flow_rates = {}  # (x,y) -> (flow_rate, turn_no)
 
         # --- Bot-only state ---
         self.role = None              # ROLE_HARVESTER / ROLE_ATTACKER / ROLE_DEFENDER / ROLE_SCOUT
@@ -130,6 +135,18 @@ class Player(
         # --- Defender state ---
         self._def_phase = None         # None, "heal_walk", "heal", "chase"
         self._def_heal_target = None   # (x, y) position of damaged friendly to heal
+
+        # --- Flow measurement state ---
+        self._flow_target = None       # (x,y) conveyor tile to measure
+        self._flow_state = 0           # 0=idle, 1=pathfinding, 2=scanning, 3=tracking
+        self._flow_result = None       # final result once measurement done
+        self._flow_meas_tiles = []     # measurement tile positions (up to 4)
+        self._flow_track_id = None     # resource stack ID being tracked
+        self._flow_track_round = 0     # round when tracking started
+        self._flow_track_moves = 0     # 0=waiting for initial departure, 1=measuring gap
+        self._flow_last_had_res = False  # whether (x,y) had a resource last round
+        self._flow_calc_active = False   # True while measuring flow at merge point
+        self._flow_calc_tile = None      # (x,y) merge tile being measured
 
     # ------------------------------------------------------------------
     # One-time init

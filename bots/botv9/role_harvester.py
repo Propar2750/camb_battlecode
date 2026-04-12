@@ -539,6 +539,37 @@ class HarvesterMixin:
                             self._conv_astar_saved = None
                             return
 
+        # --- Flow measurement before merge ---
+        if self._is_merge_chain and len(path) == 1:
+            merge_x, merge_y = path[0][0], path[0][1]
+            merge_ent = self.entity_map.get((merge_x, merge_y), E_NONE)
+            if merge_ent in (E_CONVEYOR, E_BRIDGE):
+                flow_rate = None
+                # Check cache for recent result (within 100 rounds)
+                cached = self.conv_flow_rates.get((merge_x, merge_y))
+                if cached is not None and ct.get_current_round() - cached[1] <= 100:
+                    flow_rate = cached[0]
+                else:
+                    if not self._flow_calc_active:
+                        self._flow_calc_active = True
+                        self._flow_calc_tile = (merge_x, merge_y)
+                        self._flow_reset()
+                        return  # start measuring next round
+                    result = self._measure_conveyor_flow(ct, merge_x, merge_y, no_pathfind=True)
+                    if result is None:
+                        return  # still measuring, idle
+                    self._flow_calc_active = False
+                    self._flow_calc_tile = None
+                    flow_rate = result
+                # Reject merge if flow is negative (overloaded)
+                if flow_rate is not None and flow_rate < 0:
+                    self._bad_merge_edges.add((px, py, merge_x, merge_y))
+                    self._conveyor_path = None
+                    self._conveyor_cache_pos = None
+                    self._conv_astar_saved = None
+                    return
+            # Proceed with building
+
         # --- Build conveyor at current tile if needed ---
         cur_ent = self.entity_map.get((px, py), E_NONE)
         needs_build = cur_ent not in (E_CONVEYOR, E_BRIDGE)
@@ -805,6 +836,36 @@ class HarvesterMixin:
             self._recalc_goal = True
             self._goal_is_ore = False
             return
+
+        # --- Flow measurement before bridge merge ---
+        target_ent_pre = self.entity_map.get((target_x, target_y), E_NONE)
+        if (target_ent_pre in (E_CONVEYOR, E_BRIDGE)
+                and (target_x, target_y) not in self._my_chain_tiles
+                and (target_x, target_y) not in self._my_bridge_tiles):
+            flow_rate = None
+            # Check cache for recent result (within 100 rounds)
+            cached = self.conv_flow_rates.get((target_x, target_y))
+            if cached is not None and ct.get_current_round() - cached[1] <= 100:
+                flow_rate = cached[0]
+            else:
+                if not self._flow_calc_active:
+                    self._flow_calc_active = True
+                    self._flow_calc_tile = (target_x, target_y)
+                    self._flow_reset()
+                    return
+                result = self._measure_conveyor_flow(ct, target_x, target_y, no_pathfind=True)
+                if result is None:
+                    return  # still measuring, idle
+                self._flow_calc_active = False
+                self._flow_calc_tile = None
+                flow_rate = result
+            # Reject merge if flow is negative (overloaded)
+            if flow_rate is not None and flow_rate < 0:
+                self._bad_merge_edges.add((pos.x, pos.y, target_x, target_y))
+                self._conveyor_path = None
+                self._conveyor_cache_pos = None
+                self._conv_astar_saved = None
+                return
 
         # Build bridge
         if ct.can_build_bridge(bridge_pos, target_pos):

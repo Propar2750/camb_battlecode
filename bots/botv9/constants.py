@@ -26,6 +26,7 @@ INTERMEDIATE_TRIGGER_DIST_SQ = 400     # dist² above which A* uses an intermedi
 INTERMEDIATE_ARRIVAL_DIST_SQ = 16      # dist² at which we consider intermediate reached
 INTERMEDIATE_STEP_TILES = 10           # how many tiles toward goal the intermediate is placed
 CONV_INTERMEDIATE_MANHATTAN = 10       # manhattan distance above which conveyor A* uses an intermediate
+FLOW_TRACK_TIMEOUT = 10                # max rounds to wait for second resource cycle in flow measurement
 GOAL_ARRIVAL_DIST_SQ = 16             # dist² at which exploration goal is considered reached
 ATTACKER_CORE_ARRIVAL_DIST_SQ = 16    # dist² at which attacker transitions from travel to attack
 
