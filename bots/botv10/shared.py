@@ -1,0 +1,231 @@
+# pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
+"""Bot v6 — Shared bot methods used by multiple roles (harvester, harvester_ax)."""
+
+from __future__ import annotations
+
+import random
+from typing import TYPE_CHECKING
+
+from cambc import Controller
+
+from constants import (
+    DIRECTIONS, T_ORE_TI, T_WALL, E_NONE, E_HARVESTER, E_BUILDER_BOT,
+    E_BRIDGE, E_CONVEYOR, ENEMY_OFFSET,
+    GOAL_ARRIVAL_DIST_SQ,
+    _CARDINAL_DELTAS, _ENEMY_TURRETS, _IMPASSABLE_ENTITIES,
+)
+
+if TYPE_CHECKING:
+    from typing import Optional
+
+
+class SharedBotMixin:
+    """Mixin for shared goal calculation, exploration, and utility methods."""
+
+    terrain_map: dict
+    entity_map: dict
+    temp_entity_map: dict
+    unreachable_tiles: set
+    goal: Optional[tuple]
+    _goal_is_ore: bool
+    _goal_is_steal: bool
+    _ax_goal_is_ore: bool
+    init_dir: tuple
+    _visited_tiles: set
+    _recalc_goal: bool
+    core_pos: Optional[object]
+
+    def _calculate_goal(self, ct: Controller):
+        """Calculate goal: nearest titanium tile, or extend direction from core outward."""
+        pos = ct.get_position()
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+
+        # Core-adjacent exclusion zone (12 cardinal tiles around 3x3 core)
+        core_adj = set()
+        if self.core_pos is not None:
+            cx, cy = self.core_pos.x, self.core_pos.y
+            for dx in range(-1, 2):
+                core_adj.add((cx + dx, cy - 2))
+                core_adj.add((cx + dx, cy + 2))
+            for dy in range(-1, 2):
+                core_adj.add((cx - 2, cy + dy))
+                core_adj.add((cx + 2, cy + dy))
+
+        # Check terrain_map for nearest titanium tile
+        best = None
+        best_dist = float('inf')
+        for (tx, ty), t_code in self.terrain_map.items():
+            if t_code == T_ORE_TI:
+                if (tx, ty) in self.unreachable_tiles:
+                    continue
+                if (tx, ty) in core_adj:
+                    continue
+                ent = self.entity_map.get((tx, ty), E_NONE)
+                if ent == E_HARVESTER or ent == E_HARVESTER + ENEMY_OFFSET:
+                    continue
+                if ent == E_BRIDGE or ent == E_CONVEYOR:
+                    continue
+                if self.temp_entity_map.get((tx, ty), E_NONE) == E_BUILDER_BOT:
+                    continue
+                dist = (tx - pos.x) ** 2 + (ty - pos.y) ** 2
+                if dist < best_dist:
+                    best_dist = dist
+                    best = (tx, ty)
+
+        # --- Scan for stealable enemy harvesters ---
+        steal_best = None
+        steal_best_dist = float('inf')
+        enemy_harv_code = E_HARVESTER + ENEMY_OFFSET
+        for (hx, hy), ent_code in self.entity_map.items():
+            if ent_code != enemy_harv_code:
+                continue
+            # Check cardinal neighbors for turrets and friendly conveyors
+            has_turret = False
+            has_friendly_conv = False
+            reachable = False
+            for ddx, ddy in _CARDINAL_DELTAS:
+                nx, ny = hx + ddx, hy + ddy
+                if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                    continue
+                adj_ent = self.entity_map.get((nx, ny), E_NONE)
+                if adj_ent in _ENEMY_TURRETS:
+                    has_turret = True
+                    break
+                if adj_ent == E_CONVEYOR:
+                    has_friendly_conv = True
+                # Check if at least one cardinal neighbor is passable
+                t = self.terrain_map.get((nx, ny), 0)
+                if t != T_WALL and (nx, ny) not in self.unreachable_tiles and adj_ent not in _IMPASSABLE_ENTITIES:
+                    reachable = True
+            if has_turret or has_friendly_conv or not reachable:
+                continue
+            dist = (hx - pos.x) ** 2 + (hy - pos.y) ** 2
+            if dist < steal_best_dist:
+                steal_best_dist = dist
+                steal_best = (hx, hy)
+
+        # Pick the closer target: ore or steal
+        if best is not None and steal_best is not None:
+            if steal_best_dist < best_dist:
+                self.goal = steal_best
+                self._goal_is_ore = True
+                self._goal_is_steal = True
+            else:
+                self.goal = best
+                self._goal_is_ore = True
+                self._goal_is_steal = False
+            return
+        if steal_best is not None:
+            self.goal = steal_best
+            self._goal_is_ore = True
+            self._goal_is_steal = True
+            return
+        if best is not None:
+            self.goal = best
+            self._goal_is_ore = True
+            self._goal_is_steal = False
+            return
+
+        # Fallback: extend init_dir from current position outward
+        dx, dy = self.init_dir
+        if dx == 0 and dy == 0:
+            dx, dy = 1, 0
+
+        gx, gy = pos.x, pos.y
+        n = 0
+        all_explored = True
+        while True:
+            nx, ny = gx + dx, gy + dy
+            if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                break
+            gx, gy = nx, ny
+            if (gx, gy) not in self.terrain_map:
+                all_explored = False
+            n += 1
+            if n > 10:
+                break
+
+        # Direction fully explored or no room — pick a new one
+        if all_explored or n == 0:
+            self.init_dir = self._least_explored_dir(ct)
+            dx, dy = self.init_dir
+            gx, gy = pos.x, pos.y
+            n = 0
+            while True:
+                nx, ny = gx + dx, gy + dy
+                if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                    break
+                gx, gy = nx, ny
+                n += 1
+                if n > 10:
+                    break
+
+        self.goal = (gx, gy)
+
+
+    def _at_map_edge(self, ct: Controller):
+        """Return True if current position is at the map edge in init_dir direction."""
+        pos = ct.get_position()
+        dx, dy = self.init_dir
+        nx, ny = pos.x + dx, pos.y + dy
+        return nx < 0 or nx >= ct.get_map_width() or ny < 0 or ny >= ct.get_map_height()
+
+    def _least_explored_dir(self, ct: Controller):
+        """Return the direction delta with the most unexplored tiles along a 15-tile ray."""
+        pos = ct.get_position()
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        terrain_map = self.terrain_map
+        best_count = -1
+        best_dirs = []
+        for d in DIRECTIONS:
+            dx, dy = d.delta()
+            count = 0
+            x, y = pos.x, pos.y
+            for _ in range(15):
+                x += dx
+                y += dy
+                if x < 0 or x >= map_w or y < 0 or y >= map_h:
+                    break
+                if (x, y) not in terrain_map:
+                    count += 1
+            if count > best_count:
+                best_count = count
+                best_dirs = [d]
+            elif count == best_count:
+                best_dirs.append(d)
+        return random.choice(best_dirs).delta()
+
+    def update_goal_check(self, ct: Controller):
+        # If we are in distance^2 16 of the goal and the goal is not ore, we recalculate the goal as in our exploring algorithm.
+        # TODO : Also checks if goal was ore and we are near ore. then we execute build ore and change state to
+        if self.goal is None:
+            return
+        pos = ct.get_position()
+        goal_x, goal_y = self.goal
+        dist_sq = (pos.x - goal_x) ** 2 + (pos.y - goal_y) ** 2
+        if dist_sq <= GOAL_ARRIVAL_DIST_SQ and not self._goal_is_ore and not self._ax_goal_is_ore:
+            if self._at_map_edge(ct):
+                # Hit the edge — pick least-explored direction
+                self.init_dir = self._least_explored_dir(ct)
+            # Otherwise keep init_dir, just recalculate next intermediate goal
+            self._recalc_goal = True
+
+
+        '''
+        if dist_sq >= 225:
+            # Then store the final goal . and calculate an intermediate goal at distance square 100 from us.
+            # TODO : Add logic to change goal optimally
+            self._recalc_goal = True
+        '''
+
+
+    def _random_walk(self, ct: Controller):
+        """Simple random walk — placeholder for real role logic."""
+        move_dir = random.choice(DIRECTIONS)
+        move_pos = ct.get_position().add(move_dir)
+        if ct.can_build_road(move_pos):
+            ct.build_road(move_pos)
+        if ct.can_move(move_dir):
+            ct.move(move_dir)
