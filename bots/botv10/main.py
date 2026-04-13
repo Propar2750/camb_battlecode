@@ -175,6 +175,9 @@ class Player(
         self._odef_roam_stuck = 0      # rounds at same position during roam
         self._odef_roam_last_pos = None  # last position for roam stuck detection
 
+        # --- Sentinel state ---
+        self._sentinel_target_id = None  # entity ID of locked-on target
+
         # --- Defender state ---
         self._def_phase = None         # None, "heal_walk", "heal", "chase"
         self._def_heal_target = None   # (x, y) position of damaged friendly to heal

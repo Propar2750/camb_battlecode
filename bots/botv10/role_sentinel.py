@@ -18,12 +18,25 @@ class SentinelMixin:
     bots > turrets > conveyors > barriers."""
 
     def _run_sentinel(self, ct: Controller):
-        """Sentinel: scan for enemies, fire at highest-priority target."""
+        """Sentinel: scan for enemies, fire at highest-priority target.
+        Locks onto a target by entity ID and keeps firing until it's gone."""
+        # Stick to current target if still fireable
+        if self._sentinel_target_id is not None:
+            try:
+                tp = ct.get_position(self._sentinel_target_id)
+                if ct.can_fire(tp):
+                    ct.fire(tp)
+                    return
+            except Exception:
+                pass
+            self._sentinel_target_id = None
+
         my_team = ct.get_team()
         pos = ct.get_position()
 
         # Priority 1: enemy builder bots (closest first)
         best_bot = None
+        best_bot_id = None
         best_bot_dist = float('inf')
         for uid in ct.get_nearby_units():
             if ct.get_team(uid) != my_team:
@@ -32,17 +45,22 @@ class SentinelMixin:
                 if d < best_bot_dist:
                     best_bot_dist = d
                     best_bot = epos
+                    best_bot_id = uid
 
         if best_bot is not None and ct.can_fire(best_bot):
+            self._sentinel_target_id = best_bot_id
             ct.fire(best_bot)
             return
 
         # Single pass over buildings: classify into turrets, conveyors, barriers
         best_turret = None
+        best_turret_id = None
         best_turret_dist = float('inf')
         best_conveyor = None
+        best_conveyor_id = None
         best_conveyor_dist = float('inf')
         best_barrier = None
+        best_barrier_id = None
         best_barrier_dist = float('inf')
         for bid in ct.get_nearby_buildings():
             if ct.get_team(bid) != my_team:
@@ -53,25 +71,31 @@ class SentinelMixin:
                     if d < best_turret_dist:
                         best_turret_dist = d
                         best_turret = epos
+                        best_turret_id = bid
                 elif etype in _ENEMY_CONVEYOR_ETYPES:
                     if d < best_conveyor_dist:
                         best_conveyor_dist = d
                         best_conveyor = epos
+                        best_conveyor_id = bid
                 elif etype == EntityType.BARRIER:
                     if d < best_barrier_dist:
                         best_barrier_dist = d
                         best_barrier = epos
+                        best_barrier_id = bid
 
         # Priority 2: enemy turrets
         if best_turret is not None and ct.can_fire(best_turret):
+            self._sentinel_target_id = best_turret_id
             ct.fire(best_turret)
             return
 
         # Priority 3: enemy conveyors/bridges/splitters
         if best_conveyor is not None and ct.can_fire(best_conveyor):
+            self._sentinel_target_id = best_conveyor_id
             ct.fire(best_conveyor)
             return
 
         # Priority 4: enemy barriers
         if best_barrier is not None and ct.can_fire(best_barrier):
+            self._sentinel_target_id = best_barrier_id
             ct.fire(best_barrier)
