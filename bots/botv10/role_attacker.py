@@ -134,13 +134,16 @@ class AttackerMixin:
                     self._astar_saved = None
 
         # Acquire target — priority:
-        #   1. Feeding core (within bridge range of enemy core) AND in vision
-        #   2. In vision (any enemy supply building we can see)
-        #   3. Closest to attacker (from entity_map memory)
+        #   1. Upstream & in gunner range: visible, dist²>4 from core (outside barrier ring),
+        #      dist²<=13 from core (gunner can still hit core area). Sorted by dist to core
+        #      descending (further upstream = more disruption).
+        #   2. In gunner range: visible, dist²<=13 from core. Sorted by dist to core desc.
+        #   3. In vision: any visible enemy supply. Closest to attacker.
+        #   4. From memory: closest to attacker.
         if self._atk_target is None:
-            feeding_core = []   # priority 1
-            in_vision = []      # priority 2
-            from_memory = []    # priority 3
+            in_gunner_range = []  # priority 1: outside barrier ring, inside gunner range
+            in_vision = []        # priority 2: visible, outside barrier ring
+            from_memory = []      # priority 3: from entity_map cache, outside barrier ring
             for (ex, ey), ecode in self.entity_map.items():
                 if ecode not in enemy_supply_codes:
                     continue
@@ -148,14 +151,18 @@ class AttackerMixin:
                     continue
                 dist_to_atk = (px - ex) ** 2 + (py - ey) ** 2
                 dist_to_core = (ex - ecx) ** 2 + (ey - ecy) ** 2
+                # Never target conveyors in the barrier ring (dist²<=8 from core centre
+                # covers the full ring around the 3x3 core: cardinal=4, knight=5, diagonal=8)
+                if dist_to_core <= 8:
+                    continue
                 visible = ct.is_in_vision(Position(ex, ey))
-                if visible and dist_to_core <= 9:
-                    feeding_core.append((dist_to_atk, ex, ey))
+                if visible and dist_to_core <= 13:
+                    in_gunner_range.append((dist_to_atk, ex, ey))
                 elif visible:
                     in_vision.append((dist_to_atk, ex, ey))
                 else:
                     from_memory.append((dist_to_atk, ex, ey))
-            for candidates in (feeding_core, in_vision, from_memory):
+            for candidates in (in_gunner_range, in_vision, from_memory):
                 if candidates:
                     candidates.sort()
                     _, tx, ty = candidates[0]
@@ -218,6 +225,42 @@ class AttackerMixin:
                     self._atk_protected_tiles.add((nx, ny))
                     queue.append((nx, ny))
                     count += 1
+
+    def _trace_downstream_chain(self, ct: Controller, gx, gy):
+        """BFS from (gx, gy) following conveyor output directions toward the core.
+        Protects downstream tiles — they're already cut off, the gunner handles them."""
+        enemy_conv_codes = frozenset((
+            E_CONVEYOR + ENEMY_OFFSET,
+            E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
+            E_SPLITTER + ENEMY_OFFSET,
+            E_BRIDGE + ENEMY_OFFSET,
+        ))
+        queue = [(gx, gy)]
+        visited = {(gx, gy)}
+        count = 0
+        while queue and count < 20:
+            cx, cy = queue.pop(0)
+            # Check what's on this tile and where it outputs
+            cpos = Position(cx, cy)
+            if not ct.is_in_vision(cpos):
+                continue
+            bid = ct.get_tile_building_id(cpos)
+            if bid is None:
+                continue
+            direction = ct.get_direction(bid)
+            delta = _DIRECTION_TO_DELTA.get(direction)
+            if delta is None:
+                continue
+            # Follow the output direction
+            nx, ny = cx + delta[0], cy + delta[1]
+            if (nx, ny) in visited:
+                continue
+            if self.entity_map.get((nx, ny), E_NONE) not in enemy_conv_codes:
+                continue
+            visited.add((nx, ny))
+            self._atk_protected_tiles.add((nx, ny))
+            queue.append((nx, ny))
+            count += 1
 
     def _attacker_circle_enemy_core(self, ct: Controller, px, py):
         """Circle around the enemy core to gain vision and find conveyors.
@@ -388,6 +431,7 @@ class AttackerMixin:
         if self._atk_phase == "placing_gunner":
             if self._attacker_place_gunner(ct, ecx, ecy):
                 self._trace_upstream_chain(ct, *self._atk_stepoff_pos)
+                self._trace_downstream_chain(ct, *self._atk_stepoff_pos)
                 self._atk_phase = "attack"
                 self._atk_target = None
                 self._astar_saved = None

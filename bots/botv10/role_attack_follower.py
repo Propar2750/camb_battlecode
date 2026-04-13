@@ -430,7 +430,7 @@ class AttackFollowerMixin:
             atx, aty = self._afol_ambush_target
             ecode = self.entity_map.get((atx, aty), E_NONE)
             if ecode == E_BARRIER or ecode == E_BARRIER + ENEMY_OFFSET:
-                # Another bot already barriered it
+                # Already barriered
                 self._afol_ambush_destroying = False
                 self._afol_ambush_target = None
                 self._astar_saved = None
@@ -439,6 +439,12 @@ class AttackFollowerMixin:
                 self._afol_ambush_destroying = False
                 self._afol_ambush_target = None
                 self._astar_saved = None
+            elif self.temp_entity_map.get((atx, aty), 0) != 0:
+                # Bot (friendly or enemy) is occupying the tile — release and re-pick
+                if not (px == atx and py == aty):  # unless WE are the one on it
+                    self._afol_ambush_destroying = False
+                    self._afol_ambush_target = None
+                    self._astar_saved = None
 
         # --- Pick a new target only when not locked ---
         if not self._afol_ambush_destroying:
