@@ -8,7 +8,7 @@ from constants import (
     ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT,
     ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD,
     ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK,
-    ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT,
+    ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_CONVEYOR_ATTACK,
 )
 from bulletin import _pick_bulletin_tile, BulletinMixin
 from local_map import LocalMapMixin
@@ -27,6 +27,7 @@ from role_offensive_defense import OffensiveDefenseMixin
 from role_sentinel import SentinelMixin
 from role_random_attack import RandomAttackMixin
 from role_attack_follower import AttackFollowerMixin
+from role_conveyor_attack import ConveyorAttackMixin
 from flow_measure import FlowMeasureMixin
 
 
@@ -48,6 +49,7 @@ class Player(
     SentinelMixin,
     RandomAttackMixin,
     AttackFollowerMixin,
+    ConveyorAttackMixin,
     FlowMeasureMixin,
 ):
     def __init__(self):
@@ -132,6 +134,7 @@ class Player(
         self._afol_ambush_destroying = False  # True while standing on target tile destroying building
 
         # --- Attacker-only state ---
+        self._harv_enemy_core = None      # (x, y) computed enemy core position (harvester)
         self._atk_enemy_core = None       # (x, y) computed enemy core position
         self._atk_phase = "travel"        # "travel" -> "attack" -> "attacking"
         self._atk_travel_goal = None      # (x, y) passable tile near enemy core
@@ -268,6 +271,7 @@ class Player(
         ROLE_RANDOM_ATTACK:     (128, 128, 128),  # gray
         ROLE_ATTACK_AMBUSH:     (255, 50, 50),     # bright red
         ROLE_ATTACK_SUPPORT:    (50, 255, 50),    # bright green
+        ROLE_CONVEYOR_ATTACK:   (255, 0, 255),    # magenta
     }
 
     def _run_bot(self, ct: Controller):
@@ -302,6 +306,8 @@ class Player(
             self._run_attack_follower(ct)
         elif self.role == ROLE_ATTACK_SUPPORT:
             self._run_attack_follower(ct)
+        elif self.role == ROLE_CONVEYOR_ATTACK:
+            self._run_conveyor_attack(ct)
 
         # Fallback: use self.goal if role didn't set _debug_goal explicitly
         if self._debug_goal is None and self.goal is not None:

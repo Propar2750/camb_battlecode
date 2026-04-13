@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cambc import Controller, Position
+from cambc import Controller, EntityType, Position
 
 from constants import (
     _CARDINAL_DELTAS, _DELTA_TO_DIRECTION, _CONV_IMPASSABLE,
@@ -14,6 +14,8 @@ from constants import (
     E_NONE, E_BUILDER_BOT, E_CONVEYOR, E_ARMOURED_CONVEYOR, E_BRIDGE, E_ROAD, E_HARVESTER, E_MARKER,
     ENEMY_OFFSET,
     CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES,
+    SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
+    ROLE_CONVEYOR_ATTACK,
 )
 from pathfinding import conveyor_astar, _get_core_adjacent_goals
 
@@ -52,6 +54,9 @@ class HarvesterMixin:
     unreachable_tiles: set
     forbidden_tiles: set
     init_dir: tuple
+    known_symmetry: int
+    bulletin_tile: Optional[Position]
+    _harv_enemy_core: Optional[tuple]
 
     def _astar_harness(self, sx: int, sy: int, gx: int, gy: int,
                        terrain_map: dict, entity_map: dict,
@@ -61,6 +66,42 @@ class HarvesterMixin:
     def _calculate_goal(self, ct: Controller, pos: Position, map_w: int, map_h: int,
                         ore_type: int = ...) -> None: ...
     def update_goal_check(self, ct: Controller, pos: Position, map_w: int, map_h: int) -> None: ...
+
+    # ------------------------------------------------------------------
+    # Enemy core
+    # ------------------------------------------------------------------
+
+    def _harv_refresh_symmetry(self, ct: Controller):
+        """Re-read bulletin to pick up symmetry updates from scouts."""
+        if self.known_symmetry != 0:
+            return  # already known, no need to re-read
+        if self.bulletin_tile is None or not ct.is_in_vision(self.bulletin_tile):
+            return  # can't read it right now
+        bid = ct.get_tile_building_id(self.bulletin_tile)
+        if bid is None:
+            return
+        etype = ct.get_entity_type(bid)
+        if etype != EntityType.MARKER or ct.get_team(bid) != ct.get_team():
+            return
+        value = ct.get_marker_value(bid)
+        sym = (value >> 4) & 0b11
+        if sym != 0:
+            self.known_symmetry = sym
+
+    def _harv_compute_enemy_core(self, ct: Controller):
+        """Derive enemy core position from known symmetry (or assume rotation)."""
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        cx, cy = self.core_pos.x, self.core_pos.y
+        sym = self.known_symmetry if self.known_symmetry != 0 else SYM_ROTATION
+        if sym == SYM_ROTATION:
+            self._harv_enemy_core = (map_w - 1 - cx, map_h - 1 - cy)
+        elif sym == SYM_VERTICAL:
+            self._harv_enemy_core = (cx, map_h - 1 - cy)
+        elif sym == SYM_HORIZONTAL:
+            self._harv_enemy_core = (map_w - 1 - cx, cy)
+        else:
+            self._harv_enemy_core = (map_w - 1 - cx, map_h - 1 - cy)
 
     # ------------------------------------------------------------------
     # Helpers
@@ -342,6 +383,19 @@ class HarvesterMixin:
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
         cx, cy = self.core_pos.x, self.core_pos.y
+
+        # --- Check if closer to enemy core than friendly → switch role ---
+        self._harv_refresh_symmetry(ct)
+        if self._harv_enemy_core is None:
+            self._harv_compute_enemy_core(ct)
+        if self._harv_enemy_core is not None:
+            ex, ey = self._harv_enemy_core
+            dist_sq_enemy = (px - ex) ** 2 + (py - ey) ** 2
+            dist_sq_friendly = (px - cx) ** 2 + (py - cy) ** 2
+            if 4 * dist_sq_enemy < dist_sq_friendly:
+                self.role = ROLE_CONVEYOR_ATTACK
+                self._reset_conveyor_state()
+                return
 
         if self._conv_navigate_to_start(ct, pos, px, py, map_w, map_h):
             return
