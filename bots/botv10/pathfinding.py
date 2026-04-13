@@ -34,7 +34,8 @@ def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h,
     - 3: total expansion cap reached (path too complex)
     - 4: goal is unreachable (walled off)
     - (5, heap, g_score, came_from, counter, total_expansions): budget exhausted,
-      resume next round by passing this as saved_state"""
+      resume next round by passing this as saved_state
+    - 6: goal tile blocked by temp_entity but bot is adjacent (dist² ≤ 2) — wait"""
     if sx == gx and sy == gy:
         return 1
 
@@ -47,11 +48,16 @@ def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h,
 
     # --- Early check: if goal is impassable ---
     goal_key = (gx, gy)
-    goal_blocked = (t_get(goal_key, 0) in impass_t
-                    or e_get(goal_key, 0) in impass_e
-                    or (te_get is not None and te_get(goal_key, 0) in impass_e))
-    if goal_blocked:
+    goal_perm_blocked = (t_get(goal_key, 0) in impass_t
+                         or e_get(goal_key, 0) in impass_e)
+    if goal_perm_blocked:
         return 2
+    # Temp entity on goal — if adjacent, signal "wait"; otherwise path toward it
+    goal_temp_blocked = (te_get is not None and te_get(goal_key, 0) in impass_e)
+    if goal_temp_blocked:
+        dist_sq = (sx - gx) ** 2 + (sy - gy) ** 2
+        if dist_sq <= 2:
+            return 6
 
     push = heapq.heappush
     pop = heapq.heappop
@@ -84,11 +90,14 @@ def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h,
         if cx == gx and cy == gy:
             # Walk came_from back — validate each tile is still passable
             nx, ny = gx, gy
+            is_goal = True
             while True:
                 pk = (nx, ny)
-                if (t_get(pk, 0) in impass_t or e_get(pk, 0) in impass_e
-                        or (te_get is not None and te_get(pk, 0) in impass_e)):
+                if t_get(pk, 0) in impass_t or e_get(pk, 0) in impass_e:
                     break  # path is stale — a tile became blocked
+                if not is_goal and te_get is not None and te_get(pk, 0) in impass_e:
+                    break
+                is_goal = False
                 px, py = came_from[(nx, ny)]
                 if px == sx and py == sy:
                     return (nx, ny)
@@ -111,7 +120,8 @@ def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h,
             if e_get(key, 0) in impass_e:
                 continue
             if te_get is not None and te_get(key, 0) in impass_e:
-                continue
+                if nx != gx or ny != gy:
+                    continue
             old = g_score.get(key)
             if old is not None and ng >= old:
                 continue

@@ -330,7 +330,6 @@ class AttackFollowerMixin:
         nxt = self._astar_harness(px, py, gx, gy,
                                   self.terrain_map, self.entity_map,
                                   map_w, map_h, self.temp_entity_map)
-        nxt = self._handle_astar_result(nxt, px, py, gx, gy)
         if nxt is None or nxt is False:
             return
         nx, ny = nxt

@@ -88,6 +88,9 @@ class NavigationMixin:
             if self._intermediate_goal is not None:
                 self._intermediate_goal = None
             return None
+        elif result == 6:
+            # Goal blocked by temp_entity, bot is adjacent — just wait
+            return None
         return None
 
     def _astar_harness(self, sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_entity_map=None, strict_goal=False):
