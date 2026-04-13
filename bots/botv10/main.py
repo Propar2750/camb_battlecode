@@ -8,7 +8,7 @@ from constants import (
     ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT,
     ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD,
     ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK,
-    ROLE_ATTACK_FOLLOWER,
+    ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT,
 )
 from bulletin import _pick_bulletin_tile, BulletinMixin
 from local_map import LocalMapMixin
@@ -66,7 +66,8 @@ class Player(
         self.num_defenders_spawned = 0
         self.num_offensive_defenders_spawned = 0
         self.num_random_attackers_spawned = 0
-        self.num_attack_followers_spawned = 0
+        self.num_attack_ambush_spawned = 0
+        self.num_attack_support_spawned = 0
         self._ra_enemy_core = None
         self._marker_guard_spawned = False
         self._detected_enemy_pos = None   # Position of enemy detected by core (for defender spawn direction)
@@ -117,12 +118,18 @@ class Player(
         self._conv_start_tile = None  # (x, y) optimal first conveyor tile from harvester
 
         # --- Attack follower state ---
-        self._afol_phase = 1               # 1 = detect leader, 2 = follow leader
+        self._afol_phase = 1               # 1 = detect leader, 2 = follow leader, 3 = attack
         self._afol_leader_id = None        # unit ID of the leader (attacker) once detected
         self._afol_leader_spawning = False  # True once bulletin shows ROLE_ATTACKER (leader about to spawn)
         self._afol_known_bots = set()       # friendly builder bot IDs seen so far (to detect new spawns)
         self._afol_last_leader_pos = None  # (x, y) last seen leader position (for when leader leaves vision)
         self._afol_enemy_core = None       # (x, y) enemy core position (fallback destination)
+        self._afol_circle_idx = None       # index into circle waypoints when searching for lost leader
+        self._afol_leader_still_count = 0  # rounds leader has been stationary on a conveyor
+        self._afol_tracked_conv_id = None  # building ID of conveyor leader is standing on
+        self._afol_tracked_conv_hp = None  # last known HP of that conveyor
+        self._afol_ambush_target = None    # (x, y) tile currently trying to barrier
+        self._afol_ambush_destroying = False  # True while standing on target tile destroying building
 
         # --- Attacker-only state ---
         self._atk_enemy_core = None       # (x, y) computed enemy core position
@@ -256,7 +263,8 @@ class Player(
         ROLE_MARKER_GUARD:      (0, 255, 255),    # cyan
         ROLE_OFFENSIVE_DEFENSE: (0, 0, 128),      # dark blue
         ROLE_RANDOM_ATTACK:     (128, 128, 128),  # gray
-        ROLE_ATTACK_FOLLOWER:   (0, 255, 0),      # green
+        ROLE_ATTACK_AMBUSH:     (255, 50, 50),     # bright red
+        ROLE_ATTACK_SUPPORT:    (50, 255, 50),    # bright green
     }
 
     def _run_bot(self, ct: Controller):
@@ -287,7 +295,9 @@ class Player(
             self._run_offensive_defense(ct)
         elif self.role == ROLE_RANDOM_ATTACK:
             self._run_random_attack(ct)
-        elif self.role == ROLE_ATTACK_FOLLOWER:
+        elif self.role == ROLE_ATTACK_AMBUSH:
+            self._run_attack_follower(ct)
+        elif self.role == ROLE_ATTACK_SUPPORT:
             self._run_attack_follower(ct)
 
         # Fallback: use self.goal if role didn't set _debug_goal explicitly

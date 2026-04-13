@@ -11,5 +11,5 @@ class GunnerMixin:
         """Gunner unit: fire at enemies in range."""
         # get_gunner_target returns the auto-target if one exists
         target = ct.get_gunner_target()
-        if target is not None and ct.can_fire(target):
-            ct.fire(target)
+        # if target is not None and ct.can_fire(target):
+        #     ct.fire(target)

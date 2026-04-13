@@ -3,7 +3,12 @@
 
 Phases:
     1. Detect leader — idle near core, poll bulletin, lock onto leader's unit ID.
-    2. Follow leader — aggressively follow leader, fallback to enemy core if lost.
+    2. Follow leader — follow leader, circle enemy base if lost.
+       Transition to phase 3 when leader starts attacking (conveyor HP drops or leader
+       stationary on conveyor for 5 turns).
+    3. Attack — role-specific:
+       - AMBUSH: place barriers on tiles adjacent to enemy core to block enemy inside.
+       - SUPPORT: (TODO) heal leader, place launchers.
 """
 
 from __future__ import annotations
@@ -13,10 +18,22 @@ import sys
 from cambc import Controller, EntityType, Position
 
 from constants import (
-    ROLE_ATTACKER,
+    ROLE_ATTACKER, ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT,
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
     _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
+    ENEMY_OFFSET, E_NONE, E_ROAD, E_BARRIER,
+    E_CONVEYOR, E_ARMOURED_CONVEYOR, E_SPLITTER, E_BRIDGE,
+    DIRECTIONS,
 )
+
+_ENEMY_SUPPLY_CODES = frozenset((
+    E_CONVEYOR + ENEMY_OFFSET,
+    E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
+    E_SPLITTER + ENEMY_OFFSET,
+    E_BRIDGE + ENEMY_OFFSET,
+))
+
+LEADER_STILL_THRESHOLD = 5  # rounds leader stationary on conveyor before assuming attack begun
 
 _DELTAS_8 = ((-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1))
 
@@ -30,6 +47,11 @@ class AttackFollowerMixin:
             self._afol_phase1_detect_leader(ct)
         elif self._afol_phase == 2:
             self._afol_phase2_follow_leader(ct)
+        elif self._afol_phase == 3:
+            if self.role == ROLE_ATTACK_AMBUSH:
+                self._afol_phase3_ambush(ct)
+            elif self.role == ROLE_ATTACK_SUPPORT:
+                pass  # TODO: support logic
 
     # ------------------------------------------------------------------
     # Phase 1: Detect leader
@@ -127,12 +149,78 @@ class AttackFollowerMixin:
         else:
             self._afol_enemy_core = (w - 1 - cx, h - 1 - cy)
 
+    def _afol_check_attack_begun(self, ct: Controller):
+        """Check if leader has started attacking an enemy conveyor.
+        Returns True if attack detected (HP decreased or leader stationary on conveyor for 5 turns)."""
+        if self._afol_leader_id is None:
+            return False
+
+        visible_ids = set(ct.get_nearby_units())
+        if self._afol_leader_id not in visible_ids:
+            return False
+
+        leader_pos = ct.get_position(self._afol_leader_id)
+        lx, ly = leader_pos.x, leader_pos.y
+
+        # Check if leader is standing on an enemy conveyor/supply building
+        leader_on_conv = self.entity_map.get((lx, ly), 0) in _ENEMY_SUPPLY_CODES
+
+        if not leader_on_conv:
+            # Leader not on a conveyor — reset tracking
+            self._afol_leader_still_count = 0
+            self._afol_tracked_conv_id = None
+            self._afol_tracked_conv_hp = None
+            return False
+
+        # Leader IS on an enemy conveyor — get the building ID and HP
+        conv_pos = Position(lx, ly)
+        bid = ct.get_tile_building_id(conv_pos)
+        if bid is None:
+            # Conveyor might already be destroyed
+            self._afol_leader_still_count = 0
+            self._afol_tracked_conv_id = None
+            self._afol_tracked_conv_hp = None
+            return False
+
+        current_hp = ct.get_hp(bid)
+
+        # Check 1: HP decreased since last check — leader is attacking
+        if self._afol_tracked_conv_id == bid and self._afol_tracked_conv_hp is not None:
+            if current_hp < self._afol_tracked_conv_hp:
+                return True
+
+        # Check 2: leader stationary on same conveyor — count still turns
+        if self._afol_last_leader_pos == (lx, ly) and self._afol_tracked_conv_id == bid:
+            self._afol_leader_still_count += 1
+        else:
+            self._afol_leader_still_count = 1  # first turn on this tile/conveyor
+
+        # Update tracking
+        self._afol_tracked_conv_id = bid
+        self._afol_tracked_conv_hp = current_hp
+
+        if self._afol_leader_still_count >= LEADER_STILL_THRESHOLD:
+            return True
+
+        return False
+
     def _afol_phase2_follow_leader(self, ct: Controller):
-        """Phase 2: aggressively follow the leader. Fallback to enemy core if lost."""
+        """Phase 2: follow the leader. Circle enemy base if leader lost.
+        Transition to phase 3 when leader starts attacking an enemy conveyor."""
         pos = ct.get_position()
         px, py = pos.x, pos.y
 
-        # Check if leader is visible
+        # --- Check if attack has begun ---
+        if self._afol_check_attack_begun(ct):
+            self._afol_phase = 3
+            self._astar_saved = None
+            self._afol_compute_enemy_core(ct)
+            role_name = "AMBUSH" if self.role == ROLE_ATTACK_AMBUSH else "SUPPORT"
+            print(f"FOLLOWER ({role_name}): attack begun detected!", file=sys.stderr)
+            ct.draw_indicator_dot(pos, 255, 0, 255)  # magenta dot = attack detected
+            return
+
+        # --- Follow or find leader ---
         visible_ids = set(ct.get_nearby_units())
         leader_visible = self._afol_leader_id in visible_ids
 
@@ -140,35 +228,31 @@ class AttackFollowerMixin:
             leader_pos = ct.get_position(self._afol_leader_id)
             lx, ly = leader_pos.x, leader_pos.y
             self._afol_last_leader_pos = (lx, ly)
+            self._afol_circle_idx = None  # reset circling since we found leader
 
-            # Debug: green line to leader
             ct.draw_indicator_line(pos, leader_pos, 0, 255, 0)
 
             dist_sq = (px - lx) ** 2 + (py - ly) ** 2
             if dist_sq <= 2:
-                # Adjacent or on top of leader — wait, don't overtake
                 return
 
-            # Pick a tile adjacent to leader, prioritizing tiles between follower and leader
             tx, ty = self._afol_pick_behind_leader(ct, px, py, lx, ly)
             self._afol_move_toward(ct, tx, ty)
         else:
-            # Leader lost — try last known position, then enemy core
+            # Leader lost — go to last known pos, then circle enemy base to find him
             if self._afol_last_leader_pos is not None:
                 lkx, lky = self._afol_last_leader_pos
                 dist_sq = (px - lkx) ** 2 + (py - lky) ** 2
                 if dist_sq <= 2:
-                    # Reached last known pos, leader still not here — clear it, go to enemy core
                     self._afol_last_leader_pos = None
                 else:
                     self._afol_move_toward(ct, lkx, lky)
                     return
 
-            # Fallback: head to enemy core
+            # Circle around enemy base to search for leader
             self._afol_compute_enemy_core(ct)
             if self._afol_enemy_core is not None:
-                ex, ey = self._afol_enemy_core
-                self._afol_move_toward(ct, ex, ey)
+                self._afol_circle_enemy_base(ct, px, py)
 
     def _afol_pick_behind_leader(self, ct: Controller, px, py, lx, ly):
         """Pick the best tile adjacent to leader (dist² ≤ 2) for the follower to stand on.
@@ -201,6 +285,55 @@ class AttackFollowerMixin:
         candidates.sort()
         return (candidates[0][1], candidates[0][2])
 
+    def _afol_circle_enemy_base(self, ct: Controller, px, py):
+        """Circle around the enemy core to search for the leader.
+        Uses waypoints at roughly dist²=9-25 from the enemy core, rotating clockwise."""
+        ecx, ecy = self._afol_enemy_core
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+
+        offsets = [
+            (4, 0), (3, 3), (0, 4), (-3, 3),
+            (-4, 0), (-3, -3), (0, -4), (3, -3),
+        ]
+
+        waypoints = []
+        for dx, dy in offsets:
+            wx, wy = ecx + dx, ecy + dy
+            if 0 <= wx < map_w and 0 <= wy < map_h:
+                if self.terrain_map.get((wx, wy), 0) not in _IMPASSABLE_TERRAIN:
+                    if self.entity_map.get((wx, wy), 0) not in _IMPASSABLE_ENTITIES:
+                        waypoints.append((wx, wy))
+
+        if not waypoints:
+            self._afol_move_toward(ct, ecx, ecy)
+            return
+
+        if self._afol_circle_idx is None:
+            best_idx = 0
+            best_dist = float('inf')
+            for i, (wx, wy) in enumerate(waypoints):
+                d = (px - wx) ** 2 + (py - wy) ** 2
+                if d < best_dist:
+                    best_dist = d
+                    best_idx = i
+            self._afol_circle_idx = best_idx
+
+        if self._afol_circle_idx >= len(waypoints):
+            self._afol_circle_idx = 0
+
+        wx, wy = waypoints[self._afol_circle_idx]
+
+        ct.draw_indicator_line(ct.get_position(), Position(wx, wy), 255, 128, 0)
+
+        dist_sq = (px - wx) ** 2 + (py - wy) ** 2
+        if dist_sq <= 4:
+            self._afol_circle_idx = (self._afol_circle_idx + 1) % len(waypoints)
+            self._astar_saved = None
+            wx, wy = waypoints[self._afol_circle_idx]
+
+        self._afol_move_toward(ct, wx, wy)
+
     def _afol_move_toward(self, ct: Controller, gx, gy):
         """Move toward (gx, gy) using A* with intermediate waypoints. Build roads to keep pace."""
         self._debug_goal = (gx, gy)
@@ -223,3 +356,144 @@ class AttackFollowerMixin:
             ct.build_road(move_pos)
         if ct.can_move(move_dir):
             ct.move(move_dir)
+
+    # ------------------------------------------------------------------
+    # Phase 3: Ambush — pick best barrier target and navigate to it
+    # ------------------------------------------------------------------
+
+    def _afol_pick_ambush_target(self, ct: Controller, px, py, ecx, ecy):
+        """Pick the best barrier target from the ring around the 3x3 enemy core.
+        Returns (tx, ty) or None."""
+        core_tiles = set()
+        for cdx in range(-1, 2):
+            for cdy in range(-1, 2):
+                core_tiles.add((ecx + cdx, ecy + cdy))
+
+        ring_tiles = set()
+        for (cx, cy) in core_tiles:
+            for dx, dy in _DELTAS_8:
+                nx, ny = cx + dx, cy + dy
+                if (nx, ny) not in core_tiles:
+                    ring_tiles.add((nx, ny))
+
+        candidates = []
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        e_get = self.entity_map.get
+        t_get = self.terrain_map.get
+        te_get = self.temp_entity_map.get
+
+        for tx, ty in ring_tiles:
+            if tx < 0 or tx >= map_w or ty < 0 or ty >= map_h:
+                continue
+            if t_get((tx, ty), 0) in _IMPASSABLE_TERRAIN:
+                continue
+            ecode = e_get((tx, ty), E_NONE)
+            if ecode == E_BARRIER or ecode == E_BARRIER + ENEMY_OFFSET:
+                continue
+            if ecode in _IMPASSABLE_ENTITIES:
+                continue
+            if te_get((tx, ty), 0) != 0:
+                continue
+
+            if ecode == E_NONE:
+                prio = 0
+            elif ecode == E_ROAD or ecode == E_ROAD + ENEMY_OFFSET:
+                prio = 1
+            elif ecode in _ENEMY_SUPPLY_CODES:
+                prio = 3
+            else:
+                prio = 2
+
+            dist_sq = (px - tx) ** 2 + (py - ty) ** 2
+            candidates.append((prio, dist_sq, tx, ty))
+
+        if not candidates:
+            return None
+
+        candidates.sort()
+        _, _, tx, ty = candidates[0]
+        return (tx, ty)
+
+    def _afol_phase3_ambush(self, ct: Controller):
+        """Phase 3 (ambush): lock onto a target, go to it, destroy if needed,
+        step off, place barrier, then pick next target.
+
+        _afol_ambush_destroying acts as a lock — while True, the bot stays
+        committed to its current target and will not re-pick."""
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        ecx, ecy = self._afol_enemy_core
+
+        # --- Validate current target if locked ---
+        if self._afol_ambush_destroying and self._afol_ambush_target is not None:
+            atx, aty = self._afol_ambush_target
+            ecode = self.entity_map.get((atx, aty), E_NONE)
+            if ecode == E_BARRIER or ecode == E_BARRIER + ENEMY_OFFSET:
+                # Another bot already barriered it
+                self._afol_ambush_destroying = False
+                self._afol_ambush_target = None
+                self._astar_saved = None
+            elif ecode in _IMPASSABLE_ENTITIES:
+                # Became impassable (turret, etc.)
+                self._afol_ambush_destroying = False
+                self._afol_ambush_target = None
+                self._astar_saved = None
+
+        # --- Pick a new target only when not locked ---
+        if not self._afol_ambush_destroying:
+            result = self._afol_pick_ambush_target(ct, px, py, ecx, ecy)
+            if result is None:
+                print(f"AMBUSH: no targets left around ({ecx},{ecy})", file=sys.stderr)
+                return
+            self._afol_ambush_target = result
+            self._afol_ambush_destroying = True
+            self._astar_saved = None
+            print(f"AMBUSH: locked target ({result[0]},{result[1]})", file=sys.stderr)
+
+        atx, aty = self._afol_ambush_target
+        target_pos = Position(atx, aty)
+
+        ct.draw_indicator_line(pos, target_pos, 255, 0, 0)
+        ct.draw_indicator_dot(target_pos, 255, 0, 0)
+
+        on_target = (px == atx and py == aty)
+
+        # --- ON the target tile ---
+        if on_target:
+            bid = ct.get_tile_building_id(pos)
+            if bid is not None:
+                # Building still here — destroy it
+                if ct.can_fire(pos):
+                    ct.fire(pos)
+                    print(f"AMBUSH: destroying at ({atx},{aty})", file=sys.stderr)
+                return
+            # Tile is clear — step off so we can build barrier from adjacent
+            for d in DIRECTIONS:
+                if ct.can_move(d):
+                    ct.move(d)
+                    print(f"AMBUSH: stepping off ({atx},{aty})", file=sys.stderr)
+                    return
+            return  # can't move, retry next round
+
+        # --- Adjacent or nearby: try to build barrier ---
+        if ct.can_build_barrier(target_pos):
+            ct.build_barrier(target_pos)
+            print(f"AMBUSH: placed barrier at ({atx},{aty})", file=sys.stderr)
+            self._afol_ambush_destroying = False  # unlock, pick next
+            self._afol_ambush_target = None
+            self._astar_saved = None
+            return
+
+        # --- Navigate onto the target tile ---
+        # When adjacent, build road + direct move to avoid A* edge cases
+        dist_sq = (px - atx) ** 2 + (py - aty) ** 2
+        if dist_sq <= 2:
+            move_dir = pos.direction_to(target_pos)
+            if ct.can_build_road(target_pos):
+                ct.build_road(target_pos)
+            if ct.can_move(move_dir):
+                ct.move(move_dir)
+            return
+
+        self._afol_move_toward(ct, atx, aty)
