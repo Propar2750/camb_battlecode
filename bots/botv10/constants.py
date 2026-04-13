@@ -29,6 +29,7 @@ CONV_INTERMEDIATE_MANHATTAN = 10       # manhattan distance above which conveyor
 FLOW_TRACK_TIMEOUT = 10                # max rounds to wait for second resource cycle in flow measurement
 GOAL_ARRIVAL_DIST_SQ = 16             # dist² at which exploration goal is considered reached
 ATTACKER_CORE_ARRIVAL_DIST_SQ = 16    # dist² at which attacker transitions from travel to attack
+CONV_ATTACK_STOP_DIST_SQ = 32         # dist² from enemy core at which conveyor attack bot stops building
 
 # Titanium reserve for defense
 RESERVE_ROUND_THRESHOLD = 50   # reserve kicks in after round 50
@@ -38,7 +39,7 @@ RESERVE_MULTIPLIER = 1.5       # 1.5x the cost of (builder bot + sentinel)
 # Spawn configuration
 # ---------------------------------------------------------------------------
 
-INITIAL_HARVESTERS = 2          # harvesters spawned unconditionally at start
+INITIAL_HARVESTERS = 3          # harvesters spawned unconditionally at start
 INITIAL_HARVESTER_TI_THRESHOLD = 0  # no resource gate for initial harvesters
 
 MAX_SCOUTS = 1

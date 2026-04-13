@@ -116,6 +116,10 @@ class Player(
         self._conv_stuck_count = 0    # rounds with no path found in conveyor mode
         self._bad_merge_edges = set() # rejected (from_x, from_y, merge_x, merge_y) approach edges
         self._walk_waypoint = None    # (x, y) walk target after building a bridge
+        self._ca_sentinel_target = None  # (x, y) pending sentinel placement for conveyor attack
+        self._ca_guardian = False        # True after sentinel placed, enters heal patrol
+        self._ca_heal_target = None      # (x, y) current heal target in guardian mode
+        self._ca_heal_phase = None       # None, "heal_walk", or "heal"
         self._harvester_pos = None    # (x, y) harvester just built (for initial conveyor_astar)
         self._conv_start_tile = None  # (x, y) optimal first conveyor tile from harvester
 
@@ -275,6 +279,9 @@ class Player(
         # Fallback: if role wasn't read during init (e.g., bulletin not in vision)
         if self.role is None:
             self._read_bulletin(ct)
+
+        # Refresh symmetry + enemy core from bulletin if not yet known
+        self._refresh_symmetry(ct)
 
         # Propagate symmetry to bulletin if we know it and the marker doesn't
         self._try_propagate_symmetry(ct)

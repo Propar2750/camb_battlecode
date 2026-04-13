@@ -92,7 +92,10 @@ class BulletinMixin:
 
     bulletin_tile: Optional[Position]
     known_symmetry: int
+    enemy_core_pos: Optional[tuple]
     role: int
+
+    def _ensure_enemy_core(self, ct: Controller): ...
 
     def _read_bulletin(self, ct: Controller):
         """Read the bulletin-board marker to learn role and symmetry.
@@ -114,6 +117,23 @@ class BulletinMixin:
 
         # Fallback — no readable bulletin
         self.role = ROLE_HARVESTER
+
+    def _refresh_symmetry(self, ct: Controller):
+        """Re-read bulletin to pick up symmetry updates from scouts."""
+        if self.known_symmetry != 0:
+            return
+        if self.bulletin_tile is None or not ct.is_in_vision(self.bulletin_tile):
+            return
+        bid = ct.get_tile_building_id(self.bulletin_tile)
+        if bid is None:
+            return
+        if ct.get_entity_type(bid) != EntityType.MARKER or ct.get_team(bid) != ct.get_team():
+            return
+        value = ct.get_marker_value(bid)
+        sym = (value >> 4) & 0b11
+        if sym != 0:
+            self.known_symmetry = sym
+            self._ensure_enemy_core(ct)
 
     def _try_propagate_symmetry(self, ct: Controller):
         """If we know symmetry and the bulletin marker doesn't, rewrite it with symmetry bits."""

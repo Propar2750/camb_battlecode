@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from cambc import Controller
 
+from pathfinding import dbg
 from constants import (
     DIRECTIONS, T_ORE_TI, T_WALL, E_NONE, E_HARVESTER, E_BUILDER_BOT,
     E_BRIDGE, E_CONVEYOR, ENEMY_OFFSET,
@@ -45,15 +46,16 @@ class SharedBotMixin:
             return
         cx, cy = self.core_pos.x, self.core_pos.y
         w, h = ct.get_map_width(), ct.get_map_height()
-        sym = self.known_symmetry if self.known_symmetry != 0 else SYM_ROTATION
+        if self.known_symmetry == 0:
+            return
+        sym = self.known_symmetry
         if sym == SYM_ROTATION:
             self.enemy_core_pos = (w - 1 - cx, h - 1 - cy)
         elif sym == SYM_VERTICAL:
             self.enemy_core_pos = (cx, h - 1 - cy)
         elif sym == SYM_HORIZONTAL:
             self.enemy_core_pos = (w - 1 - cx, cy)
-        else:
-            self.enemy_core_pos = (w - 1 - cx, h - 1 - cy)
+        dbg(f"[R{ct.get_current_round()}] enemy_core_pos set via SYMMETRY (sym={sym}): {self.enemy_core_pos}")
 
     def _check_ti_reserve(self, ct: Controller, cost_ti: int) -> bool:
         """Return True if spending cost_ti still leaves the defense reserve intact."""

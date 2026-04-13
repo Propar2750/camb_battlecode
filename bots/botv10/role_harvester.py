@@ -70,23 +70,6 @@ class HarvesterMixin:
     # Enemy core
     # ------------------------------------------------------------------
 
-    def _harv_refresh_symmetry(self, ct: Controller):
-        """Re-read bulletin to pick up symmetry updates from scouts."""
-        if self.known_symmetry != 0:
-            return  # already known, no need to re-read
-        if self.bulletin_tile is None or not ct.is_in_vision(self.bulletin_tile):
-            return  # can't read it right now
-        bid = ct.get_tile_building_id(self.bulletin_tile)
-        if bid is None:
-            return
-        etype = ct.get_entity_type(bid)
-        if etype != EntityType.MARKER or ct.get_team(bid) != ct.get_team():
-            return
-        value = ct.get_marker_value(bid)
-        sym = (value >> 4) & 0b11
-        if sym != 0:
-            self.known_symmetry = sym
-
     def _ensure_enemy_core(self, ct: Controller): ...
 
     # ------------------------------------------------------------------
@@ -371,7 +354,6 @@ class HarvesterMixin:
         cx, cy = self.core_pos.x, self.core_pos.y
 
         # --- Check if closer to enemy core than friendly → switch role ---
-        self._harv_refresh_symmetry(ct)
         self._ensure_enemy_core(ct)
         if self.enemy_core_pos is not None:
             ex, ey = self.enemy_core_pos

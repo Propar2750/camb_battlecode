@@ -202,11 +202,53 @@ Key imports: `Controller, Direction, EntityType, Environment, Position`
 | Gunner | 13 | -- |
 | Breach | 13 | -- |
 
-## Important: Handling `nxt is None` from `_astar_harness`
+## Important: Handling `_astar_harness` Return Values
 
-`_handle_astar_result()` in `navigation.py` is shared by **all roles** (harvester, attacker, scout, defender, guard, foundry, harvester_ax). When A* fails (result codes 1–4), it returns `None` to the caller. **Do NOT add role-specific recovery logic inside `_handle_astar_result`** — different callers need different recovery actions:
+`_astar_harness()` returns three distinct values — callers **must** distinguish all three:
 
-- `calculate_goal` (harvester): marks goal unreachable, triggers recalculation.
+| Return | Meaning | Correct action |
+|--------|---------|----------------|
+| `(x, y)` tuple | Next step found | Build road + move |
+| `False` | Budget exhausted, A* still computing — will resume next round | **`return`** (do nothing, wait) |
+| `None` | A* truly failed (goal impassable, unreachable, etc.) | Role-specific recovery |
+
+### The `False` vs `None` bug
+
+`False` and `None` are both falsy in Python. Using `if nxt:` or lumping them into an `else` branch causes the unit to random-walk or run fallback logic when A* is merely mid-computation. This **discards the saved A* state** (the random move changes position, so the resume check `s_sx == sx` fails next round), degrading multi-round A* into repeated partial searches with random walks.
+
+### Correct patterns
+
+**With fallback (random walk, direct walk, etc.):**
+```python
+nxt = self._astar_harness(...)
+if nxt is False:
+    return  # A* still computing, wait for next round
+if nxt is not None:
+    # move logic
+else:
+    # fallback — A* truly failed
+```
+
+**Without fallback (just return if can't move):**
+```python
+nxt = self._astar_harness(...)
+if nxt is not None and nxt is not False:
+    # move logic
+```
+
+**Never do this:**
+```python
+if nxt:          # BUG: False falls through to else
+    # move
+else:
+    # fallback runs on budget-exhausted too
+```
+
+### Role-specific `None` handling
+
+`_handle_astar_result()` in `navigation.py` is shared by **all roles**. When A* fails (result codes 1–4), it returns `None` to the caller. **Do NOT add role-specific recovery logic inside `_handle_astar_result`** — different callers need different recovery actions:
+
+- `_calculate_goal` (harvester): marks goal unreachable, triggers recalculation.
 - `_advance_to_next` / `_execute_bridge_step` (conveyor building): currently silently no-ops on `None` — should invalidate the conveyor path to force a replan.
 - Other roles: have their own recovery (or idle).
 

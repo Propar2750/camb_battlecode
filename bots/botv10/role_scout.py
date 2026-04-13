@@ -76,7 +76,7 @@ class ScoutMixin:
                     enemy_pos = ct.get_position(uid)
                     # Match to a candidate to determine symmetry
                     for x, y, sym in self._scout_candidates:
-                        if enemy_pos.x == x and enemy_pos.y == y:
+                        if (enemy_pos.x - x) ** 2 + (enemy_pos.y - y) ** 2 <= 2:
                             self._scout_found_symmetry = sym
                             break
                     else:

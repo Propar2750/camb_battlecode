@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from cambc import EntityType
 
+from pathfinding import dbg
 from constants import (
     _ENV_TO_TERRAIN, _ETYPE_TO_CODE, _DIRECTION_TO_DELTA,
     T_ORE_TI, E_NONE, E_CORE, ENEMY_OFFSET,
@@ -137,17 +138,24 @@ class LocalMapMixin:
                 # Detect enemy core position and derive symmetry
                 if code == E_CORE + ENEMY_OFFSET and self.enemy_core_pos is None:
                     self.enemy_core_pos = (epos.x, epos.y)
+                    dbg(f"[R{ct.get_current_round()}] enemy_core_pos set via VISION: {self.enemy_core_pos}")
                     # Derive symmetry from positions (core uses _known_symmetry, bots use known_symmetry)
                     if self.core_pos is not None:
                         cx, cy = self.core_pos.x, self.core_pos.y
                         ex, ey = epos.x, epos.y
                         mw, mh = ct.get_map_width(), ct.get_map_height()
                         sym = 0
-                        if ex == mw - 1 - cx and ey == mh - 1 - cy:
+                        rot = (mw - 1 - cx, mh - 1 - cy)
+                        vert = (cx, mh - 1 - cy)
+                        horiz = (mw - 1 - cx, cy)
+                        d_rot = (ex - rot[0]) ** 2 + (ey - rot[1]) ** 2
+                        d_vert = (ex - vert[0]) ** 2 + (ey - vert[1]) ** 2
+                        d_horiz = (ex - horiz[0]) ** 2 + (ey - horiz[1]) ** 2
+                        if d_rot <= 2:
                             sym = SYM_ROTATION
-                        elif ex == cx and ey == mh - 1 - cy:
+                        elif d_vert <= 2:
                             sym = SYM_VERTICAL
-                        elif ex == mw - 1 - cx and ey == cy:
+                        elif d_horiz <= 2:
                             sym = SYM_HORIZONTAL
                         if sym != 0:
                             if self.known_symmetry == 0:

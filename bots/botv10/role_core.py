@@ -115,7 +115,7 @@ class CoreMixin:
             self.spawn_queue.append(ROLE_FOUNDRY_BUILDER)
 
         # Attack squad (requires known symmetry) — ambush first, then support, then leader
-        if ti > ATTACKER_TI_THRESHOLD and current_round > ATTACKER_ROUND_THRESHOLD and self._known_symmetry != 0:
+        if ti > ATTACKER_TI_THRESHOLD and current_round > ATTACKER_ROUND_THRESHOLD and self._bulletin_has_symmetry:
             if self.num_attack_ambush_spawned < MAX_ATTACK_AMBUSH:
                 needed = MAX_ATTACK_AMBUSH - self.num_attack_ambush_spawned
                 self.spawn_queue.extend([ROLE_ATTACK_AMBUSH] * needed)
@@ -203,9 +203,7 @@ class CoreMixin:
                 if sym != 0:
                     self._bulletin_has_symmetry = True
                     if self._known_symmetry == 0:
-                        role_bits = val & 0b1111
-                        if role_bits == 0:
-                            self._known_symmetry = sym
+                        self._known_symmetry = sym
 
         # --- Detect raw axionite on nearby conveyors ---
         self._detect_raw_axionite(ct)

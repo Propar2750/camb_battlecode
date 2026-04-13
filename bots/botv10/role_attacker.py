@@ -324,6 +324,8 @@ class AttackerMixin:
         # First call: compute enemy core position
         if self.enemy_core_pos is None:
             self._ensure_enemy_core(ct)
+        if self.enemy_core_pos is None:
+            return
 
         ecx, ecy = self.enemy_core_pos
 
