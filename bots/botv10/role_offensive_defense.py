@@ -135,6 +135,13 @@ class OffensiveDefenseMixin:
                     feed_targets.add(out)
         active.update(feed_targets)
 
+        # Exclude the 3x3 core tiles — conveyors feed into core but we can't build there
+        if self.core_pos is not None:
+            cx, cy = self.core_pos.x, self.core_pos.y
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    active.discard((cx + dx, cy + dy))
+
         return active
 
     def _scan_visible_enemies(self, ct: Controller):
@@ -199,6 +206,13 @@ class OffensiveDefenseMixin:
                     # If we already have a closer tile, no point checking farther ones
                     if best is not None and tile_dist >= best[0]:
                         break
+                    # Skip tiles occupied by enemies (buildings or units)
+                    ecode = self.entity_map.get((tx, ty), 0)
+                    if ecode > ENEMY_OFFSET:
+                        continue
+                    ucode = self.temp_entity_map.get((tx, ty), 0)
+                    if ucode > ENEMY_OFFSET:
+                        continue
                     # Range check: sentinel can fire at r²≤32
                     if (tx - ex) ** 2 + (ty - ey) ** 2 > _SENTINEL_RANGE_SQ:
                         continue
@@ -256,6 +270,16 @@ class OffensiveDefenseMixin:
         if self._odef_phase == "navigate":
             dist_sq = (px - tx) ** 2 + (py - ty) ** 2
             if dist_sq <= 2:
+                # Check for enemy on target tile — abort and retarget
+                target_pos = Position(tx, ty)
+                bid = ct.get_tile_building_id(target_pos)
+                if bid is not None and ct.get_team(bid) != ct.get_team():
+                    self._odef_phase = None
+                    return None
+                uid = ct.get_tile_builder_bot_id(target_pos)
+                if uid is not None and ct.get_team(uid) != ct.get_team():
+                    self._odef_phase = None
+                    return None
                 # Adjacent — transition to destroy phase
                 self._odef_phase = "destroy_and_build"
                 self._odef_nav_stuck = 0
@@ -301,6 +325,16 @@ class OffensiveDefenseMixin:
             if dist_sq > 2:
                 self._odef_phase = "navigate"
                 return False
+
+            # Check for enemy on target tile — abort and retarget
+            bid_check = ct.get_tile_building_id(target_pos)
+            if bid_check is not None and ct.get_team(bid_check) != ct.get_team():
+                self._odef_phase = None
+                return None
+            uid_check = ct.get_tile_builder_bot_id(target_pos)
+            if uid_check is not None and ct.get_team(uid_check) != ct.get_team():
+                self._odef_phase = None
+                return None
 
             # Store conveyor info before destroying — but only if we haven't
             # already stored it (reorient reuses the same tile with our sentinel)

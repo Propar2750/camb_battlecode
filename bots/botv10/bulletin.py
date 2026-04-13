@@ -100,8 +100,9 @@ class BulletinMixin:
         if self.bulletin_tile is not None and ct.is_in_vision(self.bulletin_tile):
             bid = ct.get_tile_building_id(self.bulletin_tile)
             if bid is not None:
-                if (ct.get_entity_type(bid) == EntityType.MARKER
-                        and ct.get_team(bid) == ct.get_team()):
+                etype = ct.get_entity_type(bid)
+                team_match = ct.get_team(bid) == ct.get_team()
+                if etype == EntityType.MARKER and team_match:
                     value = ct.get_marker_value(bid)
                     role = value & 0b1111
                     sym = (value >> 4) & 0b11
