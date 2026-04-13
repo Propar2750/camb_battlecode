@@ -546,7 +546,18 @@ class OffensiveDefenseMixin:
                 # Tile is empty — ready to build
                 self._odef_phase = "restore_build"
             elif ct.get_team(bid) == ct.get_team():
-                # Friendly building (our sentinel, etc.) — destroy instantly
+                # Don't destroy sentinel until we can afford the replacement
+                if etype == EntityType.BRIDGE:
+                    ti_cost, ax_cost = ct.get_bridge_cost()
+                elif etype == EntityType.SPLITTER:
+                    ti_cost, ax_cost = ct.get_splitter_cost()
+                elif etype == EntityType.ARMOURED_CONVEYOR:
+                    ti_cost, ax_cost = ct.get_armoured_conveyor_cost()
+                else:
+                    ti_cost, ax_cost = ct.get_conveyor_cost()
+                ti, ax = ct.get_global_resources()
+                if ti < ti_cost or ax < ax_cost:
+                    return "progress"  # wait for funds
                 if ct.can_destroy(target_pos):
                     ct.destroy(target_pos)
                 self._odef_phase = "restore_build"
