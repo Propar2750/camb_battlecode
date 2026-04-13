@@ -167,6 +167,44 @@ class OffensiveDefenseMixin:
 
         return enemy_bots, enemy_turrets
 
+    def _find_non_blocking_dir(self, ct: Controller, tx: int, ty: int,
+                               ex: int, ey: int, default_dir):
+        """Return a sentinel direction that covers the enemy but doesn't block ammo.
+
+        Only adjusts direction if default_dir would block ALL feed sources.
+        Returns None to signal the caller should retarget (no feeders = stale
+        data, or no valid direction exists).
+        """
+        feed_sources = self.conv_reverse.get((tx, ty), set())
+        if not feed_sources:
+            return None  # no feeders = stale data, retarget entirely
+
+        feed_dirs = set()
+        for sx, sy in feed_sources:
+            feed_dirs.add(Position(tx, ty).direction_to(Position(sx, sy)))
+
+        if default_dir not in feed_dirs:
+            return default_dir  # doesn't block any feeder
+
+        # Does default_dir block ALL feeders, or just some?
+        unblocked = feed_dirs - {default_dir}
+        if unblocked:
+            return default_dir  # still has other feeders, fine
+
+        # default_dir blocks the ONLY feeder — try alternatives.
+        # Perpendicular directions work well: the sentinel's 3-wide corridor
+        # covers nearby enemies even sideways.
+        tile_pos = Position(tx, ty)
+        enemy_pos = Position(ex, ey)
+
+        for d in DIRECTIONS:
+            if d == default_dir:
+                continue
+            if ct.can_fire_from(tile_pos, d, EntityType.SENTINEL, enemy_pos):
+                return d
+
+        return None  # no direction works, retarget
+
     def _find_best_sentinel_placement(self, ct: Controller, active_tiles: set):
         """Find the best active tile to destroy and replace with a sentinel.
 
@@ -216,12 +254,13 @@ class OffensiveDefenseMixin:
                     # Range check: sentinel can fire at r²≤32
                     if (tx - ex) ** 2 + (ty - ey) ** 2 > _SENTINEL_RANGE_SQ:
                         continue
-                    # Direction from tile to enemy
-                    tile_pos = Position(tx, ty)
-                    enemy_pos = Position(ex, ey)
-                    d = tile_pos.direction_to(enemy_pos)
+                    # Direction from tile to enemy (ammo-safe)
+                    d = Position(tx, ty).direction_to(Position(ex, ey))
                     if d == Direction.CENTRE:
                         continue  # same tile, can't target
+                    d = self._find_non_blocking_dir(ct, tx, ty, ex, ey, d)
+                    if d is None:
+                        continue  # no valid direction or stale data
                     best = (tile_dist, (tx, ty), d, (ex, ey))
                     break  # sorted by distance, first valid = closest
             if best is not None:
@@ -361,9 +400,14 @@ class OffensiveDefenseMixin:
                 return None
 
             # Derive fresh direction from target tile to current enemy position
+            # (ammo-safe: avoid blocking the only feeder)
             ex, ey = best_enemy
             fresh_dir = target_pos.direction_to(Position(ex, ey))
             if fresh_dir == Direction.CENTRE:
+                self._odef_phase = None
+                return None
+            fresh_dir = self._find_non_blocking_dir(ct, tx, ty, ex, ey, fresh_dir)
+            if fresh_dir is None:
                 self._odef_phase = None
                 return None
 

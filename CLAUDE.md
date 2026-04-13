@@ -28,6 +28,17 @@ cambc ladder
 cambc status
 ```
 
+## Debugging
+
+Use `print(..., file=sys.stderr)` to log debug output. The engine captures stdout (`ct.print()` goes to the replay), but stderr goes straight to the terminal so you can watch it live during `cambc run`. Remember to `import sys` at the top of the file.
+
+```python
+import sys
+
+def dbg(*args):
+    print(*args, file=sys.stderr)
+```
+
 ## Architecture
 
 - **`bots/`** -- Each subdirectory is a self-contained bot. A bot must have a `main.py` with a `Player` class exposing `def run(self, ct: Controller) -> None`.
