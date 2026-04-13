@@ -456,7 +456,9 @@ class FoundryBuilderMixin:
         nxt = self._astar_harness(pos.x, pos.y, cx, cy,
                                   self.terrain_map, self.entity_map,
                                   map_w, map_h, self.temp_entity_map)
-        if nxt and nxt is not False:
+        if nxt is False:
+            return  # A* still computing across rounds, wait
+        if nxt is not None:
             move_pos = Position(nxt[0], nxt[1])
             move_dir = pos.direction_to(move_pos)
             road_ti, _ = ct.get_road_cost()
