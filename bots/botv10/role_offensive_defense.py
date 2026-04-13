@@ -657,7 +657,7 @@ class OffensiveDefenseMixin:
             self._odef_roam_stuck = 0
             return
 
-        # Leash check: if too far from anchor (dist²>36), walk back
+        # Leash check: if too far from anchor (dist²>9), walk back
         anchor_dist_sq = (px - ax) ** 2 + (py - ay) ** 2
         if anchor_dist_sq > 9:
             self._odef_roam_target = None  # clear roam target
@@ -770,6 +770,16 @@ class OffensiveDefenseMixin:
             return
 
         # --- DEFAULT: scan for enemies and find placement ---
+
+        # If we still owe a conveyor restore (e.g. previous restore timed out),
+        # retry it before looking for new placements.
+        if self._odef_destroyed_info is not None:
+            self._odef_target = (self._odef_destroyed_info[0],
+                                 self._odef_destroyed_info[1])
+            self._odef_phase = "restore_navigate"
+            self._odef_nav_stuck = 0
+            return
+
         active_tiles = self._find_active_conveyor_tiles(ct)
         placement = self._find_best_sentinel_placement(ct, active_tiles)
 
