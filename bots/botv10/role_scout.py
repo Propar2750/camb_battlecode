@@ -168,7 +168,9 @@ class ScoutMixin:
         nxt = self._astar_harness(px, py, gx, gy,
                                   self.terrain_map, self.entity_map,
                                   map_w, map_h, self.temp_entity_map)
-        if nxt:
+        if nxt is False:
+            return  # A* still computing across rounds, wait
+        if nxt is not None:
             move_pos = Position(nxt[0], nxt[1])
             move_dir = pos.direction_to(move_pos)
             road_ti, _ = ct.get_road_cost()
@@ -177,7 +179,6 @@ class ScoutMixin:
             if ct.can_move(move_dir):
                 ct.move(move_dir)
         else:
-            # TODO: make sure you want to use this or not condition for fallback
             # A* truly failed (not just in progress) — random walk to get unstuck
             dirs = list(DIRECTIONS)
             random.shuffle(dirs)
