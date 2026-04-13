@@ -14,7 +14,6 @@ from constants import (
     E_NONE, E_BUILDER_BOT, E_CONVEYOR, E_ARMOURED_CONVEYOR, E_BRIDGE, E_ROAD, E_HARVESTER, E_MARKER,
     ENEMY_OFFSET,
     CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES,
-    SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
     ROLE_CONVEYOR_ATTACK,
 )
 from pathfinding import conveyor_astar, _get_core_adjacent_goals
@@ -56,7 +55,7 @@ class HarvesterMixin:
     init_dir: tuple
     known_symmetry: int
     bulletin_tile: Optional[Position]
-    _harv_enemy_core: Optional[tuple]
+    enemy_core_pos: Optional[tuple]
 
     def _astar_harness(self, sx: int, sy: int, gx: int, gy: int,
                        terrain_map: dict, entity_map: dict,
@@ -88,20 +87,7 @@ class HarvesterMixin:
         if sym != 0:
             self.known_symmetry = sym
 
-    def _harv_compute_enemy_core(self, ct: Controller):
-        """Derive enemy core position from known symmetry (or assume rotation)."""
-        map_w = ct.get_map_width()
-        map_h = ct.get_map_height()
-        cx, cy = self.core_pos.x, self.core_pos.y
-        sym = self.known_symmetry if self.known_symmetry != 0 else SYM_ROTATION
-        if sym == SYM_ROTATION:
-            self._harv_enemy_core = (map_w - 1 - cx, map_h - 1 - cy)
-        elif sym == SYM_VERTICAL:
-            self._harv_enemy_core = (cx, map_h - 1 - cy)
-        elif sym == SYM_HORIZONTAL:
-            self._harv_enemy_core = (map_w - 1 - cx, cy)
-        else:
-            self._harv_enemy_core = (map_w - 1 - cx, map_h - 1 - cy)
+    def _ensure_enemy_core(self, ct: Controller): ...
 
     # ------------------------------------------------------------------
     # Helpers
@@ -386,10 +372,9 @@ class HarvesterMixin:
 
         # --- Check if closer to enemy core than friendly → switch role ---
         self._harv_refresh_symmetry(ct)
-        if self._harv_enemy_core is None:
-            self._harv_compute_enemy_core(ct)
-        if self._harv_enemy_core is not None:
-            ex, ey = self._harv_enemy_core
+        self._ensure_enemy_core(ct)
+        if self.enemy_core_pos is not None:
+            ex, ey = self.enemy_core_pos
             dist_sq_enemy = (px - ex) ** 2 + (py - ey) ** 2
             dist_sq_friendly = (px - cx) ** 2 + (py - cy) ** 2
             if 4 * dist_sq_enemy < dist_sq_friendly:

@@ -11,6 +11,7 @@ from constants import (
     _ENV_TO_TERRAIN, _ETYPE_TO_CODE, _DIRECTION_TO_DELTA,
     T_ORE_TI, E_NONE, E_CORE, ENEMY_OFFSET,
     E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_BRIDGE,
+    SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
 )
 
 _CONV_CODES = frozenset((E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR))
@@ -35,6 +36,9 @@ class LocalMapMixin:
     goal: Optional[tuple]
     unreachable_tiles: set
     entity_type: object
+    enemy_core_pos: Optional[tuple]
+    known_symmetry: int
+    _known_symmetry: int
 
     def _update_local_map(self, ct):
         """Refresh local map from vision data. Terrain is write-once (only updates
@@ -130,6 +134,26 @@ class LocalMapMixin:
             epos = get_position(uid)
             # Cores are stationary and span 3x3 — store all 9 tiles permanently
             if code == E_CORE or code == E_CORE + ENEMY_OFFSET:
+                # Detect enemy core position and derive symmetry
+                if code == E_CORE + ENEMY_OFFSET and self.enemy_core_pos is None:
+                    self.enemy_core_pos = (epos.x, epos.y)
+                    # Derive symmetry from positions (core uses _known_symmetry, bots use known_symmetry)
+                    if self.core_pos is not None:
+                        cx, cy = self.core_pos.x, self.core_pos.y
+                        ex, ey = epos.x, epos.y
+                        mw, mh = ct.get_map_width(), ct.get_map_height()
+                        sym = 0
+                        if ex == mw - 1 - cx and ey == mh - 1 - cy:
+                            sym = SYM_ROTATION
+                        elif ex == cx and ey == mh - 1 - cy:
+                            sym = SYM_VERTICAL
+                        elif ex == mw - 1 - cx and ey == cy:
+                            sym = SYM_HORIZONTAL
+                        if sym != 0:
+                            if self.known_symmetry == 0:
+                                self.known_symmetry = sym
+                            if self._known_symmetry == 0:
+                                self._known_symmetry = sym
                 for dx in (-1, 0, 1):
                     for dy in (-1, 0, 1):
                         entity_map[(epos.x + dx, epos.y + dy)] = code

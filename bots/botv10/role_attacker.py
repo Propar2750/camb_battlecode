@@ -13,7 +13,6 @@ from constants import (
     _DIRECTION_TO_DELTA,
     E_NONE, E_CONVEYOR, E_ARMOURED_CONVEYOR, E_SPLITTER, E_BRIDGE,
     ENEMY_OFFSET,
-    SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
     ATTACKER_CORE_ARRIVAL_DIST_SQ,
 )
 
@@ -31,7 +30,7 @@ class AttackerMixin:
     temp_entity_map: dict
     _astar_saved: Optional[tuple]
     _intermediate_goal: Optional[tuple]
-    _atk_enemy_core: Optional[tuple]
+    enemy_core_pos: Optional[tuple]
     _atk_phase: str
     _atk_travel_goal: Optional[tuple]
     _atk_target: Optional[tuple]
@@ -44,20 +43,7 @@ class AttackerMixin:
                        map_w: int, map_h: int,
                        temp_entity_map: Optional[dict] = None) -> object: ...
 
-    def _compute_enemy_core(self, ct: Controller):
-        """Derive enemy core position from known symmetry (or assume rotation)."""
-        map_w = ct.get_map_width()
-        map_h = ct.get_map_height()
-        cx, cy = self.core_pos.x, self.core_pos.y
-        sym = self.known_symmetry if self.known_symmetry != 0 else SYM_ROTATION
-        if sym == SYM_ROTATION:
-            self._atk_enemy_core = (map_w - 1 - cx, map_h - 1 - cy)
-        elif sym == SYM_VERTICAL:
-            self._atk_enemy_core = (cx, map_h - 1 - cy)
-        elif sym == SYM_HORIZONTAL:
-            self._atk_enemy_core = (map_w - 1 - cx, cy)
-        else:
-            self._atk_enemy_core = (map_w - 1 - cx, map_h - 1 - cy)
+    def _ensure_enemy_core(self, ct: Controller): ...
 
     def _attacker_move_toward(self, ct: Controller, gx, gy):
         """Move toward (gx, gy) using A* with intermediate waypoints."""
@@ -84,7 +70,7 @@ class AttackerMixin:
         Never targets the 9 core tiles (dist² <= 2 from core centre).
         Picks the closest passable tile to the core outside that zone,
         breaking ties by distance to the attacker."""
-        ecx, ecy = self._atk_enemy_core
+        ecx, ecy = self.enemy_core_pos
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
         impass_t = _IMPASSABLE_TERRAIN
@@ -265,7 +251,7 @@ class AttackerMixin:
     def _attacker_circle_enemy_core(self, ct: Controller, px, py):
         """Circle around the enemy core to gain vision and find conveyors.
         Uses waypoints at roughly dist²=9-25 from the enemy core, rotating clockwise."""
-        ecx, ecy = self._atk_enemy_core
+        ecx, ecy = self.enemy_core_pos
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
 
@@ -336,10 +322,10 @@ class AttackerMixin:
         cur_round = ct.get_current_round()
 
         # First call: compute enemy core position
-        if self._atk_enemy_core is None:
-            self._compute_enemy_core(ct)
+        if self.enemy_core_pos is None:
+            self._ensure_enemy_core(ct)
 
-        ecx, ecy = self._atk_enemy_core
+        ecx, ecy = self.enemy_core_pos
 
         # --- TRAVEL phase: move toward enemy core ---
         if self._atk_phase == "travel":

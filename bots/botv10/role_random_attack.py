@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 from cambc import Controller
 
 from constants import (
-    SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
     _CARDINAL_DELTAS, _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
     E_HARVESTER, ENEMY_OFFSET, T_ORE_TI,
 )
@@ -23,24 +22,11 @@ class RandomAttackMixin:
 
     core_pos: Optional[Position]
     known_symmetry: int
-    _ra_enemy_core: Optional[tuple]
+    enemy_core_pos: Optional[tuple]
     entity_map: dict
     terrain_map: dict
 
-    def _ra_compute_enemy_core(self, ct: Controller):
-        """Derive enemy core position from known symmetry (or assume rotation)."""
-        map_w = ct.get_map_width()
-        map_h = ct.get_map_height()
-        cx, cy = self.core_pos.x, self.core_pos.y
-        sym = self.known_symmetry if self.known_symmetry != 0 else SYM_ROTATION
-        if sym == SYM_ROTATION:
-            self._ra_enemy_core = (map_w - 1 - cx, map_h - 1 - cy)
-        elif sym == SYM_VERTICAL:
-            self._ra_enemy_core = (cx, map_h - 1 - cy)
-        elif sym == SYM_HORIZONTAL:
-            self._ra_enemy_core = (map_w - 1 - cx, cy)
-        else:
-            self._ra_enemy_core = (map_w - 1 - cx, map_h - 1 - cy)
+    def _ensure_enemy_core(self, ct: Controller): ...
 
     def _ra_is_valid_target(self, x, y):
         """Check if a Ti ore tile is a valid target for sentinel placement.

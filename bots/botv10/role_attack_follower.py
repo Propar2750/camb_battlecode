@@ -19,7 +19,6 @@ from cambc import Controller, EntityType, Position
 
 from constants import (
     ROLE_ATTACKER, ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT,
-    SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
     _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
     ENEMY_OFFSET, E_NONE, E_ROAD, E_BARRIER,
     E_CONVEYOR, E_ARMOURED_CONVEYOR, E_SPLITTER, E_BRIDGE,
@@ -133,21 +132,7 @@ class AttackFollowerMixin:
     # Phase 2: Follow leader
     # ------------------------------------------------------------------
 
-    def _afol_compute_enemy_core(self, ct: Controller):
-        """Derive enemy core position from known symmetry (fallback destination)."""
-        if self._afol_enemy_core is not None:
-            return
-        cx, cy = self.core_pos.x, self.core_pos.y
-        w, h = ct.get_map_width(), ct.get_map_height()
-        sym = self.known_symmetry if self.known_symmetry != 0 else SYM_ROTATION
-        if sym == SYM_ROTATION:
-            self._afol_enemy_core = (w - 1 - cx, h - 1 - cy)
-        elif sym == SYM_VERTICAL:
-            self._afol_enemy_core = (cx, h - 1 - cy)
-        elif sym == SYM_HORIZONTAL:
-            self._afol_enemy_core = (w - 1 - cx, cy)
-        else:
-            self._afol_enemy_core = (w - 1 - cx, h - 1 - cy)
+    def _ensure_enemy_core(self, ct: Controller): ...
 
     def _afol_check_attack_begun(self, ct: Controller):
         """Check if leader has started attacking an enemy conveyor.
@@ -214,7 +199,7 @@ class AttackFollowerMixin:
         if self._afol_check_attack_begun(ct):
             self._afol_phase = 3
             self._astar_saved = None
-            self._afol_compute_enemy_core(ct)
+            self._ensure_enemy_core(ct)
             role_name = "AMBUSH" if self.role == ROLE_ATTACK_AMBUSH else "SUPPORT"
             print(f"FOLLOWER ({role_name}): attack begun detected!", file=sys.stderr)
             ct.draw_indicator_dot(pos, 255, 0, 255)  # magenta dot = attack detected
@@ -250,8 +235,8 @@ class AttackFollowerMixin:
                     return
 
             # Circle around enemy base to search for leader
-            self._afol_compute_enemy_core(ct)
-            if self._afol_enemy_core is not None:
+            self._ensure_enemy_core(ct)
+            if self.enemy_core_pos is not None:
                 self._afol_circle_enemy_base(ct, px, py)
 
     def _afol_pick_behind_leader(self, ct: Controller, px, py, lx, ly):
@@ -288,7 +273,7 @@ class AttackFollowerMixin:
     def _afol_circle_enemy_base(self, ct: Controller, px, py):
         """Circle around the enemy core to search for the leader.
         Uses waypoints at roughly dist²=9-25 from the enemy core, rotating clockwise."""
-        ecx, ecy = self._afol_enemy_core
+        ecx, ecy = self.enemy_core_pos
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
 
@@ -423,7 +408,7 @@ class AttackFollowerMixin:
         committed to its current target and will not re-pick."""
         pos = ct.get_position()
         px, py = pos.x, pos.y
-        ecx, ecy = self._afol_enemy_core
+        ecx, ecy = self.enemy_core_pos
 
         # --- Validate current target if locked ---
         if self._afol_ambush_destroying and self._afol_ambush_target is not None:

@@ -114,3 +114,21 @@ class BulletinMixin:
 
         # Fallback — no readable bulletin
         self.role = ROLE_HARVESTER
+
+    def _try_propagate_symmetry(self, ct: Controller):
+        """If we know symmetry and the bulletin marker doesn't, rewrite it with symmetry bits."""
+        if self.known_symmetry == 0 or self.bulletin_tile is None:
+            return
+        if not ct.is_in_vision(self.bulletin_tile):
+            return
+        bid = ct.get_tile_building_id(self.bulletin_tile)
+        if bid is None:
+            return
+        if ct.get_entity_type(bid) != EntityType.MARKER or ct.get_team(bid) != ct.get_team():
+            return
+        value = ct.get_marker_value(bid)
+        if (value >> 4) & 0b11 != 0:
+            return  # already has symmetry
+        new_value = (self.known_symmetry << 4) | (value & 0b1111)
+        if ct.can_place_marker(self.bulletin_tile):
+            ct.place_marker(self.bulletin_tile, new_value)

@@ -70,7 +70,7 @@ class Player(
         self.num_random_attackers_spawned = 0
         self.num_attack_ambush_spawned = 0
         self.num_attack_support_spawned = 0
-        self._ra_enemy_core = None
+        self.enemy_core_pos = None    # (x, y) shared enemy core position (set by vision or symmetry)
         self._marker_guard_spawned = False
         self._detected_enemy_pos = None   # Position of enemy detected by core (for defender spawn direction)
         self._raw_ax_detected = False  # True when core sees raw axionite on nearby conveyors
@@ -125,7 +125,6 @@ class Player(
         self._afol_leader_spawning = False  # True once bulletin shows ROLE_ATTACKER (leader about to spawn)
         self._afol_known_bots = set()       # friendly builder bot IDs seen so far (to detect new spawns)
         self._afol_last_leader_pos = None  # (x, y) last seen leader position (for when leader leaves vision)
-        self._afol_enemy_core = None       # (x, y) enemy core position (fallback destination)
         self._afol_circle_idx = None       # index into circle waypoints when searching for lost leader
         self._afol_leader_still_count = 0  # rounds leader has been stationary on a conveyor
         self._afol_tracked_conv_id = None  # building ID of conveyor leader is standing on
@@ -134,8 +133,6 @@ class Player(
         self._afol_ambush_destroying = False  # True while standing on target tile destroying building
 
         # --- Attacker-only state ---
-        self._harv_enemy_core = None      # (x, y) computed enemy core position (harvester)
-        self._atk_enemy_core = None       # (x, y) computed enemy core position
         self._atk_phase = "travel"        # "travel" -> "attack" -> "attacking"
         self._atk_travel_goal = None      # (x, y) passable tile near enemy core
         self._atk_target = None           # (x, y) enemy conveyor/bridge to reach
@@ -278,6 +275,9 @@ class Player(
         # Fallback: if role wasn't read during init (e.g., bulletin not in vision)
         if self.role is None:
             self._read_bulletin(ct)
+
+        # Propagate symmetry to bulletin if we know it and the marker doesn't
+        self._try_propagate_symmetry(ct)
 
         # Debug: color dot per role
         if self.role is not None:

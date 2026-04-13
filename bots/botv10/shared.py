@@ -14,6 +14,7 @@ from constants import (
     GOAL_ARRIVAL_DIST_SQ,
     RESERVE_ROUND_THRESHOLD, RESERVE_MULTIPLIER,
     _CARDINAL_DELTAS, _ENEMY_TURRETS, _IMPASSABLE_ENTITIES,
+    SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
 )
 
 if TYPE_CHECKING:
@@ -35,6 +36,24 @@ class SharedBotMixin:
     _visited_tiles: set
     _recalc_goal: bool
     core_pos: Optional[object]
+    enemy_core_pos: Optional[tuple]
+    known_symmetry: int
+
+    def _ensure_enemy_core(self, ct: Controller):
+        """Set enemy_core_pos from symmetry if not already known (e.g. from vision)."""
+        if self.enemy_core_pos is not None:
+            return
+        cx, cy = self.core_pos.x, self.core_pos.y
+        w, h = ct.get_map_width(), ct.get_map_height()
+        sym = self.known_symmetry if self.known_symmetry != 0 else SYM_ROTATION
+        if sym == SYM_ROTATION:
+            self.enemy_core_pos = (w - 1 - cx, h - 1 - cy)
+        elif sym == SYM_VERTICAL:
+            self.enemy_core_pos = (cx, h - 1 - cy)
+        elif sym == SYM_HORIZONTAL:
+            self.enemy_core_pos = (w - 1 - cx, cy)
+        else:
+            self.enemy_core_pos = (w - 1 - cx, h - 1 - cy)
 
     def _check_ti_reserve(self, ct: Controller, cost_ti: int) -> bool:
         """Return True if spending cost_ti still leaves the defense reserve intact."""
