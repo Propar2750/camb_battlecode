@@ -145,10 +145,11 @@ class OffensiveDefenseMixin:
         return active
 
     def _scan_visible_enemies(self, ct: Controller):
-        """Scan vision for enemy bots and enemy turrets.
+        """Scan vision for enemy bots, turrets, conveyors, and barriers.
 
-        Returns (enemy_bots, enemy_turrets) where each is a list of (x, y).
-        Priority ordering: bots > turrets (caller uses list order).
+        Returns (enemy_bots, enemy_turrets, enemy_conveyors, enemy_barriers)
+        where each is a list of (x, y).
+        Priority ordering: bots > turrets > conveyors > barriers.
         """
         my_team = ct.get_team()
 
@@ -159,13 +160,22 @@ class OffensiveDefenseMixin:
                 enemy_bots.append((epos.x, epos.y))
 
         enemy_turrets = []
+        enemy_conveyors = []
+        enemy_barriers = []
         for bid in ct.get_nearby_buildings():
             if ct.get_team(bid) != my_team:
-                if ct.get_entity_type(bid) in _ENEMY_TURRET_ETYPES:
+                etype = ct.get_entity_type(bid)
+                if etype in _ENEMY_TURRET_ETYPES:
                     epos = ct.get_position(bid)
                     enemy_turrets.append((epos.x, epos.y))
+                elif etype in _CONVEYOR_ETYPES:
+                    epos = ct.get_position(bid)
+                    enemy_conveyors.append((epos.x, epos.y))
+                elif etype == EntityType.BARRIER:
+                    epos = ct.get_position(bid)
+                    enemy_barriers.append((epos.x, epos.y))
 
-        return enemy_bots, enemy_turrets
+        return enemy_bots, enemy_turrets, enemy_conveyors, enemy_barriers
 
     def _find_non_blocking_dir(self, ct: Controller, tx: int, ty: int,
                                ex: int, ey: int, default_dir):
@@ -219,9 +229,9 @@ class OffensiveDefenseMixin:
         if not active_tiles:
             return None
 
-        enemy_bots, enemy_turrets = self._scan_visible_enemies(ct)
+        enemy_bots, enemy_turrets, enemy_conveyors, enemy_barriers = self._scan_visible_enemies(ct)
 
-        if not enemy_bots and not enemy_turrets:
+        if not enemy_bots and not enemy_turrets and not enemy_conveyors and not enemy_barriers:
             return None
 
         pos = ct.get_position()
@@ -233,8 +243,8 @@ class OffensiveDefenseMixin:
             key=lambda t: (t[0] - bot_x) ** 2 + (t[1] - bot_y) ** 2
         )
 
-        # Search each priority group: bots first, then turrets
-        for enemy_group in (enemy_bots, enemy_turrets):
+        # Search each priority group: bots > turrets > conveyors > barriers
+        for enemy_group in (enemy_bots, enemy_turrets, enemy_conveyors, enemy_barriers):
             if not enemy_group:
                 continue
             best = None  # (dist_to_bot, (tx,ty), direction, (ex,ey))
@@ -272,13 +282,13 @@ class OffensiveDefenseMixin:
         """Rescan visible enemies and return the highest-priority one within
         sentinel range (r²≤32) of (tx, ty).
 
-        Priority: enemy bots > enemy turrets.
+        Priority: enemy bots > turrets > conveyors > barriers.
         Returns (ex, ey) or None.
         """
-        enemy_bots, enemy_turrets = self._scan_visible_enemies(ct)
+        enemy_bots, enemy_turrets, enemy_conveyors, enemy_barriers = self._scan_visible_enemies(ct)
 
-        # Check bots first (higher priority), then turrets
-        for group in (enemy_bots, enemy_turrets):
+        # Check each priority group in order
+        for group in (enemy_bots, enemy_turrets, enemy_conveyors, enemy_barriers):
             best = None
             best_dist = float('inf')
             for ex, ey in group:
