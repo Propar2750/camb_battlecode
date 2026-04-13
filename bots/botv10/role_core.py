@@ -59,6 +59,7 @@ class CoreMixin:
         self.core_pos = ct.get_position()
         self.my_team = ct.get_team()
         self.bulletin_tile = _pick_bulletin_tile(self.core_pos, ct)
+        self._bulletin_has_symmetry = False
 
         # Compute directional spawn order for initial harvesters.
         # H1 (the "odd one out") spawns opposite the bulletin tile.
@@ -95,7 +96,7 @@ class CoreMixin:
                 self.spawn_queue.append(ROLE_DEFENDER)
 
         # Scouts
-        if ti > SCOUT_TI_THRESHOLD and current_round > SCOUT_ROUND_THRESHOLD and self.num_scouts_spawned < MAX_SCOUTS:
+        if not self._bulletin_has_symmetry and ti > SCOUT_TI_THRESHOLD and current_round > SCOUT_ROUND_THRESHOLD and self.num_scouts_spawned < MAX_SCOUTS:
             needed = MAX_SCOUTS - self.num_scouts_spawned
             self.spawn_queue.extend([ROLE_SCOUT] * needed)
 
@@ -193,16 +194,18 @@ class CoreMixin:
         Round N+2: place next marker + spawn next bot.
         Bulletin encoding: (symmetry << 4) | role."""
         # Check bulletin for scout report (role bits = 0, symmetry bits set)
-        if self._known_symmetry == 0:
-            bid = ct.get_tile_building_id(self.bulletin_tile)
-            if bid is not None:
-                if (ct.get_entity_type(bid) == EntityType.MARKER
-                        and ct.get_team(bid) == ct.get_team()):
-                    val = ct.get_marker_value(bid)
-                    sym = (val >> 4) & 0b11
-                    role_bits = val & 0b1111
-                    if sym != 0 and role_bits == 0:
-                        self._known_symmetry = sym
+        bid = ct.get_tile_building_id(self.bulletin_tile)
+        if bid is not None:
+            if (ct.get_entity_type(bid) == EntityType.MARKER
+                    and ct.get_team(bid) == ct.get_team()):
+                val = ct.get_marker_value(bid)
+                sym = (val >> 4) & 0b11
+                if sym != 0:
+                    self._bulletin_has_symmetry = True
+                    if self._known_symmetry == 0:
+                        role_bits = val & 0b1111
+                        if role_bits == 0:
+                            self._known_symmetry = sym
 
         # --- Detect raw axionite on nearby conveyors ---
         self._detect_raw_axionite(ct)
