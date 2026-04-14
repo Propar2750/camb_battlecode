@@ -28,6 +28,7 @@ from role_sentinel import SentinelMixin
 from role_random_attack import RandomAttackMixin
 from role_attack_follower import AttackFollowerMixin
 from role_conveyor_attack import ConveyorAttackMixin
+from role_launcher import LauncherMixin
 from flow_measure import FlowMeasureMixin
 
 
@@ -50,6 +51,7 @@ class Player(
     RandomAttackMixin,
     AttackFollowerMixin,
     ConveyorAttackMixin,
+    LauncherMixin,
     FlowMeasureMixin,
 ):
     def __init__(self):
@@ -135,6 +137,11 @@ class Player(
         self._afol_tracked_conv_hp = None  # last known HP of that conveyor
         self._afol_ambush_target = None    # (x, y) tile currently trying to barrier
         self._afol_ambush_destroying = False  # True while standing on target tile destroying building
+        self._afol_leader_unseen = 0   # rounds leader not seen in phase 3
+        self._afol_leader_dead = False # True once leader confirmed dead
+        self._afol_launcher_target = None  # (x, y) chosen tile for launcher placement
+        self._afol_launcher_locked = False # True once target is picked, don't re-pick unless invalid
+        self._afol_no_launcher_tiles = None  # set of upstream tiles to avoid
 
         # --- Attacker-only state ---
         self._atk_phase = "travel"        # "travel" -> "attack" -> "attacking"
@@ -144,6 +151,8 @@ class Player(
         self._atk_stepoff_pos = None      # (x, y) tile we stepped off to after destroying
         self._atk_protected_tiles = set() # (x,y) upstream conveyors feeding our gunners
         self._atk_circle_idx = None       # index into circle waypoints when no conveyor found
+        self._atk_target_blocked_count = 0  # rounds target has been blocked by a temp entity
+        self._atk_travel_steps = 0        # steps moved during travel phase (for follower wait)
 
         # --- Scout-only state ---
         self._scout_candidates = []       # [(x, y, symmetry_code), ...]
@@ -185,6 +194,9 @@ class Player(
         # --- Defender state ---
         self._def_phase = None         # None, "heal_walk", "heal", "chase"
         self._def_heal_target = None   # (x, y) position of damaged friendly to heal
+
+        # --- Launcher state ---
+        self._launcher_core_pos = None  # (x, y) nearest core seen from launcher vision
 
         # --- Flow measurement state ---
         self._flow_target = None       # (x,y) conveyor tile to measure
@@ -232,7 +244,7 @@ class Player(
 
             # Read role immediately on spawn (before core can overwrite next round)
             self._read_bulletin(ct)
-            print(f"BOT [R{rnd}] spawned at ({bot_pos.x},{bot_pos.y}) core=({self.core_pos.x},{self.core_pos.y}) role={self.role} symmetry={self.known_symmetry} bulletin=({self.bulletin_tile.x},{self.bulletin_tile.y})", file=sys.stderr)
+            #print(f"BOT [R{rnd}] spawned at ({bot_pos.x},{bot_pos.y}) core=({self.core_pos.x},{self.core_pos.y}) role={self.role} symmetry={self.known_symmetry} bulletin=({self.bulletin_tile.x},{self.bulletin_tile.y})", file=sys.stderr)
 
     # ------------------------------------------------------------------
     # Entry point
@@ -257,6 +269,8 @@ class Player(
             self._run_gunner(ct)
         elif self.entity_type == EntityType.SENTINEL:
             self._run_sentinel(ct)
+        elif self.entity_type == EntityType.LAUNCHER:
+            self._run_launcher(ct)
 
     # ------------------------------------------------------------------
     # Bot dispatch
@@ -288,6 +302,12 @@ class Player(
 
         # Propagate symmetry to bulletin if we know it and the marker doesn't
         self._try_propagate_symmetry(ct)
+
+        # Self-heal: if HP critically low, heal before doing anything else
+        if ct.get_hp() <= 18:
+            my_pos = ct.get_position()
+            if ct.can_heal(my_pos):
+                ct.heal(my_pos)
 
         # Debug: color dot per role
         if self.role is not None:

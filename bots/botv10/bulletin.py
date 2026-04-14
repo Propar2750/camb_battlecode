@@ -101,32 +101,32 @@ class BulletinMixin:
         import sys
         rnd = ct.get_current_round()
         if self.bulletin_tile is None:
-            print(f"BULLETIN [R{rnd}] FAIL: bulletin_tile is None", file=sys.stderr)
+            #print(f"BULLETIN [R{rnd}] FAIL: bulletin_tile is None", file=sys.stderr)
             self.role = ROLE_HARVESTER
             return
         if not ct.is_in_vision(self.bulletin_tile):
-            print(f"BULLETIN [R{rnd}] FAIL: bulletin ({self.bulletin_tile.x},{self.bulletin_tile.y}) not in vision", file=sys.stderr)
+            #print(f"BULLETIN [R{rnd}] FAIL: bulletin ({self.bulletin_tile.x},{self.bulletin_tile.y}) not in vision", file=sys.stderr)
             self.role = ROLE_HARVESTER
             return
         bid = ct.get_tile_building_id(self.bulletin_tile)
         if bid is None:
-            print(f"BULLETIN [R{rnd}] FAIL: no building on bulletin tile ({self.bulletin_tile.x},{self.bulletin_tile.y})", file=sys.stderr)
+            #print(f"BULLETIN [R{rnd}] FAIL: no building on bulletin tile ({self.bulletin_tile.x},{self.bulletin_tile.y})", file=sys.stderr)
             self.role = ROLE_HARVESTER
             return
         etype = ct.get_entity_type(bid)
         team_match = ct.get_team(bid) == ct.get_team()
         if etype != EntityType.MARKER:
-            print(f"BULLETIN [R{rnd}] FAIL: building on bulletin is {etype}, not MARKER", file=sys.stderr)
+            #print(f"BULLETIN [R{rnd}] FAIL: building on bulletin is {etype}, not MARKER", file=sys.stderr)
             self.role = ROLE_HARVESTER
             return
         if not team_match:
-            print(f"BULLETIN [R{rnd}] FAIL: marker on bulletin is enemy team", file=sys.stderr)
+            #print(f"BULLETIN [R{rnd}] FAIL: marker on bulletin is enemy team", file=sys.stderr)
             self.role = ROLE_HARVESTER
             return
         value = ct.get_marker_value(bid)
         role = value & 0b1111
         sym = (value >> 4) & 0b11
-        print(f"BULLETIN [R{rnd}] READ: value={value} role={role} sym={sym}", file=sys.stderr)
+        #print(f"BULLETIN [R{rnd}] READ: value={value} role={role} sym={sym}", file=sys.stderr)
         if sym != 0:
             self.known_symmetry = sym
         if role in VALID_ROLES:
@@ -134,7 +134,7 @@ class BulletinMixin:
             return
 
         # Fallback — no readable bulletin
-        print(f"BULLETIN [R{rnd}] FAIL: role={role} not in VALID_ROLES, defaulting to HARVESTER", file=sys.stderr)
+        #print(f"BULLETIN [R{rnd}] FAIL: role={role} not in VALID_ROLES, defaulting to HARVESTER", file=sys.stderr)
         self.role = ROLE_HARVESTER
 
     def _refresh_symmetry(self, ct: Controller):

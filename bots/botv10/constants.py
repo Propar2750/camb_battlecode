@@ -65,8 +65,8 @@ MAX_RANDOM_ATTACKERS = 0
 RANDOM_ATTACK_TI_THRESHOLD = 1500
 RANDOM_ATTACK_ROUND_THRESHOLD = 200
 
-MAX_ATTACK_AMBUSH = 0              # ambush/decoy bots — draw fire, break conveyors, place sentinels
-MAX_ATTACK_SUPPORT = 0             # support bots — heal leader, place launchers
+MAX_ATTACK_AMBUSH = 2              # ambush/decoy bots — draw fire, break conveyors, place sentinels
+MAX_ATTACK_SUPPORT = 2             # support bots — heal leader, place launchers
 MAX_ATTACK_FOLLOWERS = MAX_ATTACK_AMBUSH + MAX_ATTACK_SUPPORT  # total followers before leader spawns
 
 ROLE_HARVESTER = 1
