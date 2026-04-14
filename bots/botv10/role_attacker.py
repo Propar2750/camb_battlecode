@@ -471,13 +471,9 @@ class AttackerMixin:
         # --- PLACING GUNNER phase ---
         if self._atk_phase == "placing_gunner":
             sx, sy = self._atk_stepoff_pos
-            gunner_target = Position(sx, sy)
-            dir_to_core = gunner_target.direction_to(Position(ecx, ecy))
-
-            # Try to place gunner
-            gunner_ti, _ = ct.get_gunner_cost()
-            if self._check_ti_reserve(ct, gunner_ti) and ct.can_build_gunner(gunner_target, dir_to_core):
-                ct.build_gunner(gunner_target, dir_to_core)
+            dir_to_core = Position(sx, sy).direction_to(Position(ecx, ecy))
+            result = self._execute_build(ct, "gunner", sx, sy, build_dir=dir_to_core)
+            if result is True:
                 self._trace_upstream_chain(ct, sx, sy)
                 self._trace_downstream_chain(ct, sx, sy)
                 self._atk_phase = "attack"
@@ -485,47 +481,10 @@ class AttackerMixin:
                 self._astar_saved = None
                 self._atk_destroyed = False
                 self._atk_stepoff_pos = None
-                return
-
-            # Can't place — check what's blocking
-            bid = ct.get_tile_building_id(gunner_target)
-            if bid is not None:
-                ecode = self.entity_map.get((sx, sy), E_NONE)
-                bid_team = ct.get_team(bid)
-                my_team = ct.get_team()
-
-                if ecode in _IMPASSABLE_ENTITIES:
-                    # Impassable entity (barrier, turret, etc.) — give up, find new conveyor
-                    self._atk_phase = "attack"
-                    self._atk_target = None
-                    self._astar_saved = None
-                    self._atk_destroyed = False
-                    self._atk_stepoff_pos = None
-                    return
-
-                if bid_team == my_team:
-                    # Friendly building (road, launcher, etc.) — destroy it from adjacent
-                    dist_sq = (px - sx) ** 2 + (py - sy) ** 2
-                    if dist_sq <= 2 and not (px == sx and py == sy):
-                        if ct.can_destroy(gunner_target):
-                            ct.destroy(gunner_target)
-                    return
-
-                # Enemy building (road, conveyor, etc.) — walk on, fire, step off
-                on_it = (px == sx and py == sy)
-                if on_it:
-                    if ct.can_fire(pos):
-                        ct.fire(pos)
-                    return
-                dist_sq = (px - sx) ** 2 + (py - sy) ** 2
-                if dist_sq <= 2:
-                    move_dir = pos.direction_to(gunner_target)
-                    if ct.can_build_road(gunner_target):
-                        ct.build_road(gunner_target)
-                    if ct.can_move(move_dir):
-                        ct.move(move_dir)
-                    return
-                self._attacker_move_toward(ct, sx, sy)
-                return
-
-            # No building but can't place gunner — maybe Ti reserve or cooldown, just wait
+            elif result is None:
+                self._atk_phase = "attack"
+                self._atk_target = None
+                self._astar_saved = None
+                self._atk_destroyed = False
+                self._atk_stepoff_pos = None
+            return

@@ -486,49 +486,15 @@ class AttackFollowerMixin:
         ct.draw_indicator_line(pos, target_pos, 255, 0, 0)
         ct.draw_indicator_dot(target_pos, 255, 0, 0)
 
-        on_target = (px == atx and py == aty)
-
-        # --- ON the target tile ---
-        if on_target:
-            bid = ct.get_tile_building_id(pos)
-            if bid is not None:
-                # Building still here — destroy it
-                if ct.can_fire(pos):
-                    ct.fire(pos)
-                    #print(f"AMBUSH: destroying at ({atx},{aty})", file=sys.stderr)
-                return
-            # Tile is clear — wait until we can afford barrier before stepping off
-            barrier_ti, _ = ct.get_barrier_cost()
-            ti, _ = ct.get_global_resources()
-            if ct.get_action_cooldown() != 0 or ti < barrier_ti:
-                return  # wait until ready
-            for d in DIRECTIONS:
-                if ct.can_move(d):
-                    ct.move(d)
-                    return
-            return  # can't move, retry next round
-
-        # --- Adjacent or nearby: try to build barrier ---
-        if ct.can_build_barrier(target_pos):
-            ct.build_barrier(target_pos)
-            #print(f"AMBUSH: placed barrier at ({atx},{aty})", file=sys.stderr)
-            self._afol_ambush_destroying = False  # unlock, pick next
+        result = self._execute_build(ct, "barrier", atx, aty)
+        if result is True:
+            self._afol_ambush_destroying = False
             self._afol_ambush_target = None
             self._astar_saved = None
-            return
-
-        # --- Navigate onto the target tile ---
-        # When adjacent, build road + direct move to avoid A* edge cases
-        dist_sq = (px - atx) ** 2 + (py - aty) ** 2
-        if dist_sq <= 2:
-            move_dir = pos.direction_to(target_pos)
-            if ct.can_build_road(target_pos):
-                ct.build_road(target_pos)
-            if ct.can_move(move_dir):
-                ct.move(move_dir)
-            return
-
-        self._afol_move_toward(ct, atx, aty)
+        elif result is None:
+            self._afol_ambush_destroying = False
+            self._afol_ambush_target = None
+            self._astar_saved = None
 
     # ------------------------------------------------------------------
     # Phase 3: Support — heal leader and ambush bots
@@ -802,68 +768,18 @@ class AttackFollowerMixin:
                     print(f"SUPPORT: LOCKED launcher tile ({self._afol_launcher_target[0]},{self._afol_launcher_target[1]})", file=sys.stderr)
 
                 atx, aty = self._afol_launcher_target
-                target_pos = Position(atx, aty)
-                dist_sq = (px - atx) ** 2 + (py - aty) ** 2
-                on_target = (px == atx and py == aty)
 
-                ct.draw_indicator_dot(target_pos, 255, 165, 0)  # orange
+                ct.draw_indicator_dot(Position(atx, aty), 255, 165, 0)  # orange
 
-                # --- Step 1: ON the target tile ---
-                if on_target:
-                    bid = ct.get_tile_building_id(pos)
-                    if bid is not None:
-                        if ct.get_team(bid) == ct.get_team():
-                            # Friendly building — step off first, destroy from adjacent next turn
-                            for d in DIRECTIONS:
-                                if ct.can_move(d):
-                                    ct.move(d)
-                                    return
-                            return
-                        # Enemy building — fire to destroy
-                        print(f"SUPPORT: on target ({atx},{aty}), firing at enemy building", file=sys.stderr)
-                        if ct.can_fire(pos):
-                            ct.fire(pos)
-                        return
-                    # Tile is clear — wait until we can afford launcher before stepping off
-                    launcher_ti, _ = ct.get_launcher_cost()
-                    ti, _ = ct.get_global_resources()
-                    if ct.get_action_cooldown() != 0 or ti < launcher_ti:
-                        return  # wait until ready
-                    for d in DIRECTIONS:
-                        step_pos = pos.add(d)
-                        if ct.can_build_road(step_pos):
-                            ct.build_road(step_pos)
-                        if ct.can_move(d):
-                            ct.move(d)
-                            return
-                    return  # stuck, retry
-
-                # --- Step 2: Try to build launcher from current position ---
-                if ct.can_build_launcher(target_pos):
-                    ct.build_launcher(target_pos)
+                result = self._execute_build(ct, "launcher", atx, aty)
+                if result is True:
                     print(f"SUPPORT: placed launcher at ({atx},{aty})", file=sys.stderr)
                     self._afol_launcher_target = None
                     self._afol_launcher_locked = False
-                    return
-
-                # --- Step 3: Try to destroy friendly building from adjacent ---
-                if dist_sq <= 2:
-                    if ct.can_destroy(target_pos):
-                        ct.destroy(target_pos)
-                        return
-
-                # --- Step 4: Navigate onto target (to fire at enemy building) ---
-                if dist_sq <= 2:
-                    move_dir = pos.direction_to(target_pos)
-                    if ct.can_build_road(target_pos):
-                        ct.build_road(target_pos)
-                    if ct.can_move(move_dir):
-                        ct.move(move_dir)
-                    return
-
-                # --- Step 5: Far — A* navigate closer ---
-                print(f"SUPPORT: navigating to launcher target ({atx},{aty}), dist²={dist_sq}", file=sys.stderr)
-                self._afol_move_toward(ct, atx, aty)
+                elif result is None:
+                    print(f"SUPPORT: launcher target ({atx},{aty}) unreachable", file=sys.stderr)
+                    self._afol_launcher_target = None
+                    self._afol_launcher_locked = False
                 return
 
             if amb_id is not None and amb_hp < 36:
