@@ -452,6 +452,18 @@ class HarvesterMixin:
         ddy = next_y - py
         conv_dir = _DELTA_TO_DIRECTION.get((ddx, ddy))
 
+        # --- Check if next conveyor tile is closer to enemy core → switch role ---
+        if conv_dir is not None and self.role not in (ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER):
+            self._ensure_enemy_core(ct)
+            if self.enemy_core_pos is not None:
+                ex, ey = self.enemy_core_pos
+                dist_sq_enemy = (next_x - ex) ** 2 + (next_y - ey) ** 2
+                dist_sq_friendly = (next_x - cx) ** 2 + (next_y - cy) ** 2
+                if 4 * dist_sq_enemy < dist_sq_friendly:
+                    self.role = ROLE_CONVEYOR_ATTACK
+                    self._reset_conveyor_state()
+                    return
+
         # --- Reject merge if our direction is opposite to the target conveyor ---
         if conv_dir is not None and (next_x, next_y) not in self._my_chain_tiles:
             merge_ent = self.entity_map.get((next_x, next_y), E_NONE)
@@ -484,17 +496,6 @@ class HarvesterMixin:
         cur_ent = self.entity_map.get((px, py), E_NONE)
         needs_build = cur_ent not in (E_CONVEYOR, E_BRIDGE)
         if needs_build and conv_dir is not None:
-            # --- Check if next conveyor tile is closer to enemy core → switch role ---
-            if self.role not in (ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER):
-                self._ensure_enemy_core(ct)
-                if self.enemy_core_pos is not None:
-                    ex, ey = self.enemy_core_pos
-                    dist_sq_enemy = (next_x - ex) ** 2 + (next_y - ey) ** 2
-                    dist_sq_friendly = (next_x - cx) ** 2 + (next_y - cy) ** 2
-                    if 4 * dist_sq_enemy < dist_sq_friendly:
-                        self.role = ROLE_CONVEYOR_ATTACK
-                        self._reset_conveyor_state()
-                        return
             my_pos = Position(px, py)
             # Clear existing building first (enemy markers can be built over)
             if cur_ent != E_NONE:
