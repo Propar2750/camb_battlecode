@@ -15,7 +15,7 @@ _ENEMY_CONVEYOR_ETYPES = frozenset((
 
 class SentinelMixin:
     """Mixin for sentinel turret: fire at enemies with priority
-    bots > turrets > conveyors > barriers."""
+    bots > core > turrets > conveyors > barriers."""
 
     def _run_sentinel(self, ct: Controller):
         """Sentinel: scan for enemies, fire at highest-priority target.
@@ -52,7 +52,10 @@ class SentinelMixin:
             ct.fire(best_bot)
             return
 
-        # Single pass over buildings: classify into turrets, conveyors, barriers
+        # Single pass over buildings: classify into core, turrets, conveyors, barriers
+        best_core = None
+        best_core_id = None
+        best_core_dist = float('inf')
         best_turret = None
         best_turret_id = None
         best_turret_dist = float('inf')
@@ -67,7 +70,12 @@ class SentinelMixin:
                 etype = ct.get_entity_type(bid)
                 epos = ct.get_position(bid)
                 d = pos.distance_squared(epos)
-                if etype in _ENEMY_TURRET_ETYPES:
+                if etype == EntityType.CORE:
+                    if d < best_core_dist:
+                        best_core_dist = d
+                        best_core = epos
+                        best_core_id = bid
+                elif etype in _ENEMY_TURRET_ETYPES:
                     if d < best_turret_dist:
                         best_turret_dist = d
                         best_turret = epos
@@ -83,19 +91,25 @@ class SentinelMixin:
                         best_barrier = epos
                         best_barrier_id = bid
 
-        # Priority 2: enemy turrets
+        # Priority 2: enemy core
+        if best_core is not None and ct.can_fire(best_core):
+            self._sentinel_target_id = best_core_id
+            ct.fire(best_core)
+            return
+
+        # Priority 3: enemy turrets
         if best_turret is not None and ct.can_fire(best_turret):
             self._sentinel_target_id = best_turret_id
             ct.fire(best_turret)
             return
 
-        # Priority 3: enemy conveyors/bridges/splitters
+        # Priority 4: enemy conveyors/bridges/splitters
         if best_conveyor is not None and ct.can_fire(best_conveyor):
             self._sentinel_target_id = best_conveyor_id
             ct.fire(best_conveyor)
             return
 
-        # Priority 4: enemy barriers
+        # Priority 5: enemy barriers
         if best_barrier is not None and ct.can_fire(best_barrier):
             self._sentinel_target_id = best_barrier_id
             ct.fire(best_barrier)
