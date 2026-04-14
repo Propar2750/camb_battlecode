@@ -102,8 +102,12 @@ class FoundryBuilderMixin:
 
         Returns the splitter primary output Direction, or None."""
         my_team = ct.get_team()
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
         for dx, dy in _CARDINAL_DELTAS:
             nx, ny = tx + dx, ty + dy
+            if nx < 0 or ny < 0 or nx >= map_w or ny >= map_h:
+                continue
             npos = Position(nx, ny)
             if not ct.is_in_vision(npos):
                 continue

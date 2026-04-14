@@ -14,7 +14,7 @@ from constants import (
     E_NONE, E_BUILDER_BOT, E_CONVEYOR, E_ARMOURED_CONVEYOR, E_BRIDGE, E_ROAD, E_HARVESTER, E_MARKER,
     ENEMY_OFFSET,
     CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES,
-    ROLE_CONVEYOR_ATTACK,
+    ROLE_CONVEYOR_ATTACK, ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER,
 )
 from pathfinding import conveyor_astar, _get_core_adjacent_goals
 
@@ -485,15 +485,16 @@ class HarvesterMixin:
         needs_build = cur_ent not in (E_CONVEYOR, E_BRIDGE)
         if needs_build and conv_dir is not None:
             # --- Check if next conveyor tile is closer to enemy core → switch role ---
-            self._ensure_enemy_core(ct)
-            if self.enemy_core_pos is not None:
-                ex, ey = self.enemy_core_pos
-                dist_sq_enemy = (next_x - ex) ** 2 + (next_y - ey) ** 2
-                dist_sq_friendly = (next_x - cx) ** 2 + (next_y - cy) ** 2
-                if 4 * dist_sq_enemy < dist_sq_friendly:
-                    self.role = ROLE_CONVEYOR_ATTACK
-                    self._reset_conveyor_state()
-                    return
+            if self.role not in (ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER):
+                self._ensure_enemy_core(ct)
+                if self.enemy_core_pos is not None:
+                    ex, ey = self.enemy_core_pos
+                    dist_sq_enemy = (next_x - ex) ** 2 + (next_y - ey) ** 2
+                    dist_sq_friendly = (next_x - cx) ** 2 + (next_y - cy) ** 2
+                    if 4 * dist_sq_enemy < dist_sq_friendly:
+                        self.role = ROLE_CONVEYOR_ATTACK
+                        self._reset_conveyor_state()
+                        return
             my_pos = Position(px, py)
             # Clear existing building first (enemy markers can be built over)
             if cur_ent != E_NONE:
