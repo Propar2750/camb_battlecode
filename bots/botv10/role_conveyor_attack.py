@@ -7,6 +7,7 @@ from cambc import Controller, Position
 
 from constants import (
     _CARDINAL_DELTAS, _DELTA_TO_DIRECTION, _CONV_IMPASSABLE,
+    DIRECTIONS,
     EDGE_CONVEYOR, EDGE_BRIDGE,
     T_UNKNOWN, T_WALL,
     E_NONE, E_CONVEYOR, E_ARMOURED_CONVEYOR, E_BRIDGE, E_ROAD, E_MARKER,
@@ -123,15 +124,43 @@ class ConveyorAttackMixin:
             return
         ex, ey = self.enemy_core_pos
 
-        # --- Pending sentinel placement from previous round ---
+        # --- Pending sentinel placement ---
         if self._ca_sentinel_target is not None:
             sx, sy = self._ca_sentinel_target
             sentinel_pos = Position(sx, sy)
+            sdist = (px - sx) ** 2 + (py - sy) ** 2
+
+            if sdist == 0:
+                # On the tile — step off
+                for d in DIRECTIONS:
+                    if ct.can_move(d):
+                        ct.move(d)
+                        return
+                return  # stuck, retry next round
+
+            if sdist > 2:
+                # Too far — walk closer
+                nxt = self._astar_harness(px, py, sx, sy,
+                                          self.terrain_map, self.entity_map,
+                                          map_w, map_h, self.temp_entity_map)
+                if nxt is False:
+                    return
+                if nxt is not None:
+                    move_pos = Position(nxt[0], nxt[1])
+                    move_dir = pos.direction_to(move_pos)
+                    road_ti, _ = ct.get_road_cost()
+                    if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
+                        ct.build_road(move_pos)
+                    if ct.can_move(move_dir):
+                        ct.move(move_dir)
+                return
+
+            # Adjacent (0 < dist² ≤ 2) — build sentinel
             sentinel_dir = sentinel_pos.direction_to(Position(ex, ey))
             if ct.can_build_sentinel(sentinel_pos, sentinel_dir):
                 ct.build_sentinel(sentinel_pos, sentinel_dir)
-            self._ca_sentinel_target = None
-            self._ca_guardian = True
+                self._ca_sentinel_target = None
+                self._ca_guardian = True
             return
 
         # --- Guardian mode: heal damaged friendly buildings nearby ---
@@ -324,3 +353,10 @@ class ConveyorAttackMixin:
             self._advance_to_next(ct, pos, step, map_w, map_h)
         elif edge_type == EDGE_BRIDGE:
             self._execute_bridge_step(ct, pos, step, path, map_w, map_h)
+            # Bridge landed in stop zone → place sentinel at bridge target
+            if self._walk_waypoint is not None:
+                wx, wy = self._walk_waypoint
+                wd = (wx - ex) ** 2 + (wy - ey) ** 2
+                if wd <= CONV_ATTACK_STOP_DIST_SQ:
+                    self._ca_sentinel_target = (wx, wy)
+                    self._walk_waypoint = None
