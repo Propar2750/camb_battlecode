@@ -245,7 +245,7 @@ class HarvesterMixin:
 
                 ore_pos = Position(ore_x, ore_y)
                 # Enemy building on ore — attack it (2 damage for 2 Ti)
-                if ent >= ENEMY_OFFSET:
+                if ent >= ENEMY_OFFSET and ent != E_MARKER + ENEMY_OFFSET:
                     if ct.can_fire(ore_pos):
                         ct.fire(ore_pos)
                     return  # takes multiple rounds to destroy; retry next round
@@ -264,7 +264,7 @@ class HarvesterMixin:
                     self._bad_merge_edges = set()
                     self._my_bridge_tiles = set()
                     self._goal_is_ore = False
-                elif ent != E_NONE and ent != E_ROAD:
+                elif ent != E_NONE and ent != E_ROAD and ent != E_MARKER + ENEMY_OFFSET:
                     # Friendly building (conveyor/bridge/etc.) blocking — skip this ore
                     self.unreachable_tiles.add(self.goal)
                     self._goal_is_ore = False

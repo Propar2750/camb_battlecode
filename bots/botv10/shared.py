@@ -267,7 +267,7 @@ class SharedBotMixin:
         '''
 
 
-    def _execute_build(self, ct: Controller, build_type: str, tx: int, ty: int,
+def _execute_build(self, ct: Controller, build_type: str, tx: int, ty: int,
                         build_dir=None, is_defender: bool = False):
         """Navigate to (tx,ty), clear obstacles, and place a non-walkable building.
 
