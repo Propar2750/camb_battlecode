@@ -9,7 +9,7 @@ from constants import (
     _CARDINAL_DELTAS, _DELTA_TO_DIRECTION, _CONV_IMPASSABLE,
     EDGE_CONVEYOR, EDGE_BRIDGE,
     T_UNKNOWN, T_WALL,
-    E_NONE, E_CONVEYOR, E_ARMOURED_CONVEYOR, E_BRIDGE, E_ROAD, E_MARKER,
+    E_NONE, E_CONVEYOR, E_BRIDGE, E_MARKER,
     ENEMY_OFFSET,
     CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES,
     CONV_ATTACK_STOP_DIST_SQ,
@@ -51,7 +51,6 @@ class ConveyorAttackMixin:
         """Reset conveyor chain-building state. Preserves sentinel/guardian state."""
         self._conveyor_path = None
         self._conveyor_cache_pos = None
-        self._is_merge_chain = False
         self._my_chain_tiles = set()
         self._my_bridge_tiles = set()
         self._walk_waypoint = None
@@ -146,10 +145,6 @@ class ConveyorAttackMixin:
         if self._conv_walk_to_waypoint(ct, pos, px, py, map_w, map_h):
             return
 
-        # --- Auto-merge: standing on another bot's conveyor/bridge ---
-        if self._handle_auto_merge(px, py):
-            return
-
         # --- Compute enemy-core-adjacent goal tiles ---
         goals = _get_enemy_core_adjacent_goals(ex, ey, self.terrain_map,
                                                 self.entity_map, map_w, map_h,
@@ -165,16 +160,7 @@ class ConveyorAttackMixin:
             using_intermediate = False
         self._using_intermediate = using_intermediate
 
-        # --- Build merge_tiles: known friendly conveyors/bridges ---
-        merge_tiles = set()
-        for tile_pos, ent in self.entity_map.items():
-            if ent in (E_CONVEYOR, E_BRIDGE):
-                merge_tiles.add(tile_pos)
-        merge_tiles.discard((px, py))
-        merge_tiles -= self._my_chain_tiles
-        merge_tiles -= self._my_bridge_tiles
-
-        if not use_goals and not merge_tiles:
+        if not use_goals:
             return
 
         # --- Cache path, only recompute when position changes ---
@@ -192,9 +178,7 @@ class ConveyorAttackMixin:
             path, is_merge = conveyor_astar(px, py, use_goals, self.terrain_map,
                                             self.entity_map, map_w, map_h,
                                             self.forbidden_tiles, ex, ey,
-                                            merge_tiles=merge_tiles,
-                                            saved_state=conv_saved,
-                                            bad_merge_edges=self._bad_merge_edges)
+                                            saved_state=conv_saved)
 
             if isinstance(path, tuple) and len(path) > 0 and path[0] == "resume":
                 self._conv_astar_saved = ((px, py), path)
@@ -203,7 +187,6 @@ class ConveyorAttackMixin:
 
             self._conveyor_path = path
             self._conveyor_cache_pos = (px, py)
-            self._is_merge_chain = is_merge
         if path is None:
             self._conv_stuck_count += 1
             if self._conv_stuck_count >= 5:
@@ -219,23 +202,13 @@ class ConveyorAttackMixin:
             if using_intermediate:
                 self._invalidate_path_cache()
                 return
-            if self._is_merge_chain:
-                next_x, next_y = px, py
-                for ddx_m, ddy_m in _CARDINAL_DELTAS:
-                    mx, my = px + ddx_m, py + ddy_m
-                    merge_e = self.entity_map.get((mx, my), E_NONE)
-                    if (merge_e in (E_CONVEYOR, E_BRIDGE)
-                            and (mx, my) not in self._my_chain_tiles):
-                        next_x, next_y = mx, my
-                        break
-            else:
-                # At goal tile — find adjacent enemy core tile to point at
-                next_x, next_y = px, py
-                for ddx, ddy in _CARDINAL_DELTAS:
-                    ct_x, ct_y = px + ddx, py + ddy
-                    if ex - 1 <= ct_x <= ex + 1 and ey - 1 <= ct_y <= ey + 1:
-                        next_x, next_y = ct_x, ct_y
-                        break
+            # At goal tile — find adjacent enemy core tile to point at
+            next_x, next_y = px, py
+            for ddx, ddy in _CARDINAL_DELTAS:
+                ct_x, ct_y = px + ddx, py + ddy
+                if ex - 1 <= ct_x <= ex + 1 and ey - 1 <= ct_y <= ey + 1:
+                    next_x, next_y = ct_x, ct_y
+                    break
 
         ddx = next_x - px
         ddy = next_y - py
@@ -245,20 +218,6 @@ class ConveyorAttackMixin:
         next_dist_sq = (next_x - ex) ** 2 + (next_y - ey) ** 2
         if next_dist_sq < CONV_ATTACK_STOP_DIST_SQ:
             self._ca_sentinel_target = (next_x, next_y)
-
-        # --- Reject merge if direction is opposite to target conveyor ---
-        if conv_dir is not None and (next_x, next_y) not in self._my_chain_tiles:
-            merge_ent = self.entity_map.get((next_x, next_y), E_NONE)
-            if merge_ent in (E_CONVEYOR, E_ARMOURED_CONVEYOR):
-                merge_pos = Position(next_x, next_y)
-                if ct.is_in_vision(merge_pos):
-                    merge_bid = ct.get_tile_building_id(merge_pos)
-                    if merge_bid is not None:
-                        existing_dir = ct.get_direction(merge_bid)
-                        if existing_dir == conv_dir.opposite():
-                            self._bad_merge_edges.add((px, py, next_x, next_y))
-                            self._invalidate_path_cache(clear_astar=True)
-                            return
 
         # --- Build conveyor at current tile if needed ---
         cur_ent = self.entity_map.get((px, py), E_NONE)
@@ -287,27 +246,12 @@ class ConveyorAttackMixin:
                 if len(path) == 0 and not using_intermediate:
                     self._ca_reset()
                     return
-                # Merge complete
-                if self._is_merge_chain and len(path) == 1:
-                    merge_x, merge_y = path[0][0], path[0][1]
-                    merge_ent = self.entity_map.get((merge_x, merge_y), E_NONE)
-                    if merge_ent in (E_CONVEYOR, E_BRIDGE):
-                        self._ca_reset()
-                        return
-                # Auto-merge: next tile already has another bot's conveyor/bridge
-                if len(path) > 0 and self._is_foreign_conveyor(path[0][0], path[0][1]):
-                    self._ca_reset()
-                    return
                 # After building conveyor, also try to move forward
                 if len(path) > 0 and path[0][2] == EDGE_CONVEYOR and self._ca_sentinel_target is None:
                     step_x, step_y = path[0][0], path[0][1]
                     move_dir = pos.direction_to(Position(step_x, step_y))
                     if ct.can_move(move_dir):
                         ct.move(move_dir)
-            return
-
-        # --- Auto-merge detection ---
-        if self._handle_auto_merge(px, py):
             return
 
         # --- Current tile already has conveyor, advance to next tile ---
