@@ -423,16 +423,6 @@ class HarvesterMixin:
         # path[0] is the next tile toward core; if at goal, point at core/merge tile
         if len(path) > 0:
             next_x, next_y = path[0][0], path[0][1]
-            # --- Check if next conveyor tile is closer to enemy core → switch role ---
-            self._ensure_enemy_core(ct)
-            if self.enemy_core_pos is not None:
-                ex, ey = self.enemy_core_pos
-                dist_sq_enemy = (next_x - ex) ** 2 + (next_y - ey) ** 2
-                dist_sq_friendly = (next_x - cx) ** 2 + (next_y - cy) ** 2
-                if 4 * dist_sq_enemy < dist_sq_friendly:
-                    self.role = ROLE_CONVEYOR_ATTACK
-                    self._reset_conveyor_state()
-                    return
         else:
             if using_intermediate:
                 # Arrived at intermediate — clear cache so next turn recomputes
@@ -494,6 +484,16 @@ class HarvesterMixin:
         cur_ent = self.entity_map.get((px, py), E_NONE)
         needs_build = cur_ent not in (E_CONVEYOR, E_BRIDGE)
         if needs_build and conv_dir is not None:
+            # --- Check if next conveyor tile is closer to enemy core → switch role ---
+            self._ensure_enemy_core(ct)
+            if self.enemy_core_pos is not None:
+                ex, ey = self.enemy_core_pos
+                dist_sq_enemy = (next_x - ex) ** 2 + (next_y - ey) ** 2
+                dist_sq_friendly = (next_x - cx) ** 2 + (next_y - cy) ** 2
+                if 4 * dist_sq_enemy < dist_sq_friendly:
+                    self.role = ROLE_CONVEYOR_ATTACK
+                    self._reset_conveyor_state()
+                    return
             my_pos = Position(px, py)
             # Clear existing building first (enemy markers can be built over)
             if cur_ent != E_NONE:
