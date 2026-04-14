@@ -43,8 +43,8 @@ INITIAL_HARVESTERS = 3          # harvesters spawned unconditionally at start
 INITIAL_HARVESTER_TI_THRESHOLD = 0  # no resource gate for initial harvesters
 
 MAX_SCOUTS = 1
-SCOUT_TI_THRESHOLD = 200
-SCOUT_ROUND_THRESHOLD = 75       # min round before spawning scouts
+SCOUT_TI_THRESHOLD = 0
+SCOUT_ROUND_THRESHOLD = 0       # min round before spawning scouts
 
 MAX_HARVESTERS = 0              # total harvesters (including initial)
 HARVESTER_TI_THRESHOLD = 400

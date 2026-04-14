@@ -74,13 +74,14 @@ class ScoutMixin:
                 if (ct.get_entity_type(uid) == EntityType.CORE
                         and ct.get_team(uid) != self.my_team):
                     enemy_pos = ct.get_position(uid)
-                    # Match to a candidate to determine symmetry
-                    for x, y, sym in self._scout_candidates:
-                        if (enemy_pos.x - x) ** 2 + (enemy_pos.y - y) ** 2 <= 2:
-                            self._scout_found_symmetry = sym
-                            break
-                    else:
+                    ex, ey = enemy_pos.x, enemy_pos.y
+                    cx, cy = self.core_pos.x, self.core_pos.y
+                    if ex == map_w - 1 - cx and ey == map_h - 1 - cy:
                         self._scout_found_symmetry = SYM_ROTATION
+                    elif ex == cx and ey == map_h - 1 - cy:
+                        self._scout_found_symmetry = SYM_VERTICAL
+                    elif ex == map_w - 1 - cx and ey == cy:
+                        self._scout_found_symmetry = SYM_HORIZONTAL
                     break
 
         # --- Phase 3: return to core and place marker ---

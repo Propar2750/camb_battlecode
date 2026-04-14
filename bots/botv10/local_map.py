@@ -145,17 +145,11 @@ class LocalMapMixin:
                         ex, ey = epos.x, epos.y
                         mw, mh = ct.get_map_width(), ct.get_map_height()
                         sym = 0
-                        rot = (mw - 1 - cx, mh - 1 - cy)
-                        vert = (cx, mh - 1 - cy)
-                        horiz = (mw - 1 - cx, cy)
-                        d_rot = (ex - rot[0]) ** 2 + (ey - rot[1]) ** 2
-                        d_vert = (ex - vert[0]) ** 2 + (ey - vert[1]) ** 2
-                        d_horiz = (ex - horiz[0]) ** 2 + (ey - horiz[1]) ** 2
-                        if d_rot <= 2:
+                        if ex == mw - 1 - cx and ey == mh - 1 - cy:
                             sym = SYM_ROTATION
-                        elif d_vert <= 2:
+                        elif ex == cx and ey == mh - 1 - cy:
                             sym = SYM_VERTICAL
-                        elif d_horiz <= 2:
+                        elif ex == mw - 1 - cx and ey == cy:
                             sym = SYM_HORIZONTAL
                         if sym != 0:
                             if self.known_symmetry == 0:
