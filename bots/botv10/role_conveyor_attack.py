@@ -269,6 +269,7 @@ class ConveyorAttackMixin:
                 if cur_ent == E_MARKER + ENEMY_OFFSET:
                     pass  # enemy marker — build over it
                 elif cur_ent >= ENEMY_OFFSET:
+                    self._ca_sentinel_target = None  # stay in build mode until tile is clear
                     if ct.can_fire(my_pos):
                         ct.fire(my_pos)
                     return
