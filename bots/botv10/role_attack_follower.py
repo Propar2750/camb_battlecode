@@ -8,7 +8,7 @@ Phases:
        stationary on conveyor for 5 turns).
     3. Attack — role-specific:
        - AMBUSH: place barriers on tiles adjacent to enemy core to block enemy inside.
-       - SUPPORT: (TODO) heal leader, place launchers.
+       - SUPPORT: heal leader (priority) and ambush bots, stay near leader.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ class AttackFollowerMixin:
             if self.role == ROLE_ATTACK_AMBUSH:
                 self._afol_phase3_ambush(ct)
             elif self.role == ROLE_ATTACK_SUPPORT:
-                pass  # TODO: support logic
+                self._afol_phase3_support(ct)
 
     # ------------------------------------------------------------------
     # Phase 1: Detect leader
@@ -131,8 +131,6 @@ class AttackFollowerMixin:
     # ------------------------------------------------------------------
     # Phase 2: Follow leader
     # ------------------------------------------------------------------
-
-    def _ensure_enemy_core(self, ct: Controller): ...
 
     def _afol_check_attack_begun(self, ct: Controller):
         """Check if leader has started attacking an enemy conveyor.
@@ -487,3 +485,82 @@ class AttackFollowerMixin:
             return
 
         self._afol_move_toward(ct, atx, aty)
+
+    # ------------------------------------------------------------------
+    # Phase 3: Support — heal leader and ambush bots
+    # ------------------------------------------------------------------
+
+    def _afol_find_heal_target(self, ct: Controller):
+        """Find the best heal target among leader and friendly attack bots.
+        Returns (unit_id, position) of the most damaged ally, leader prioritized.
+        Returns (None, None) if nobody needs healing."""
+        my_team = ct.get_team()
+        candidates = []  # (priority, missing_hp, unit_id, pos)
+
+        for uid in ct.get_nearby_units():
+            if ct.get_team(uid) != my_team:
+                continue
+            if ct.get_entity_type(uid) != EntityType.BUILDER_BOT:
+                continue
+            hp = ct.get_hp(uid)
+            max_hp = ct.get_max_hp(uid)
+            if hp >= max_hp:
+                continue
+            missing = max_hp - hp
+            # Leader gets priority 0, everyone else gets priority 1
+            prio = 0 if uid == self._afol_leader_id else 1
+            candidates.append((prio, -missing, uid, ct.get_position(uid)))
+
+        if not candidates:
+            return None, None
+        candidates.sort()
+        return candidates[0][2], candidates[0][3]
+
+    def _afol_phase3_support(self, ct: Controller):
+        """Phase 3 (support): heal the leader (priority) and ambush bots.
+        When nobody needs healing, stay adjacent to the leader."""
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+
+        # --- Try to heal someone ---
+        heal_id, heal_pos = self._afol_find_heal_target(ct)
+
+        if heal_id is not None:
+            hx, hy = heal_pos.x, heal_pos.y
+            ct.draw_indicator_line(pos, heal_pos, 0, 255, 0)
+
+            # Already in range — heal
+            if ct.can_heal(heal_pos):
+                ct.heal(heal_pos)
+                return
+
+            # Move closer to heal target
+            self._afol_move_toward(ct, hx, hy)
+            return
+
+        # --- Nobody hurt — stay near leader ---
+        visible_ids = set(ct.get_nearby_units())
+        if self._afol_leader_id in visible_ids:
+            leader_pos = ct.get_position(self._afol_leader_id)
+            lx, ly = leader_pos.x, leader_pos.y
+            self._afol_last_leader_pos = (lx, ly)
+
+            dist_sq = (px - lx) ** 2 + (py - ly) ** 2
+            if dist_sq <= 2:
+                return  # adjacent, just idle
+
+            tx, ty = self._afol_pick_behind_leader(ct, px, py, lx, ly)
+            self._afol_move_toward(ct, tx, ty)
+        else:
+            # Leader not visible — go to last known pos or circle
+            if self._afol_last_leader_pos is not None:
+                lkx, lky = self._afol_last_leader_pos
+                dist_sq = (px - lkx) ** 2 + (py - lky) ** 2
+                if dist_sq <= 2:
+                    self._afol_last_leader_pos = None
+                else:
+                    self._afol_move_toward(ct, lkx, lky)
+                    return
+            self._ensure_enemy_core(ct)
+            if self.enemy_core_pos is not None:
+                self._afol_circle_enemy_base(ct, px, py)

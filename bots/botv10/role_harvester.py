@@ -57,20 +57,9 @@ class HarvesterMixin:
     bulletin_tile: Optional[Position]
     enemy_core_pos: Optional[tuple]
 
-    def _astar_harness(self, sx: int, sy: int, gx: int, gy: int,
-                       terrain_map: dict, entity_map: dict,
-                       map_w: int, map_h: int,
-                       temp_entity_map: Optional[dict] = None) -> object: ...
-    def _least_explored_dir(self, px: int, py: int, map_w: int, map_h: int) -> tuple: ...
-    def _calculate_goal(self, ct: Controller, pos: Position, map_w: int, map_h: int,
-                        ore_type: int = ...) -> None: ...
-    def update_goal_check(self, ct: Controller, pos: Position, map_w: int, map_h: int) -> None: ...
-
     # ------------------------------------------------------------------
     # Enemy core
     # ------------------------------------------------------------------
-
-    def _ensure_enemy_core(self, ct: Controller): ...
 
     # ------------------------------------------------------------------
     # Helpers

@@ -26,8 +26,6 @@ class RandomAttackMixin:
     entity_map: dict
     terrain_map: dict
 
-    def _ensure_enemy_core(self, ct: Controller): ...
-
     def _ra_is_valid_target(self, x, y):
         """Check if a Ti ore tile is a valid target for sentinel placement.
         Valid if it has an enemy harvester and at least one adjacent tile is passable."""

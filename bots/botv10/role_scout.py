@@ -33,11 +33,6 @@ class ScoutMixin:
     _intermediate_goal: Optional[tuple]
     _astar_saved: Optional[tuple]
 
-    def _astar_harness(self, sx: int, sy: int, gx: int, gy: int,
-                       terrain_map: dict, entity_map: dict,
-                       map_w: int, map_h: int,
-                       temp_entity_map: Optional[dict] = None) -> object: ...
-
     def _run_scout(self, ct: Controller):
         """Scout role — visit candidate enemy core positions, report symmetry via marker."""
         pos = ct.get_position()

@@ -38,14 +38,6 @@ class HarvesterAxMixin:
     _conveyor_mode: bool
     _my_chain_tiles: set
 
-    def _astar_harness(self, sx: int, sy: int, gx: int, gy: int,
-                       terrain_map: dict, entity_map: dict,
-                       map_w: int, map_h: int,
-                       temp_entity_map: Optional[dict] = None) -> object: ...
-    def _least_explored_dir(self, px: int, py: int, map_w: int, map_h: int) -> tuple: ...
-    def update_goal_check(self, ct: Controller, pos: Position, map_w: int, map_h: int) -> None: ...
-    def _run_conveyor_build(self, ct: Controller) -> None: ...
-
     def _calculate_goal_ax(self, ct: Controller):
         """Calculate goal: nearest axionite tile, or extend direction from core outward."""
         pos = ct.get_position()

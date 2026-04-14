@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING
 
 from cambc import Controller, Position
@@ -38,32 +39,38 @@ class AttackerMixin:
     _atk_stepoff_pos: Optional[tuple]
     _atk_protected_tiles: set
 
-    def _astar_harness(self, sx: int, sy: int, gx: int, gy: int,
-                       terrain_map: dict, entity_map: dict,
-                       map_w: int, map_h: int,
-                       temp_entity_map: Optional[dict] = None) -> object: ...
-
-    def _ensure_enemy_core(self, ct: Controller): ...
-
     def _attacker_move_toward(self, ct: Controller, gx, gy):
         """Move toward (gx, gy) using A* with intermediate waypoints."""
         self._debug_goal = (gx, gy)
         pos = ct.get_position()
         px, py = pos.x, pos.y
+        rnd = ct.get_current_round()
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
 
         nxt = self._astar_harness(px, py, gx, gy,
                                   self.terrain_map, self.entity_map,
                                   map_w, map_h, self.temp_entity_map)
-        if nxt is not None and nxt is not False:
-            move_pos = Position(nxt[0], nxt[1])
-            move_dir = pos.direction_to(move_pos)
-            road_ti, _ = ct.get_road_cost()
-            if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
-                ct.build_road(move_pos)
-            if ct.can_move(move_dir):
-                ct.move(move_dir)
+        if nxt is False:
+            print(f"ATK [R{rnd}] move_toward ({gx},{gy}): A* budget exhausted, waiting", file=sys.stderr)
+            return
+        if nxt is None:
+            print(f"ATK [R{rnd}] move_toward ({gx},{gy}): A* returned None (unreachable)", file=sys.stderr)
+            return
+        move_pos = Position(nxt[0], nxt[1])
+        move_dir = pos.direction_to(move_pos)
+        road_ti, _ = ct.get_road_cost()
+        reserve_ok = self._check_ti_reserve(ct, road_ti)
+        can_road = ct.can_build_road(move_pos)
+        if reserve_ok and can_road:
+            ct.build_road(move_pos)
+        elif not reserve_ok:
+            ti, _ = ct.get_global_resources()
+            print(f"ATK [R{rnd}] move_toward: Ti reserve BLOCKED road (ti={ti}, road_cost={road_ti})", file=sys.stderr)
+        if ct.can_move(move_dir):
+            ct.move(move_dir)
+        else:
+            print(f"ATK [R{rnd}] move_toward: can_move({move_dir}) FAILED at ({px},{py})->({nxt[0]},{nxt[1]})", file=sys.stderr)
 
     def _find_attacker_goal(self, ct: Controller, px, py):
         """Find a passable tile just outside the 9 core tiles (core + 8 adjacent).
@@ -100,6 +107,7 @@ class AttackerMixin:
                     best_core_dist = core_dist
                     best_atk_dist = atk_dist
                     best = (nx, ny)
+        print(f"ATK _find_attacker_goal from ({px},{py}) enemy_core=({ecx},{ecy}) -> {best} (core_dist²={best_core_dist})", file=sys.stderr)
         return best
 
     def _attacker_reach_conveyor(self, ct: Controller, px, py, ecx, ecy):
@@ -319,20 +327,24 @@ class AttackerMixin:
         """Attacker: navigate to enemy core, then destroy enemy conveyors."""
         pos = ct.get_position()
         px, py = pos.x, pos.y
-        cur_round = ct.get_current_round()
+        rnd = ct.get_current_round()
 
         # First call: compute enemy core position
         if self.enemy_core_pos is None:
+            print(f"ATK [R{rnd}] enemy_core unknown, known_symmetry={self.known_symmetry}", file=sys.stderr)
             self._ensure_enemy_core(ct)
         if self.enemy_core_pos is None:
+            print(f"ATK [R{rnd}] STILL no enemy_core (symmetry={self.known_symmetry}) — idle", file=sys.stderr)
             return
 
         ecx, ecy = self.enemy_core_pos
+        print(f"ATK [R{rnd}] pos=({px},{py}) phase={self._atk_phase} enemy_core=({ecx},{ecy})", file=sys.stderr)
 
         # --- TRAVEL phase: move toward enemy core ---
         if self._atk_phase == "travel":
             dist_sq = (px - ecx) ** 2 + (py - ecy) ** 2
             if dist_sq <= ATTACKER_CORE_ARRIVAL_DIST_SQ:
+                print(f"ATK [R{rnd}] ARRIVED near enemy core (dist²={dist_sq}) -> phase=attack", file=sys.stderr)
                 self._atk_phase = "attack"
                 self._intermediate_goal = None
                 self._astar_saved = None
@@ -340,19 +352,24 @@ class AttackerMixin:
                 # Find a passable tile just outside the 9 core tiles
                 if self._atk_travel_goal is None:
                     self._atk_travel_goal = self._find_attacker_goal(ct, px, py)
+                    print(f"ATK [R{rnd}] computed travel_goal={self._atk_travel_goal}", file=sys.stderr)
                 if self._atk_travel_goal:
                     gx, gy = self._atk_travel_goal
                     # If bot arrived at goal, or goal turned out impassable, recompute
                     if px == gx and py == gy:
+                        print(f"ATK [R{rnd}] ON travel_goal ({gx},{gy}), clearing for recompute", file=sys.stderr)
                         self._atk_travel_goal = None
                     elif (self.terrain_map.get((gx, gy), 0) in _IMPASSABLE_TERRAIN
                           or self.entity_map.get((gx, gy), 0) in _IMPASSABLE_ENTITIES):
+                        print(f"ATK [R{rnd}] travel_goal ({gx},{gy}) became impassable (t={self.terrain_map.get((gx,gy),0)} e={self.entity_map.get((gx,gy),0)}), clearing", file=sys.stderr)
                         self._atk_travel_goal = None
                         self._astar_saved = None
                     else:
+                        print(f"ATK [R{rnd}] traveling to ({gx},{gy}), dist²={dist_sq}", file=sys.stderr)
                         self._attacker_move_toward(ct, gx, gy)
                 else:
                     # No known passable tile yet — path toward core area to gain vision
+                    print(f"ATK [R{rnd}] no travel_goal, moving directly toward enemy core ({ecx},{ecy})", file=sys.stderr)
                     self._attacker_move_toward(ct, ecx, ecy)
                 return
 
@@ -361,8 +378,10 @@ class AttackerMixin:
             self._attacker_reach_conveyor(ct, px, py, ecx, ecy)
             # No target found — circle around enemy base to gain vision
             if self._atk_target is None:
+                print(f"ATK [R{rnd}] no conveyor target found, circling enemy base", file=sys.stderr)
                 self._attacker_circle_enemy_core(ct, px, py)
             else:
+                print(f"ATK [R{rnd}] conveyor target=({self._atk_target[0]},{self._atk_target[1]})", file=sys.stderr)
                 # Found a target, reset circling state
                 self._atk_circle_idx = None
             return
@@ -378,14 +397,17 @@ class AttackerMixin:
             ))
             on_target = (px == tx and py == ty)
             conveyor_here = self.entity_map.get((tx, ty), E_NONE) in enemy_supply_codes
+            print(f"ATK [R{rnd}] attacking target=({tx},{ty}) on_target={on_target} conv_here={conveyor_here} destroyed={self._atk_destroyed}", file=sys.stderr)
 
             if not on_target and self._atk_destroyed:
                 # We destroyed it and already stepped off — place gunner
+                print(f"ATK [R{rnd}] destroyed & stepped off -> phase=placing_gunner", file=sys.stderr)
                 self._atk_phase = "placing_gunner"
                 return
 
             if not on_target and not self._atk_destroyed:
                 # Got displaced without destroying — relocate to a new conveyor
+                print(f"ATK [R{rnd}] displaced from target -> phase=attack (relocate)", file=sys.stderr)
                 self._atk_phase = "attack"
                 self._atk_target = None
                 self._astar_saved = None
@@ -395,6 +417,7 @@ class AttackerMixin:
             # We're on the target tile
             if not conveyor_here and not self._atk_destroyed:
                 # Conveyor vanished but we didn't destroy it — relocate
+                print(f"ATK [R{rnd}] conveyor vanished at ({tx},{ty}) -> phase=attack", file=sys.stderr)
                 self._atk_phase = "attack"
                 self._atk_target = None
                 self._astar_saved = None
@@ -406,11 +429,14 @@ class AttackerMixin:
                 for d in DIRECTIONS:
                     if ct.can_move(d):
                         ct.move(d)
+                        print(f"ATK [R{rnd}] stepping off ({px},{py}) dir={d} -> placing_gunner", file=sys.stderr)
                         self._atk_phase = "placing_gunner"
                         return
+                print(f"ATK [R{rnd}] can't step off ({px},{py}), retrying next round", file=sys.stderr)
                 return  # can't move yet, retry next round
 
             # Conveyor still here — destroy it
+            print(f"ATK [R{rnd}] firing at conveyor ({tx},{ty})", file=sys.stderr)
             self._attacker_destroy_conveyor(ct)
             self._atk_destroyed = True
             return
@@ -418,6 +444,7 @@ class AttackerMixin:
         # --- PLACING GUNNER phase ---
         if self._atk_phase == "placing_gunner":
             if self._attacker_place_gunner(ct, ecx, ecy):
+                print(f"ATK [R{rnd}] placed gunner at {self._atk_stepoff_pos}, tracing chains -> phase=attack", file=sys.stderr)
                 self._trace_upstream_chain(ct, *self._atk_stepoff_pos)
                 self._trace_downstream_chain(ct, *self._atk_stepoff_pos)
                 self._atk_phase = "attack"
@@ -425,4 +452,6 @@ class AttackerMixin:
                 self._astar_saved = None
                 self._atk_destroyed = False
                 self._atk_stepoff_pos = None
+            else:
+                print(f"ATK [R{rnd}] waiting to place gunner at {self._atk_stepoff_pos}", file=sys.stderr)
             # Otherwise wait — retry next round

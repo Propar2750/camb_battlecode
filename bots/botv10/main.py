@@ -205,7 +205,10 @@ class Player(
     def _init_bot(self, ct: Controller):
         """One-time bot setup: find our core, compute initial exploration direction,
         locate the bulletin tile, and mark it as forbidden for building."""
+        import sys
         self.my_team = ct.get_team()
+        rnd = ct.get_current_round()
+        bot_pos = ct.get_position()
         # Scan nearby units to find our core
         for eid in ct.get_nearby_units():
             if (ct.get_entity_type(eid) == EntityType.CORE
@@ -215,7 +218,6 @@ class Player(
 
         if self.core_pos is not None:
             # Compute initial exploration direction: away from core
-            bot_pos = ct.get_position()
             dx = bot_pos.x - self.core_pos.x
             dy = bot_pos.y - self.core_pos.y
             self.init_dir = ((dx > 0) - (dx < 0), (dy > 0) - (dy < 0))
@@ -230,6 +232,7 @@ class Player(
 
             # Read role immediately on spawn (before core can overwrite next round)
             self._read_bulletin(ct)
+            print(f"BOT [R{rnd}] spawned at ({bot_pos.x},{bot_pos.y}) core=({self.core_pos.x},{self.core_pos.y}) role={self.role} symmetry={self.known_symmetry} bulletin=({self.bulletin_tile.x},{self.bulletin_tile.y})", file=sys.stderr)
 
     # ------------------------------------------------------------------
     # Entry point
