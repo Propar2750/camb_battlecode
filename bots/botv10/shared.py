@@ -6,7 +6,7 @@ from __future__ import annotations
 import random
 from typing import TYPE_CHECKING
 
-from cambc import Controller
+from cambc import Controller, Position
 
 from pathfinding import dbg
 from constants import (
@@ -15,8 +15,21 @@ from constants import (
     GOAL_ARRIVAL_DIST_SQ,
     RESERVE_ROUND_THRESHOLD, RESERVE_MULTIPLIER,
     _CARDINAL_DELTAS, _ENEMY_TURRETS, _IMPASSABLE_ENTITIES,
+    _ENEMY_PASSABLE, _ENEMY_MARKER,
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
 )
+
+# Dispatch table: build_type -> (can_build, build, get_cost, needs_direction)
+_BUILD_DISPATCH = {
+    "harvester": ("can_build_harvester", "build_harvester", "get_harvester_cost", False),
+    "gunner":    ("can_build_gunner",    "build_gunner",    "get_gunner_cost",    True),
+    "sentinel":  ("can_build_sentinel",  "build_sentinel",  "get_sentinel_cost",  True),
+    "breach":    ("can_build_breach",     "build_breach",    "get_breach_cost",    True),
+    "launcher":  ("can_build_launcher",   "build_launcher",  "get_launcher_cost",  False),
+    "barrier":   ("can_build_barrier",    "build_barrier",   "get_barrier_cost",   False),
+    "splitter":  ("can_build_splitter",   "build_splitter",  "get_splitter_cost",  True),
+    "foundry":   ("can_build_foundry",    "build_foundry",   "get_foundry_cost",   False),
+}
 
 if TYPE_CHECKING:
     from typing import Optional
@@ -253,6 +266,127 @@ class SharedBotMixin:
             self._recalc_goal = True
         '''
 
+
+    def _execute_build(self, ct: Controller, build_type: str, tx: int, ty: int,
+                        build_dir=None, is_defender: bool = False):
+        """Navigate to (tx,ty), clear obstacles, and place a non-walkable building.
+
+        Returns:
+            True  — building placed successfully this round
+            False — still working (moving, firing, waiting), caller should return
+            None  — failed (A* unreachable)
+        """
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        dist_sq = (px - tx) ** 2 + (py - ty) ** 2
+        target_pos = Position(tx, ty)
+
+        # Resolve build functions from dispatch table
+        can_name, build_name, cost_name, needs_dir = _BUILD_DISPATCH[build_type]
+        cost_ti, cost_ax = getattr(ct, cost_name)()
+
+        def _can_afford():
+            if not is_defender and not self._check_ti_reserve(ct, cost_ti):
+                return False
+            ti, ax = ct.get_global_resources()
+            return ti >= cost_ti and ax >= cost_ax
+
+        def _try_build():
+            """Attempt the build action on target_pos. Returns True if built."""
+            if ct.get_action_cooldown() != 0:
+                return False
+            if not _can_afford():
+                return False
+            if needs_dir:
+                if getattr(ct, can_name)(target_pos, build_dir):
+                    getattr(ct, build_name)(target_pos, build_dir)
+                    return True
+            else:
+                if getattr(ct, can_name)(target_pos):
+                    getattr(ct, build_name)(target_pos)
+                    return True
+            return False
+
+        ent = self.entity_map.get((tx, ty), E_NONE)
+
+        # ── CASE 1: dist² > 2 — not adjacent, navigate toward target ──
+        if dist_sq > 2:
+            map_w = ct.get_map_width()
+            map_h = ct.get_map_height()
+            nxt = self._astar_harness(px, py, tx, ty,
+                                      self.terrain_map, self.entity_map,
+                                      map_w, map_h, self.temp_entity_map)
+            if nxt is False:
+                return False  # A* budget exhausted, resume next round
+            if nxt is None:
+                return None   # unreachable
+            move_pos = Position(nxt[0], nxt[1])
+            move_dir = pos.direction_to(move_pos)
+            road_ti, _ = ct.get_road_cost()
+            if (is_defender or self._check_ti_reserve(ct, road_ti)) and ct.can_build_road(move_pos):
+                ct.build_road(move_pos)
+            if ct.can_move(move_dir):
+                ct.move(move_dir)
+            return False
+
+        # ── CASE 2: dist² == 0 — standing ON the target tile ──
+        if dist_sq == 0:
+            # 2a: enemy building present (not enemy marker) → fire at it
+            if ent >= ENEMY_OFFSET and ent != _ENEMY_MARKER:
+                if ct.can_fire(target_pos):
+                    ct.fire(target_pos)
+                return False
+
+            # 2b: friendly building on tile we're standing on → destroy it first
+            if E_NONE < ent < ENEMY_OFFSET:
+                if ct.can_destroy(target_pos):
+                    ct.destroy(target_pos)
+                else:
+                    return False
+
+            # 2c: tile clear (or enemy marker) → step off + build same turn
+            if ct.get_action_cooldown() != 0 or not _can_afford():
+                return False  # wait for cooldown / funds
+            for d in DIRECTIONS:
+                if ct.can_move(d):
+                    ct.move(d)
+                    # Build on the tile we just left (same turn — independent cooldowns)
+                    if _try_build():
+                        return True
+                    return False  # moved off but can_build failed; adjacent next round
+            return False  # can't move anywhere, stuck
+
+        # ── CASE 3: 0 < dist² ≤ 2 — adjacent to target ──
+
+        # Enemy marker → can build over, treat as empty
+        if ent == _ENEMY_MARKER:
+            ent = E_NONE
+
+        # 3a: friendly building → destroy then build
+        if E_NONE < ent < ENEMY_OFFSET:
+            if ct.can_destroy(target_pos):
+                ct.destroy(target_pos)
+            if _try_build():
+                return True
+            return False
+
+        # 3b: enemy passable → walk onto it (fire from on top next round)
+        if ent in _ENEMY_PASSABLE:
+            move_dir = pos.direction_to(target_pos)
+            if ct.can_move(move_dir):
+                ct.move(move_dir)
+            return False
+
+        # 3c: enemy impassable → fire at it from adjacent
+        if ent >= ENEMY_OFFSET:
+            if ct.can_fire(target_pos):
+                ct.fire(target_pos)
+            return False
+
+        # 3d: empty tile → build
+        if _try_build():
+            return True
+        return False  # waiting for funds / cooldown
 
     def _random_walk(self, ct: Controller):
         """Simple random walk — placeholder for real role logic."""
