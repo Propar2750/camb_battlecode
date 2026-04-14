@@ -9,7 +9,10 @@ import random
 
 from cambc import Controller, Direction, EntityType, Position
 
-from constants import DIRECTIONS, E_CORE, E_HARVESTER, E_FOUNDRY, E_BARRIER, ENEMY_OFFSET
+from constants import (
+    DIRECTIONS, E_CORE, E_HARVESTER, E_FOUNDRY, E_BARRIER, E_NONE,
+    ENEMY_OFFSET, _ENEMY_PASSABLE, _ENEMY_MARKER,
+)
 
 _ODEF_CHAIN_TRACE_CAP = 30  # max tiles traced per direction (upstream/downstream)
 
@@ -319,12 +322,21 @@ class OffensiveDefenseMixin:
         if self._odef_phase == "navigate":
             dist_sq = (px - tx) ** 2 + (py - ty) ** 2
             if dist_sq <= 2:
-                # Check for enemy on target tile — abort and retarget
                 target_pos = Position(tx, ty)
-                bid = ct.get_tile_building_id(target_pos)
-                if bid is not None and ct.get_team(bid) != ct.get_team():
-                    self._odef_phase = None
-                    return None
+                ent = self.entity_map.get((tx, ty), E_NONE)
+                # Enemy building on target tile
+                if ent >= ENEMY_OFFSET and ent != _ENEMY_MARKER:
+                    if ent in _ENEMY_PASSABLE:
+                        # Passable enemy → walk onto it (fire next round)
+                        move_dir = pos.direction_to(target_pos)
+                        if ct.can_move(move_dir):
+                            ct.move(move_dir)
+                        return False
+                    else:
+                        # Impassable enemy → can't reach, abort
+                        self._odef_phase = None
+                        return None
+                # Enemy bot on target tile — abort
                 uid = ct.get_tile_builder_bot_id(target_pos)
                 if uid is not None and ct.get_team(uid) != ct.get_team():
                     self._odef_phase = None
@@ -347,39 +359,62 @@ class OffensiveDefenseMixin:
                 nxt = self._astar_harness(px, py, tx, ty,
                                           self.terrain_map, self.entity_map,
                                           map_w, map_h, self.temp_entity_map)
-                if nxt and nxt is not False:
-                    move_pos = Position(nxt[0], nxt[1])
-                    move_dir = pos.direction_to(move_pos)
-                    if ct.can_build_road(move_pos):
-                        ct.build_road(move_pos)
-                    if ct.can_move(move_dir):
-                        ct.move(move_dir)
+                if nxt is False:
+                    return False
+                if nxt is None:
+                    self._odef_phase = None
+                    return None
+                move_pos = Position(nxt[0], nxt[1])
+                move_dir = pos.direction_to(move_pos)
+                if ct.can_build_road(move_pos):
+                    ct.build_road(move_pos)
+                if ct.can_move(move_dir):
+                    ct.move(move_dir)
                 return False
 
         # --- Phase: destroy and build ---
         if self._odef_phase == "destroy_and_build":
             target_pos = Position(tx, ty)
-
-            # If standing ON the target tile, step off first — can't build
-            # a sentinel on a tile occupied by our own bot
             dist_sq = (px - tx) ** 2 + (py - ty) ** 2
+            ent = self.entity_map.get((tx, ty), E_NONE)
+
+            # If standing ON the target tile
             if dist_sq == 0:
+                # Enemy building → fire at it (must be passable since we're on it)
+                if ent >= ENEMY_OFFSET and ent != _ENEMY_MARKER:
+                    if ct.can_fire(target_pos):
+                        ct.fire(target_pos)
+                    return False
+                # Friendly building → destroy (handled below when stepping off)
+                # Check funds before stepping off
+                ti_cost, ax_cost = ct.get_sentinel_cost()
+                ti, ax = ct.get_global_resources()
+                if ct.get_action_cooldown() != 0 or ti < ti_cost or ax < ax_cost:
+                    return False  # wait
                 for d in DIRECTIONS:
                     if ct.can_move(d):
                         ct.move(d)
-                        return False
-                return False  # can't move, retry next round
+                        return False  # now adjacent, will build next round
+                return False  # can't move, retry
 
             # Double-check adjacency (could have been displaced)
             if dist_sq > 2:
                 self._odef_phase = "navigate"
                 return False
 
-            # Check for enemy on target tile — abort and retarget
-            bid_check = ct.get_tile_building_id(target_pos)
-            if bid_check is not None and ct.get_team(bid_check) != ct.get_team():
-                self._odef_phase = None
-                return None
+            # Enemy building on target — handle by type
+            if ent >= ENEMY_OFFSET and ent != _ENEMY_MARKER:
+                if ent in _ENEMY_PASSABLE:
+                    # Passable → walk onto it (fire next round)
+                    move_dir = pos.direction_to(target_pos)
+                    if ct.can_move(move_dir):
+                        ct.move(move_dir)
+                    return False
+                else:
+                    # Impassable → abort
+                    self._odef_phase = None
+                    return None
+            # Enemy bot on target — abort
             uid_check = ct.get_tile_builder_bot_id(target_pos)
             if uid_check is not None and ct.get_team(uid_check) != ct.get_team():
                 self._odef_phase = None
@@ -524,13 +559,16 @@ class OffensiveDefenseMixin:
                 nxt = self._astar_harness(px, py, tx, ty,
                                           self.terrain_map, self.entity_map,
                                           map_w, map_h, self.temp_entity_map)
-                if nxt and nxt is not False:
-                    move_pos = Position(nxt[0], nxt[1])
-                    move_dir = pos.direction_to(move_pos)
-                    if ct.can_build_road(move_pos):
-                        ct.build_road(move_pos)
-                    if ct.can_move(move_dir):
-                        ct.move(move_dir)
+                if nxt is False:
+                    return "progress"
+                if nxt is None:
+                    return "failed"
+                move_pos = Position(nxt[0], nxt[1])
+                move_dir = pos.direction_to(move_pos)
+                if ct.can_build_road(move_pos):
+                    ct.build_road(move_pos)
+                if ct.can_move(move_dir):
+                    ct.move(move_dir)
                 return "progress"
 
         # --- Phase: clear the tile ---
@@ -562,14 +600,19 @@ class OffensiveDefenseMixin:
                     ct.destroy(target_pos)
                 self._odef_phase = "restore_build"
             else:
-                # Enemy building — must stand on tile and attack
+                # Enemy building — check if passable before walking on
+                ent_code = self.entity_map.get((tx, ty), E_NONE)
                 on_tile = (px == tx and py == ty)
                 if not on_tile:
-                    # Move onto the tile
-                    move_dir = pos.direction_to(target_pos)
-                    if ct.can_move(move_dir):
-                        ct.move(move_dir)
-                    return "progress"
+                    if ent_code in _ENEMY_PASSABLE or ent_code == _ENEMY_MARKER:
+                        # Passable → walk onto it
+                        move_dir = pos.direction_to(target_pos)
+                        if ct.can_move(move_dir):
+                            ct.move(move_dir)
+                        return "progress"
+                    else:
+                        # Impassable enemy → can't reach, fail
+                        return "failed"
                 # On tile — attack the enemy building
                 if ct.can_fire(pos):
                     ct.fire(pos)

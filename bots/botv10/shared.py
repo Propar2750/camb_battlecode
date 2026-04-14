@@ -377,11 +377,9 @@ class SharedBotMixin:
                 ct.move(move_dir)
             return False
 
-        # 3c: enemy impassable → fire at it from adjacent
+        # 3c: enemy impassable → can't walk on, can't fire from adjacent
         if ent >= ENEMY_OFFSET:
-            if ct.can_fire(target_pos):
-                ct.fire(target_pos)
-            return False
+            return None  # unreachable, caller should retarget
 
         # 3d: empty tile → build
         if _try_build():

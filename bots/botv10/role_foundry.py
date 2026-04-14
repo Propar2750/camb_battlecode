@@ -14,7 +14,8 @@ from constants import (
     _DELTA_TO_DIRECTION, _DIRECTION_TO_DELTA,
     T_UNKNOWN, T_WALL,
     E_NONE, E_CONVEYOR, E_SPLITTER, E_BRIDGE, E_ROAD,
-    E_ARMOURED_CONVEYOR,
+    E_ARMOURED_CONVEYOR, ENEMY_OFFSET,
+    _ENEMY_PASSABLE, _ENEMY_MARKER,
 )
 from pathfinding import dbg
 
@@ -158,13 +159,45 @@ class FoundryBuilderMixin:
                 return
 
         tx, ty = self._fb_target_pos
-
-        # --- If adjacent (action radius r²=2), destroy and place splitter ---
+        target_pos = Position(tx, ty)
         dx, dy = tx - pos.x, ty - pos.y
         dist_sq = dx * dx + dy * dy
-        if dist_sq <= 2:
-            target_pos = Position(tx, ty)
+        ent = self.entity_map.get((tx, ty), E_NONE)
 
+        # --- On target tile (dist² == 0) ---
+        if dist_sq == 0:
+            # Enemy building on tile we're standing on → fire at it
+            if ent >= ENEMY_OFFSET and ent != _ENEMY_MARKER:
+                if ct.can_fire(target_pos):
+                    ct.fire(target_pos)
+                return
+            # Friendly building → destroy it
+            if E_NONE < ent < ENEMY_OFFSET:
+                if ct.can_destroy(target_pos):
+                    ct.destroy(target_pos)
+                else:
+                    return
+            # Clear → check funds, step off + build same turn
+            splitter_dir = self._fb_target_dir
+            if splitter_dir is None:
+                return
+            split_ti, _ = ct.get_splitter_cost()
+            if ct.get_action_cooldown() != 0 or not self._check_ti_reserve(ct, split_ti):
+                return
+            ti, _ = ct.get_global_resources()
+            if ti < split_ti:
+                return
+            for d in DIRECTIONS:
+                if ct.can_move(d):
+                    ct.move(d)
+                    if ct.can_build_splitter(target_pos, splitter_dir):
+                        ct.build_splitter(target_pos, splitter_dir)
+                        self._fb_phase = 2
+                    return
+            return
+
+        # --- Adjacent (dist² ≤ 2) ---
+        if dist_sq <= 2:
             bid = ct.get_tile_building_id(target_pos)
             if bid is not None:
                 etype = ct.get_entity_type(bid)
@@ -172,7 +205,7 @@ class FoundryBuilderMixin:
                     self._fb_phase = 2
                     return
                 # Still a conveyor — detect upstream BEFORE destroying
-                if etype == EntityType.CONVEYOR:
+                if etype == EntityType.CONVEYOR and ct.get_team(bid) == ct.get_team():
                     original_dir = self._fb_target_dir
                     upstream_dir = self._fb_find_upstream_dir(ct, tx, ty)
                     if upstream_dir is not None:
@@ -182,7 +215,20 @@ class FoundryBuilderMixin:
                     if ct.can_destroy(target_pos):
                         ct.destroy(target_pos)
                     return
-                # Something else on the tile — skip this round
+                # Enemy passable → walk onto it (fire from on top next round)
+                if ent in _ENEMY_PASSABLE or ent == _ENEMY_MARKER:
+                    move_dir = pos.direction_to(target_pos)
+                    if ct.can_move(move_dir):
+                        ct.move(move_dir)
+                    return
+                # Enemy impassable → can't reach, retarget
+                if ent >= ENEMY_OFFSET:
+                    self._fb_target_pos = None
+                    self._astar_saved = None
+                    return
+                # Other friendly building — destroy it
+                if ct.can_destroy(target_pos):
+                    ct.destroy(target_pos)
                 return
 
             # Tile is now empty — place splitter
@@ -195,18 +241,22 @@ class FoundryBuilderMixin:
                 self._fb_phase = 2
             return
 
-        # --- Walk toward target conveyor ---
+        # --- Walk toward target conveyor (dist² > 2) ---
         nxt = self._astar_harness(pos.x, pos.y, tx, ty,
                                   self.terrain_map, self.entity_map,
                                   map_w, map_h, self.temp_entity_map)
-        if nxt and nxt is not False:
-            move_pos = Position(nxt[0], nxt[1])
-            move_dir = pos.direction_to(move_pos)
-            road_ti, _ = ct.get_road_cost()
-            if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
-                ct.build_road(move_pos)
-            if ct.can_move(move_dir):
-                ct.move(move_dir)
+        if nxt is False:
+            return
+        if nxt is None:
+            self._fb_target_pos = None
+            return
+        move_pos = Position(nxt[0], nxt[1])
+        move_dir = pos.direction_to(move_pos)
+        road_ti, _ = ct.get_road_cost()
+        if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
+            ct.build_road(move_pos)
+        if ct.can_move(move_dir):
+            ct.move(move_dir)
 
     def _get_splitter_output_tiles(self):
         """Return the 3 output tile positions of the splitter at _fb_target_pos.
@@ -261,41 +311,38 @@ class FoundryBuilderMixin:
         dx, dy = fx - pos.x, fy - pos.y
         dist_sq = dx * dx + dy * dy
 
-        # --- Step 3: Already stepped off — now adjacent, build foundry ---
-        if self._fb_stepped_off:
-            bid = ct.get_tile_building_id(target_pos)
-            if bid is not None:
-                etype = ct.get_entity_type(bid)
-                if etype == EntityType.FOUNDRY:
-                    self._fb_phase = 3
-                    return
-                # Something still there — destroy it
+        ent = self.entity_map.get((fx, fy), E_NONE)
+
+        # --- On target tile (dist² == 0): step off + build ---
+        if dist_sq == 0:
+            # Enemy building on tile → fire at it (must be passable since we're on it)
+            if ent >= ENEMY_OFFSET and ent != _ENEMY_MARKER:
+                if ct.can_fire(target_pos):
+                    ct.fire(target_pos)
+                return
+            # Friendly non-road building → destroy first
+            if E_NONE < ent < ENEMY_OFFSET and ent != E_ROAD:
                 if ct.can_destroy(target_pos):
                     ct.destroy(target_pos)
-                return
-
+                else:
+                    return
+            # Check funds before stepping off
             foundry_ti, _ = ct.get_foundry_cost()
-            if self._check_ti_reserve(ct, foundry_ti) and ct.can_build_foundry(target_pos):
-                ct.build_foundry(target_pos)
-                self._fb_phase = 3
-            else:
-                ti, ax = ct.get_global_resources()
-                f_ti, f_ax = ct.get_foundry_cost()
-                cooldown = ct.get_action_cooldown()
-            return
-
-        # --- Step 2: Standing on target tile — step off cardinally ---
-        if dist_sq == 0:
+            if ct.get_action_cooldown() != 0:
+                return
+            ti, _ = ct.get_global_resources()
+            if not self._check_ti_reserve(ct, foundry_ti) or ti < foundry_ti:
+                return
+            # Step off cardinally, avoiding splitter/conveyor tiles
             for d in CARDINALS:
                 step_pos = pos.add(d)
                 sx, sy = step_pos.x, step_pos.y
                 if sx < 0 or sx >= map_w or sy < 0 or sy >= map_h:
                     continue
-                # Don't step onto the splitter or any ax chain conveyor
                 if (sx, sy) == self._fb_target_pos:
                     continue
-                ent = self.entity_map.get((sx, sy), E_NONE)
-                if ent in (E_CONVEYOR, E_SPLITTER, E_BRIDGE):
+                step_ent = self.entity_map.get((sx, sy), E_NONE)
+                if step_ent in (E_CONVEYOR, E_SPLITTER, E_BRIDGE):
                     continue
                 t = self.terrain_map.get((sx, sy), T_UNKNOWN)
                 if t == T_WALL:
@@ -306,33 +353,70 @@ class FoundryBuilderMixin:
                 if ct.can_move(d):
                     ct.move(d)
                     self._fb_stepped_off = True
+                    # Try to build foundry same turn
+                    if ct.can_build_foundry(target_pos):
+                        ct.build_foundry(target_pos)
+                        self._fb_phase = 3
                     return
             return
 
-        # --- Step 1: Walk to the target tile ---
-        # If there's a building to destroy when adjacent, do it first
+        # --- Adjacent (dist² ≤ 2) ---
         if dist_sq <= 2:
+            # Already a foundry → skip to phase 3
             bid = ct.get_tile_building_id(target_pos)
             if bid is not None:
                 etype = ct.get_entity_type(bid)
                 if etype == EntityType.FOUNDRY:
                     self._fb_phase = 3
                     return
+                # Enemy passable → walk onto it (fire next round)
+                if ent in _ENEMY_PASSABLE or ent == _ENEMY_MARKER:
+                    move_dir = pos.direction_to(target_pos)
+                    if ct.can_move(move_dir):
+                        ct.move(move_dir)
+                    return
+                # Enemy impassable → can't reach, retarget
+                if ent >= ENEMY_OFFSET:
+                    self._fb_foundry_target = None
+                    self._fb_stepped_off = False
+                    return
+                # Friendly building → destroy it
                 if ct.can_destroy(target_pos):
                     ct.destroy(target_pos)
                 return
 
+            # No building — already stepped off (adjacent), build foundry
+            if self._fb_stepped_off:
+                foundry_ti, _ = ct.get_foundry_cost()
+                if self._check_ti_reserve(ct, foundry_ti) and ct.can_build_foundry(target_pos):
+                    ct.build_foundry(target_pos)
+                    self._fb_phase = 3
+                return
+
+            # Adjacent but haven't stepped off — try to build directly
+            foundry_ti, _ = ct.get_foundry_cost()
+            if self._check_ti_reserve(ct, foundry_ti) and ct.can_build_foundry(target_pos):
+                ct.build_foundry(target_pos)
+                self._fb_phase = 3
+            return
+
+        # --- Far (dist² > 2): A* navigate ---
         nxt = self._astar_harness(pos.x, pos.y, fx, fy,
                                   self.terrain_map, self.entity_map,
                                   map_w, map_h, self.temp_entity_map)
-        if nxt and nxt is not False:
-            move_pos = Position(nxt[0], nxt[1])
-            move_dir = pos.direction_to(move_pos)
-            road_ti, _ = ct.get_road_cost()
-            if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
-                ct.build_road(move_pos)
-            if ct.can_move(move_dir):
-                ct.move(move_dir)
+        if nxt is False:
+            return
+        if nxt is None:
+            self._fb_foundry_target = None
+            self._fb_stepped_off = False
+            return
+        move_pos = Position(nxt[0], nxt[1])
+        move_dir = pos.direction_to(move_pos)
+        road_ti, _ = ct.get_road_cost()
+        if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
+            ct.build_road(move_pos)
+        if ct.can_move(move_dir):
+            ct.move(move_dir)
 
     def _fb_trace_ax_chain(self, ct: Controller):
         """Directional BFS from the splitter tile to trace only the UPSTREAM
