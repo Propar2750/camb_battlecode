@@ -455,10 +455,24 @@ class AttackerMixin:
                 if ct.get_action_cooldown() != 0 or ti < gunner_ti:
                     return  # wait until ready
                 self._atk_stepoff_pos = (px, py)  # store destroyed conveyor tile
+                dir_to_core = Position(px, py).direction_to(Position(ecx, ecy))
                 for d in DIRECTIONS:
                     if ct.can_move(d):
                         ct.move(d)
-                        self._atk_phase = "placing_gunner"
+                        # Try to build gunner same turn (move ≠ action cooldown)
+                        gunner_pos = Position(px, py)
+                        if ct.can_build_gunner(gunner_pos, dir_to_core):
+                            ct.build_gunner(gunner_pos, dir_to_core)
+                            self._trace_upstream_chain(ct, px, py)
+                            self._trace_downstream_chain(ct, px, py)
+                            self._atk_phase = "attack"
+                            self._atk_target = None
+                            self._astar_saved = None
+                            self._atk_destroyed = False
+                            self._atk_stepoff_pos = None
+                        else:
+                            # Couldn't build same turn — _execute_build handles next round
+                            self._atk_phase = "placing_gunner"
                         return
                 return  # can't move yet, retry next round
 
