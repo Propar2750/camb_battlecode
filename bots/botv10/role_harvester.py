@@ -708,6 +708,9 @@ class HarvesterMixin:
             return
 
         ent = self.entity_map.get((step_x, step_y), E_NONE)
+        # Enemy marker → treat as empty (can build over it)
+        if ent == E_MARKER + ENEMY_OFFSET:
+            ent = E_NONE
 
         # Enemy building on target — walkable (conveyors), move onto it
         # Next round, _run_conveyor_build will detect enemy building and attack
