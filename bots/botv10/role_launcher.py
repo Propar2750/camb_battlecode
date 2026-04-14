@@ -28,14 +28,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cambc import Controller, EntityType, Position
+from cambc import Controller, EntityType
 
 if TYPE_CHECKING:
     from typing import Optional
-
-# Minimum dist² between this launcher and a relay launcher to consider relay
-_RELAY_MIN_DIST_SQ = 13
-
 
 class LauncherMixin:
     """Mixin for launcher unit: pick up enemy builder bots and throw them away."""
@@ -77,46 +73,11 @@ class LauncherMixin:
                 fpos = ct.get_position(eid)
                 friendly_positions.append((fpos.x, fpos.y))
 
-        # --- 4. Find friendly launchers for relay ---
-        relay_target = None  # (tx, ty) adjacent tile of a far friendly launcher
-        for eid in ct.get_nearby_buildings():
-            if (ct.get_entity_type(eid) == EntityType.LAUNCHER
-                    and ct.get_team(eid) == my_team):
-                lpos = ct.get_position(eid)
-                lx, ly = lpos.x, lpos.y
-                if lx == px and ly == py:
-                    continue  # skip self
-                dist_sq = (px - lx) ** 2 + (py - ly) ** 2
-                if dist_sq < _RELAY_MIN_DIST_SQ:
-                    continue  # too close, relay not useful
-                # Check if this launcher has an empty adjacent tile we can throw to
-                for dx in range(-1, 2):
-                    for dy in range(-1, 2):
-                        if dx == 0 and dy == 0:
-                            continue
-                        ax, ay = lx + dx, ly + dy
-                        adj_pos = Position(ax, ay)
-                        # Check throw range from us
-                        throw_dist = (px - ax) ** 2 + (py - ay) ** 2
-                        if throw_dist == 0 or throw_dist > 26:
-                            continue
-                        # We'll verify with can_launch later; just record candidate
-                        if relay_target is None or throw_dist > relay_target[2]:
-                            relay_target = (ax, ay, throw_dist)
-
-        # --- 5. Get all throwable tiles ---
+        # --- 4. Get all throwable tiles ---
         attackable = ct.get_attackable_tiles()
 
-        # --- 6. For each enemy bot, find best throw target ---
+        # --- 5. For each enemy bot, find best throw target ---
         for bot_pos in enemy_bots:
-            # Try relay first — only if the relay launcher is on far tiles
-            if relay_target is not None:
-                rtx, rty, _ = relay_target
-                relay_pos = Position(rtx, rty)
-                if ct.can_launch(bot_pos, relay_pos):
-                    ct.launch(bot_pos, relay_pos)
-                    return
-
             # Score all attackable tiles
             best_target = None
             best_score = -1

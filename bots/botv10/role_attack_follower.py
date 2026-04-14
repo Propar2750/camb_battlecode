@@ -23,7 +23,7 @@ from constants import (
     _DIRECTION_TO_DELTA, _CARDINAL_DELTAS,
     ENEMY_OFFSET, E_NONE, E_ROAD, E_BARRIER,
     E_CONVEYOR, E_ARMOURED_CONVEYOR, E_SPLITTER, E_BRIDGE,
-    E_GUNNER, E_LAUNCHER,
+    E_GUNNER, E_SENTINEL, E_LAUNCHER,
     DIRECTIONS,
 )
 
@@ -412,7 +412,8 @@ class AttackFollowerMixin:
             if t_get((tx, ty), 0) in _IMPASSABLE_TERRAIN:
                 continue
             ecode = e_get((tx, ty), E_NONE)
-            if ecode == E_BARRIER or ecode == E_BARRIER + ENEMY_OFFSET:
+            if ecode in (E_BARRIER, E_BARRIER + ENEMY_OFFSET,
+                        E_LAUNCHER, E_LAUNCHER + ENEMY_OFFSET):
                 continue
             if ecode in _IMPASSABLE_ENTITIES:
                 continue
@@ -438,9 +439,28 @@ class AttackFollowerMixin:
         _, _, tx, ty = candidates[0]
         return (tx, ty)
 
+    def _afol_ambush_pick_build_type(self, ct: Controller, atx, aty):
+        """Decide whether to place a launcher or barrier at (atx, aty).
+        Launcher is preferred if: no cardinally adjacent launcher exists,
+        and we can afford it right now. Otherwise barrier."""
+        # Check for cardinally adjacent launchers (friendly or enemy)
+        for cdx, cdy in _CARDINAL_DELTAS:
+            adj_ecode = self.entity_map.get((atx + cdx, aty + cdy), E_NONE)
+            if adj_ecode == E_LAUNCHER or adj_ecode == E_LAUNCHER + ENEMY_OFFSET:
+                return "barrier"
+        # Check if we can afford a launcher this turn
+        launcher_ti, launcher_ax = ct.get_launcher_cost()
+        ti, ax = ct.get_global_resources()
+        if ti >= launcher_ti and ax >= launcher_ax:
+            return "launcher"
+        return "barrier"
+
     def _afol_phase3_ambush(self, ct: Controller):
         """Phase 3 (ambush): lock onto a target, go to it, destroy if needed,
-        step off, place barrier, then pick next target.
+        step off, place launcher (preferred) or barrier, then pick next target.
+
+        Launcher placement: prioritized if no cardinally adjacent launcher exists
+        and enough titanium is available. Otherwise places barrier.
 
         _afol_ambush_destroying acts as a lock — while True, the bot stays
         committed to its current target and will not re-pick."""
@@ -452,33 +472,36 @@ class AttackFollowerMixin:
         if self._afol_ambush_destroying and self._afol_ambush_target is not None:
             atx, aty = self._afol_ambush_target
             ecode = self.entity_map.get((atx, aty), E_NONE)
-            if ecode == E_BARRIER or ecode == E_BARRIER + ENEMY_OFFSET:
-                # Already barriered
+            if ecode in (E_BARRIER, E_BARRIER + ENEMY_OFFSET,
+                        E_LAUNCHER, E_LAUNCHER + ENEMY_OFFSET):
+                # Already built (barrier or launcher)
                 self._afol_ambush_destroying = False
                 self._afol_ambush_target = None
+                self._afol_ambush_build_type = None
                 self._astar_saved = None
             elif ecode in _IMPASSABLE_ENTITIES:
-                # Became impassable (turret, etc.)
+                # Became impassable (turret, launcher, etc.)
                 self._afol_ambush_destroying = False
                 self._afol_ambush_target = None
+                self._afol_ambush_build_type = None
                 self._astar_saved = None
             elif self.temp_entity_map.get((atx, aty), 0) != 0:
                 # Bot (friendly or enemy) is occupying the tile — release and re-pick
                 if not (px == atx and py == aty):  # unless WE are the one on it
                     self._afol_ambush_destroying = False
                     self._afol_ambush_target = None
+                    self._afol_ambush_build_type = None
                     self._astar_saved = None
 
         # --- Pick a new target only when not locked ---
         if not self._afol_ambush_destroying:
             result = self._afol_pick_ambush_target(ct, px, py, ecx, ecy)
             if result is None:
-                #print(f"AMBUSH: no targets left around ({ecx},{ecy})", file=sys.stderr)
                 return
             self._afol_ambush_target = result
             self._afol_ambush_destroying = True
+            self._afol_ambush_build_type = None
             self._astar_saved = None
-            #print(f"AMBUSH: locked target ({result[0]},{result[1]})", file=sys.stderr)
 
         atx, aty = self._afol_ambush_target
         target_pos = Position(atx, aty)
@@ -486,14 +509,20 @@ class AttackFollowerMixin:
         ct.draw_indicator_line(pos, target_pos, 255, 0, 0)
         ct.draw_indicator_dot(target_pos, 255, 0, 0)
 
-        result = self._execute_build(ct, "barrier", atx, aty)
+        # Decide build type fresh each round — launcher eligibility can change
+        # (e.g., another bot places a launcher nearby, or resources fluctuate)
+        build_type = self._afol_ambush_pick_build_type(ct, atx, aty)
+
+        result = self._execute_build(ct, build_type, atx, aty)
         if result is True:
             self._afol_ambush_destroying = False
             self._afol_ambush_target = None
+            self._afol_ambush_build_type = None
             self._astar_saved = None
         elif result is None:
             self._afol_ambush_destroying = False
             self._afol_ambush_target = None
+            self._afol_ambush_build_type = None
             self._astar_saved = None
 
     # ------------------------------------------------------------------
@@ -525,6 +554,28 @@ class AttackFollowerMixin:
             return None, None
         candidates.sort()
         return candidates[0][2], candidates[0][3]
+
+    def _afol_find_damaged_turret(self, ct: Controller, px, py):
+        """Find the most damaged friendly gunner or sentinel in vision.
+        Returns Position of the turret to heal, or None."""
+        my_team = ct.get_team()
+        best_pos = None
+        best_missing = 0
+        for bid in ct.get_nearby_buildings():
+            if ct.get_team(bid) != my_team:
+                continue
+            etype = ct.get_entity_type(bid)
+            if etype not in (EntityType.GUNNER, EntityType.SENTINEL):
+                continue
+            hp = ct.get_hp(bid)
+            max_hp = ct.get_max_hp(bid)
+            if hp >= max_hp:
+                continue
+            missing = max_hp - hp
+            if missing > best_missing:
+                best_missing = missing
+                best_pos = ct.get_position(bid)
+        return best_pos
 
     def _afol_find_worst_ambush(self, ct: Controller, px, py):
         """Find the most damaged friendly builder bot in vision that is not the leader
@@ -717,6 +768,17 @@ class AttackFollowerMixin:
             lx, ly = leader_pos.x, leader_pos.y
             self._afol_last_leader_pos = (lx, ly)
 
+            # --- Branch A0: Heal damaged friendly gunner/sentinel (highest priority) ---
+            turret_heal = self._afol_find_damaged_turret(ct, px, py)
+            if turret_heal is not None:
+                tpos = turret_heal
+                ct.draw_indicator_line(pos, tpos, 0, 255, 255)
+                if ct.can_heal(tpos):
+                    ct.heal(tpos)
+                    return
+                self._afol_move_toward(ct, tpos.x, tpos.y)
+                return
+
             # --- Branch A: Leader HP < 32 → HEAL LEADER ---
             if leader_hp < 32:
                 ct.draw_indicator_line(pos, leader_pos, 0, 255, 0)
@@ -730,60 +792,8 @@ class AttackFollowerMixin:
             # --- Branch B: Leader HP >= 32 → check ambush bots ---
             amb_id, amb_pos, amb_hp = self._afol_find_worst_ambush(ct, px, py)
 
-            if amb_id is not None and amb_hp >= 36:
-                # --- Branch B1: Ambush healthy → LAUNCHER MODE ---
-                print(f"SUPPORT: launcher mode — leader HP={leader_hp}, ambush HP={amb_hp}, pos=({px},{py})", file=sys.stderr)
-
-                # Only validate when locked — don't re-pick for a "better" tile
-                if self._afol_launcher_locked and self._afol_launcher_target is not None:
-                    atx, aty = self._afol_launcher_target
-                    ecode = self.entity_map.get((atx, aty), E_NONE)
-                    te = self.temp_entity_map.get((atx, aty), 0)
-                    # Invalidate ONLY if tile became truly unusable:
-                    # - impassable entity built there (turret, harvester, etc.)
-                    # - another bot sitting on it (not us)
-                    # - leader moved onto it (reserved for gunner)
-                    if (ecode in _IMPASSABLE_ENTITIES
-                            or (te != 0 and not (atx == px and aty == py))
-                            or (atx == lx and aty == ly)):
-                        print(f"SUPPORT: launcher target ({atx},{aty}) invalidated (ecode={ecode}, te={te})", file=sys.stderr)
-                        self._afol_launcher_target = None
-                        self._afol_launcher_locked = False
-
-                # Pick a new target only when not locked
-                if not self._afol_launcher_locked:
-                    self._afol_no_launcher_tiles = self._afol_trace_gunner_upstream(ct, lx, ly)
-                    # Leader's tile is reserved for gunner placement — never build launcher there
-                    self._afol_no_launcher_tiles.add((lx, ly))
-                    self._afol_launcher_target = self._afol_pick_launcher_tile(ct, px, py, lx, ly)
-                    if self._afol_launcher_target is None:
-                        print(f"SUPPORT: no valid launcher tile near leader ({lx},{ly})", file=sys.stderr)
-                        dist_sq = (px - lx) ** 2 + (py - ly) ** 2
-                        if dist_sq <= 2:
-                            return
-                        tx, ty = self._afol_pick_behind_leader(ct, px, py, lx, ly)
-                        self._afol_move_toward(ct, tx, ty)
-                        return
-                    self._afol_launcher_locked = True
-                    print(f"SUPPORT: LOCKED launcher tile ({self._afol_launcher_target[0]},{self._afol_launcher_target[1]})", file=sys.stderr)
-
-                atx, aty = self._afol_launcher_target
-
-                ct.draw_indicator_dot(Position(atx, aty), 255, 165, 0)  # orange
-
-                result = self._execute_build(ct, "launcher", atx, aty)
-                if result is True:
-                    print(f"SUPPORT: placed launcher at ({atx},{aty})", file=sys.stderr)
-                    self._afol_launcher_target = None
-                    self._afol_launcher_locked = False
-                elif result is None:
-                    print(f"SUPPORT: launcher target ({atx},{aty}) unreachable", file=sys.stderr)
-                    self._afol_launcher_target = None
-                    self._afol_launcher_locked = False
-                return
-
+            # --- Branch B1: Ambush visible and hurt → HEAL AMBUSH ---
             if amb_id is not None and amb_hp < 36:
-                # --- Branch B2: Ambush hurt → HEAL AMBUSH ---
                 ct.draw_indicator_line(pos, amb_pos, 0, 200, 0)
                 if ct.can_heal(amb_pos):
                     ct.heal(amb_pos)
@@ -791,12 +801,55 @@ class AttackFollowerMixin:
                 self._afol_move_toward(ct, amb_pos.x, amb_pos.y)
                 return
 
-            # --- Branch B3: No ambush visible → stay near leader ---
-            dist_sq = (px - lx) ** 2 + (py - ly) ** 2
-            if dist_sq <= 2:
-                return
-            tx, ty = self._afol_pick_behind_leader(ct, px, py, lx, ly)
-            self._afol_move_toward(ct, tx, ty)
+            # --- Branch B2: Ambush healthy or not visible → LAUNCHER MODE ---
+            print(f"SUPPORT: launcher mode — leader HP={leader_hp}, amb_id={amb_id}, pos=({px},{py})", file=sys.stderr)
+
+            # Only validate when locked — don't re-pick for a "better" tile
+            if self._afol_launcher_locked and self._afol_launcher_target is not None:
+                atx, aty = self._afol_launcher_target
+                ecode = self.entity_map.get((atx, aty), E_NONE)
+                te = self.temp_entity_map.get((atx, aty), 0)
+                # Invalidate ONLY if tile became truly unusable:
+                # - impassable entity built there (turret, harvester, etc.)
+                # - another bot sitting on it (not us)
+                # - leader moved onto it (reserved for gunner)
+                if (ecode in _IMPASSABLE_ENTITIES
+                        or (te != 0 and not (atx == px and aty == py))
+                        or (atx == lx and aty == ly)):
+                    print(f"SUPPORT: launcher target ({atx},{aty}) invalidated (ecode={ecode}, te={te})", file=sys.stderr)
+                    self._afol_launcher_target = None
+                    self._afol_launcher_locked = False
+
+            # Pick a new target only when not locked
+            if not self._afol_launcher_locked:
+                self._afol_no_launcher_tiles = self._afol_trace_gunner_upstream(ct, lx, ly)
+                # Leader's tile is reserved for gunner placement — never build launcher there
+                self._afol_no_launcher_tiles.add((lx, ly))
+                self._afol_launcher_target = self._afol_pick_launcher_tile(ct, px, py, lx, ly)
+                if self._afol_launcher_target is None:
+                    print(f"SUPPORT: no valid launcher tile near leader ({lx},{ly})", file=sys.stderr)
+                    dist_sq = (px - lx) ** 2 + (py - ly) ** 2
+                    if dist_sq <= 2:
+                        return
+                    tx, ty = self._afol_pick_behind_leader(ct, px, py, lx, ly)
+                    self._afol_move_toward(ct, tx, ty)
+                    return
+                self._afol_launcher_locked = True
+                print(f"SUPPORT: LOCKED launcher tile ({self._afol_launcher_target[0]},{self._afol_launcher_target[1]})", file=sys.stderr)
+
+            atx, aty = self._afol_launcher_target
+
+            ct.draw_indicator_dot(Position(atx, aty), 255, 165, 0)  # orange
+
+            result = self._execute_build(ct, "launcher", atx, aty)
+            if result is True:
+                print(f"SUPPORT: placed launcher at ({atx},{aty})", file=sys.stderr)
+                self._afol_launcher_target = None
+                self._afol_launcher_locked = False
+            elif result is None:
+                print(f"SUPPORT: launcher target ({atx},{aty}) unreachable", file=sys.stderr)
+                self._afol_launcher_target = None
+                self._afol_launcher_locked = False
             return
 
         # --- Leader not visible — go to last known pos or circle ---

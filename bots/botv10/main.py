@@ -8,7 +8,7 @@ from constants import (
     ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT,
     ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD,
     ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK,
-    ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_CONVEYOR_ATTACK,
+    ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_CONVEYOR_ATTACK, ROLE_ATTACK_OUTER,
 )
 from bulletin import _pick_bulletin_tile, BulletinMixin
 from local_map import LocalMapMixin
@@ -28,6 +28,7 @@ from role_sentinel import SentinelMixin
 from role_random_attack import RandomAttackMixin
 from role_attack_follower import AttackFollowerMixin
 from role_conveyor_attack import ConveyorAttackMixin
+from role_outer_attacker import OuterAttackerMixin
 from role_launcher import LauncherMixin
 from flow_measure import FlowMeasureMixin
 
@@ -51,6 +52,7 @@ class Player(
     RandomAttackMixin,
     AttackFollowerMixin,
     ConveyorAttackMixin,
+    OuterAttackerMixin,
     LauncherMixin,
     FlowMeasureMixin,
 ):
@@ -72,6 +74,7 @@ class Player(
         self.num_random_attackers_spawned = 0
         self.num_attack_ambush_spawned = 0
         self.num_attack_support_spawned = 0
+        self.num_attack_outer_spawned = 0
         self.enemy_core_pos = None    # (x, y) shared enemy core position (set by vision or symmetry)
         self._marker_guard_spawned = False
         self._detected_enemy_pos = None   # Position of enemy detected by core (for defender spawn direction)
@@ -137,11 +140,18 @@ class Player(
         self._afol_tracked_conv_hp = None  # last known HP of that conveyor
         self._afol_ambush_target = None    # (x, y) tile currently trying to barrier
         self._afol_ambush_destroying = False  # True while standing on target tile destroying building
+        self._afol_ambush_build_type = None  # "launcher" or "barrier", decided per target
         self._afol_leader_unseen = 0   # rounds leader not seen in phase 3
         self._afol_leader_dead = False # True once leader confirmed dead
         self._afol_launcher_target = None  # (x, y) chosen tile for launcher placement
         self._afol_launcher_locked = False # True once target is picked, don't re-pick unless invalid
         self._afol_no_launcher_tiles = None  # set of upstream tiles to avoid
+
+        # --- Outer attacker state ---
+        self._oatk_phase = "wait"           # "wait" -> then uses _atk_phase for travel/attack
+        self._oatk_leader_spawning = False  # True once bulletin shows ROLE_ATTACKER
+        self._oatk_known_bots = set()       # friendly builder bot IDs seen (to detect leader spawn)
+        self._oatk_conv_output_dir = None   # Direction the destroyed conveyor was pointing (for sentinel dir)
 
         # --- Attacker-only state ---
         self._atk_phase = "travel"        # "travel" -> "attack" -> "attacking"
@@ -290,6 +300,7 @@ class Player(
         ROLE_ATTACK_AMBUSH:     (255, 50, 50),     # bright red
         ROLE_ATTACK_SUPPORT:    (50, 255, 50),    # bright green
         ROLE_CONVEYOR_ATTACK:   (255, 0, 255),    # magenta
+        ROLE_ATTACK_OUTER:      (200, 100, 0),    # dark orange
     }
 
     def _run_bot(self, ct: Controller):
@@ -338,6 +349,8 @@ class Player(
             self._run_attack_follower(ct)
         elif self.role == ROLE_CONVEYOR_ATTACK:
             self._run_conveyor_attack(ct)
+        elif self.role == ROLE_ATTACK_OUTER:
+            self._run_outer_attacker(ct)
 
         # Fallback: use self.goal if role didn't set _debug_goal explicitly
         if self._debug_goal is None and self.goal is not None:

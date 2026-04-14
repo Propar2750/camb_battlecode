@@ -12,7 +12,7 @@ from constants import (
     ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT,
     ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD,
     ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK,
-    ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT,
+    ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_ATTACK_OUTER,
     INITIAL_HARVESTERS,
     MAX_SCOUTS, SCOUT_TI_THRESHOLD, SCOUT_ROUND_THRESHOLD,
     MAX_HARVESTERS, HARVESTER_TI_THRESHOLD, HARVESTER_ROUND_THRESHOLD,
@@ -20,7 +20,7 @@ from constants import (
     MAX_HARVESTERS_AX, HARVESTER_AX_TI_THRESHOLD, HARVESTER_AX_ROUND_THRESHOLD,
     MAX_DEFENDERS, MAX_OFFENSIVE_DEFENDERS,
     MAX_RANDOM_ATTACKERS, RANDOM_ATTACK_TI_THRESHOLD, RANDOM_ATTACK_ROUND_THRESHOLD,
-    MAX_ATTACK_AMBUSH, MAX_ATTACK_SUPPORT, MAX_ATTACK_FOLLOWERS,
+    MAX_ATTACK_AMBUSH, MAX_ATTACK_SUPPORT, MAX_ATTACK_OUTER, MAX_ATTACK_FOLLOWERS,
     RESERVE_MULTIPLIER,
 )
 from bulletin import _pick_bulletin_tile
@@ -114,7 +114,7 @@ class CoreMixin:
         if self._raw_ax_detected and self.num_foundry_builders_spawned < 1:
             self.spawn_queue.append(ROLE_FOUNDRY_BUILDER)
 
-        # Attack squad (requires known symmetry) — ambush first, then support, then leader
+        # Attack squad (requires known symmetry) — ambush, support, outer, then leader
         if ti > ATTACKER_TI_THRESHOLD and current_round > ATTACKER_ROUND_THRESHOLD and self._bulletin_has_symmetry:
             if self.num_attack_ambush_spawned < MAX_ATTACK_AMBUSH:
                 needed = MAX_ATTACK_AMBUSH - self.num_attack_ambush_spawned
@@ -122,7 +122,10 @@ class CoreMixin:
             elif self.num_attack_support_spawned < MAX_ATTACK_SUPPORT:
                 needed = MAX_ATTACK_SUPPORT - self.num_attack_support_spawned
                 self.spawn_queue.extend([ROLE_ATTACK_SUPPORT] * needed)
-            total_followers = self.num_attack_ambush_spawned + self.num_attack_support_spawned
+            elif self.num_attack_outer_spawned < MAX_ATTACK_OUTER:
+                needed = MAX_ATTACK_OUTER - self.num_attack_outer_spawned
+                self.spawn_queue.extend([ROLE_ATTACK_OUTER] * needed)
+            total_followers = self.num_attack_ambush_spawned + self.num_attack_support_spawned + self.num_attack_outer_spawned
             if total_followers >= MAX_ATTACK_FOLLOWERS and self.num_attackers_spawned < MAX_ATTACKERS:
                 needed = MAX_ATTACKERS - self.num_attackers_spawned
                 self.spawn_queue.extend([ROLE_ATTACKER] * needed)
@@ -281,4 +284,6 @@ class CoreMixin:
                 self.num_attack_ambush_spawned += 1
             elif role == ROLE_ATTACK_SUPPORT:
                 self.num_attack_support_spawned += 1
+            elif role == ROLE_ATTACK_OUTER:
+                self.num_attack_outer_spawned += 1
             self.spawn_queue.pop(0)

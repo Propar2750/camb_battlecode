@@ -7,7 +7,7 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING
 
-from cambc import Controller, Position
+from cambc import Controller, EntityType, Position
 
 from constants import (
     DIRECTIONS, _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
@@ -73,6 +73,48 @@ class AttackerMixin:
         else:
             pass
             #print(f"ATK [R{rnd}] move_toward: can_move({move_dir}) FAILED at ({px},{py})->({nxt[0]},{nxt[1]})", file=sys.stderr)
+
+    _HEALABLE_BUILDING_ETYPES = frozenset((
+        EntityType.GUNNER, EntityType.SENTINEL, EntityType.LAUNCHER,
+    ))
+
+    def _attacker_heal_nearby(self, ct: Controller):
+        """Heal the most damaged friendly bot, gunner, sentinel, or launcher in action range.
+        Called when circling with no conveyor targets left."""
+        my_team = ct.get_team()
+        best_pos = None
+        best_missing = 0
+
+        # Check friendly builder bots
+        for uid in ct.get_nearby_units():
+            if ct.get_team(uid) != my_team:
+                continue
+            hp = ct.get_hp(uid)
+            max_hp = ct.get_max_hp(uid)
+            if hp >= max_hp:
+                continue
+            missing = max_hp - hp
+            if missing > best_missing:
+                best_missing = missing
+                best_pos = ct.get_position(uid)
+
+        # Check friendly gunners, sentinels, launchers
+        for bid in ct.get_nearby_buildings():
+            if ct.get_team(bid) != my_team:
+                continue
+            if ct.get_entity_type(bid) not in self._HEALABLE_BUILDING_ETYPES:
+                continue
+            hp = ct.get_hp(bid)
+            max_hp = ct.get_max_hp(bid)
+            if hp >= max_hp:
+                continue
+            missing = max_hp - hp
+            if missing > best_missing:
+                best_missing = missing
+                best_pos = ct.get_position(bid)
+
+        if best_pos is not None and ct.can_heal(best_pos):
+            ct.heal(best_pos)
 
     def _find_attacker_goal(self, ct: Controller, px, py):
         """Find a passable tile just outside the 9 core tiles (core + 8 adjacent).
@@ -150,6 +192,9 @@ class AttackerMixin:
                 # Never target conveyors in the barrier ring (dist²<=8 from core centre
                 # covers the full ring around the 3x3 core: cardinal=4, knight=5, diagonal=8)
                 if dist_to_core <= 8:
+                    continue
+                # Never target conveyors too far from core — outer attacker handles those
+                if dist_to_core > 25:
                     continue
                 visible = ct.is_in_vision(Position(ex, ey))
                 if visible and dist_to_core <= 13:
@@ -258,6 +303,9 @@ class AttackerMixin:
                 continue
             bid = ct.get_tile_building_id(cpos)
             if bid is None:
+                continue
+            etype = ct.get_entity_type(bid)
+            if etype == EntityType.BRIDGE:
                 continue
             direction = ct.get_direction(bid)
             delta = _DIRECTION_TO_DELTA.get(direction)
@@ -401,9 +449,9 @@ class AttackerMixin:
         # --- REACHING CONVEYOR phase ---
         if self._atk_phase == "attack":
             self._attacker_reach_conveyor(ct, px, py, ecx, ecy)
-            # No target found — circle around enemy base to gain vision
+            # No target found — circle around enemy base, heal friendlies
             if self._atk_target is None:
-                #print(f"ATK [R{rnd}] no conveyor target found, circling enemy base", file=sys.stderr)
+                self._attacker_heal_nearby(ct)
                 self._attacker_circle_enemy_core(ct, px, py)
             else:
                 #print(f"ATK [R{rnd}] conveyor target=({self._atk_target[0]},{self._atk_target[1]})", file=sys.stderr)
