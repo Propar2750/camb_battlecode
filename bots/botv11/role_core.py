@@ -88,7 +88,9 @@ class CoreMixin:
         enemy_pos = self._detect_nearby_enemy(ct)
         if enemy_pos is not None:
             self._detected_enemy_pos = enemy_pos
-            if self.num_offensive_defenders_spawned < MAX_OFFENSIVE_DEFENDERS:
+            threat_count = self._count_nearby_threats(ct)
+            odef_cap = 1 if threat_count <= 2 else MAX_OFFENSIVE_DEFENDERS
+            if self.num_offensive_defenders_spawned < odef_cap:
                 self.spawn_queue.append(ROLE_OFFENSIVE_DEFENSE)
             if not self._marker_guard_spawned:
                 self.spawn_queue.append(ROLE_MARKER_GUARD)
@@ -160,6 +162,21 @@ class CoreMixin:
                 best_dist = d
                 best_pos = epos
         return best_pos
+
+    def _count_nearby_threats(self, ct: Controller) -> int:
+        """Count enemy units (builder bots) and enemy turrets visible to the core."""
+        my_team = ct.get_team()
+        count = 0
+        for uid in ct.get_nearby_units():
+            if ct.get_team(uid) != my_team:
+                count += 1
+        for bid in ct.get_nearby_buildings():
+            if ct.get_team(bid) != my_team:
+                etype = ct.get_entity_type(bid)
+                if etype in (EntityType.GUNNER, EntityType.SENTINEL,
+                             EntityType.BREACH, EntityType.LAUNCHER):
+                    count += 1
+        return count
 
     def _pick_spawn_toward(self, ct: Controller, target: Position):
         """Pick the spawn tile (adjacent to core) closest to target. Falls back to any available."""
