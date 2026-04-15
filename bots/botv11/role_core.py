@@ -94,7 +94,8 @@ class CoreMixin:
                 self.spawn_queue.append(ROLE_OFFENSIVE_DEFENSE)
             if not self._marker_guard_spawned:
                 self.spawn_queue.append(ROLE_MARKER_GUARD)
-            if self.num_defenders_spawned < MAX_DEFENDERS:
+            defender_cap = min(MAX_DEFENDERS, threat_count)
+            if self.num_defenders_spawned < defender_cap:
                 self.spawn_queue.append(ROLE_DEFENDER)
 
         # Scouts
