@@ -109,88 +109,71 @@ class SentinelMixin:
         # Compute upstream feeding tiles (enemy conveyors we must not shoot)
         upstream_tiles = self._sentinel_find_upstream_tiles(ct)
 
-        # Priority 1: enemy builder bots (closest first, skip if friendly bot on same tile)
-        best_bot = None
-        best_bot_id = None
-        best_bot_dist = float('inf')
+        # Priority 1: enemy builder bots (closest fireable first)
+        enemy_bots = []
         for uid in ct.get_nearby_units():
             if ct.get_team(uid) != my_team:
                 epos = ct.get_position(uid)
                 if (epos.x, epos.y) in friendly_bot_tiles:
                     continue
-                d = pos.distance_squared(epos)
-                if d < best_bot_dist:
-                    best_bot_dist = d
-                    best_bot = epos
-                    best_bot_id = uid
+                enemy_bots.append((pos.distance_squared(epos), epos, uid))
+        enemy_bots.sort()
 
-        if best_bot is not None and ct.can_fire(best_bot):
-            self._sentinel_target_id = best_bot_id
-            ct.fire(best_bot)
-            return
+        for _, epos, uid in enemy_bots:
+            if ct.can_fire(epos):
+                self._sentinel_target_id = uid
+                ct.fire(epos)
+                return
 
         # Single pass over buildings: classify into core, turrets, conveyors, barriers
         # Skip any target tile that has a friendly bot on it
-        best_core = None
-        best_core_id = None
-        best_core_dist = float('inf')
-        best_turret = None
-        best_turret_id = None
-        best_turret_dist = float('inf')
-        best_conveyor = None
-        best_conveyor_id = None
-        best_conveyor_dist = float('inf')
-        best_barrier = None
-        best_barrier_id = None
-        best_barrier_dist = float('inf')
+        cores = []
+        turrets = []
+        conveyors = []
+        barriers = []
         for bid in ct.get_nearby_buildings():
             if ct.get_team(bid) != my_team:
                 etype = ct.get_entity_type(bid)
                 epos = ct.get_position(bid)
                 if (epos.x, epos.y) in friendly_bot_tiles:
                     continue
-                d = pos.distance_squared(epos)
+                entry = (pos.distance_squared(epos), epos, bid)
                 if etype == EntityType.CORE:
-                    if d < best_core_dist:
-                        best_core_dist = d
-                        best_core = epos
-                        best_core_id = bid
+                    cores.append(entry)
                 elif etype in _ENEMY_TURRET_ETYPES:
-                    if d < best_turret_dist:
-                        best_turret_dist = d
-                        best_turret = epos
-                        best_turret_id = bid
+                    turrets.append(entry)
                 elif etype in _ENEMY_CONVEYOR_ETYPES:
-                    if d < best_conveyor_dist:
-                        best_conveyor_dist = d
-                        best_conveyor = epos
-                        best_conveyor_id = bid
+                    conveyors.append(entry)
                 elif etype == EntityType.BARRIER:
-                    if d < best_barrier_dist:
-                        best_barrier_dist = d
-                        best_barrier = epos
-                        best_barrier_id = bid
+                    barriers.append(entry)
 
         # Priority 2: enemy core
-        if best_core is not None and ct.can_fire(best_core):
-            self._sentinel_target_id = best_core_id
-            ct.fire(best_core)
-            return
+        cores.sort()
+        for _, epos, bid in cores:
+            if ct.can_fire(epos):
+                self._sentinel_target_id = bid
+                ct.fire(epos)
+                return
 
         # Priority 3: enemy turrets
-        if best_turret is not None and ct.can_fire(best_turret):
-            self._sentinel_target_id = best_turret_id
-            ct.fire(best_turret)
-            return
+        turrets.sort()
+        for _, epos, bid in turrets:
+            if ct.can_fire(epos):
+                self._sentinel_target_id = bid
+                ct.fire(epos)
+                return
 
-        # Priority 4: enemy conveyors — also skip upstream feeding tiles
-        if best_conveyor is not None and ct.can_fire(best_conveyor):
-            if (best_conveyor.x, best_conveyor.y) not in upstream_tiles:
-                self._sentinel_target_id = best_conveyor_id
-                ct.fire(best_conveyor)
+        # Priority 4: enemy conveyors — skip upstream feeding tiles
+        conveyors.sort()
+        for _, epos, bid in conveyors:
+            if (epos.x, epos.y) not in upstream_tiles and ct.can_fire(epos):
+                self._sentinel_target_id = bid
+                ct.fire(epos)
                 return
 
         # Priority 5: enemy barriers
-        if best_barrier is not None and ct.can_fire(best_barrier):
-            self._sentinel_target_id = best_barrier_id
-            ct.fire(best_barrier)
+        barriers.sort()
+        for _, epos, bid in barriers:
+            if ct.can_fire(epos):
+                self._sentinel_target_id = bid
+                ct.fire(epos)

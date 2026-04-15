@@ -63,7 +63,7 @@ HARVESTER_AX_ROUND_THRESHOLD = 400  # min round before spawning ax harvesters
 
 MAX_RANDOM_ATTACKERS = 1
 RANDOM_ATTACK_TI_THRESHOLD = 50
-RANDOM_ATTACK_ROUND_THRESHOLD = 51
+RANDOM_ATTACK_ROUND_THRESHOLD = 0
 
 MAX_ATTACK_AMBUSH = 2              # ambush/decoy bots — draw fire, break conveyors, place sentinels
 MAX_ATTACK_SUPPORT = 2             # support bots — heal leader, place launchers

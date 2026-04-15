@@ -7,14 +7,29 @@ import sys
 import random
 from typing import TYPE_CHECKING
 
-from cambc import Controller, EntityType, Position
+from cambc import Controller, Direction, EntityType, Position
 
 from constants import (
     DIRECTIONS, _CARDINAL_DELTAS, _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
     E_NONE, E_ROAD, E_HARVESTER, E_CONVEYOR, E_ARMOURED_CONVEYOR, E_SPLITTER, E_BRIDGE,
+    E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER, E_BARRIER,
     ENEMY_OFFSET, T_WALL, T_ORE_TI, T_ORE_AX, T_EMPTY,
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
 )
+
+_RA_SENTINEL_RANGE_SQ = 32
+
+# Enemy codes grouped by priority for sentinel targeting
+_RA_ENEMY_HARVESTERS = frozenset((E_HARVESTER + ENEMY_OFFSET,))
+_RA_ENEMY_SUPPLY = frozenset((
+    E_CONVEYOR + ENEMY_OFFSET, E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
+    E_SPLITTER + ENEMY_OFFSET, E_BRIDGE + ENEMY_OFFSET,
+))
+_RA_ENEMY_TURRETS = frozenset((
+    E_GUNNER + ENEMY_OFFSET, E_SENTINEL + ENEMY_OFFSET,
+    E_BREACH + ENEMY_OFFSET, E_LAUNCHER + ENEMY_OFFSET,
+))
+_RA_ENEMY_OTHER = frozenset((E_BARRIER + ENEMY_OFFSET,))
 
 if TYPE_CHECKING:
     from typing import Optional
@@ -207,24 +222,86 @@ class RandomAttackMixin:
         return best
 
     # ------------------------------------------------------------------ #
-    # Harvester attack: find adjacent empty cardinal tile, place sentinel
+    # Sentinel direction: ODEF-style can_fire_from validation
+    # ------------------------------------------------------------------ #
+
+    def _ra_pick_sentinel_dir_validated(self, ct, sx, sy, exclude_dir=None):
+        """Pick sentinel direction using can_fire_from validation (ODEF-style).
+
+        Scans entity_map for enemies within sentinel range (r²≤32) of (sx, sy).
+        Priority: conveyors/supply > turrets > other.
+        For the highest-priority closest enemy, validates direction with can_fire_from.
+        Falls back to get_attackable_tiles_from counting if no enemy in range.
+
+        exclude_dir: direction to exclude (e.g. towards harvester feeding titanium).
+        Returns a Direction, or DIRECTIONS[0] as last resort.
+        """
+        sentinel_pos = Position(sx, sy)
+
+        # Collect enemies in range, grouped by priority
+        groups = ([], [], [])  # supply, turrets, other
+        for (x, y), ecode in self.entity_map.items():
+            if ecode < ENEMY_OFFSET:
+                continue
+            dist_sq = (sx - x) ** 2 + (sy - y) ** 2
+            if dist_sq > _RA_SENTINEL_RANGE_SQ or dist_sq == 0:
+                continue
+            if ecode in _RA_ENEMY_SUPPLY:
+                groups[0].append((dist_sq, x, y))
+            elif ecode in _RA_ENEMY_TURRETS:
+                groups[1].append((dist_sq, x, y))
+            elif ecode not in _RA_ENEMY_HARVESTERS:
+                groups[2].append((dist_sq, x, y))
+
+        # Try each priority group, closest enemy first
+        for group in groups:
+            if not group:
+                continue
+            group.sort()
+            for _, ex, ey in group:
+                enemy_pos = Position(ex, ey)
+                default_dir = sentinel_pos.direction_to(enemy_pos)
+                if default_dir == Direction.CENTRE:
+                    continue  # same tile, skip
+                # Try default direction first
+                if default_dir != exclude_dir and ct.can_fire_from(sentinel_pos, default_dir, EntityType.SENTINEL, enemy_pos):
+                    return default_dir
+                # Try all 8 directions
+                for d in DIRECTIONS:
+                    if d == default_dir or d == exclude_dir:
+                        continue
+                    if ct.can_fire_from(sentinel_pos, d, EntityType.SENTINEL, enemy_pos):
+                        return d
+
+        # Fallback: count enemy conveyors via get_attackable_tiles_from
+        enemy_conv_codes = _RA_ENEMY_SUPPLY
+        best_dir = DIRECTIONS[0]
+        best_count = -1
+        for d in DIRECTIONS:
+            if d == exclude_dir:
+                continue
+            tiles = ct.get_attackable_tiles_from(sentinel_pos, d, EntityType.SENTINEL)
+            count = 0
+            for t in tiles:
+                if self.entity_map.get((t.x, t.y), E_NONE) in enemy_conv_codes:
+                    count += 1
+            if count > best_count:
+                best_count = count
+                best_dir = d
+        return best_dir
+
+    # ------------------------------------------------------------------ #
+    # Harvester attack: find closest adjacent cardinal tile, place sentinel
     # ------------------------------------------------------------------ #
 
     def _ra_best_sentinel_spot(self, ct, hx, hy):
-        """Find the best (tile, direction) for sentinel placement adjacent to enemy harvester.
-        Tries all 4 cardinal tiles × 8 directions. Picks (tile, dir) with most enemy conveyors
-        in sentinel action radius (get_attackable_tiles_from). Returns ((nx, ny), best_dir) or (None, None)."""
-        enemy_conv_codes = frozenset((
-            E_CONVEYOR + ENEMY_OFFSET,
-            E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
-            E_SPLITTER + ENEMY_OFFSET,
-            E_BRIDGE + ENEMY_OFFSET,
-        ))
+        """Find the closest valid cardinal tile to the bot for sentinel placement
+        adjacent to enemy harvester. Uses can_fire_from for direction validation.
+        Returns ((nx, ny), best_dir) or (None, None)."""
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
 
-        best_tile = None
-        best_dir = None
-        best_count = -1
-
+        candidates = []
         for dx, dy in _CARDINAL_DELTAS:
             nx, ny = hx + dx, hy + dy
             terrain = self.terrain_map.get((nx, ny), 0)
@@ -235,22 +312,19 @@ class RandomAttackMixin:
                 continue
             if entity != E_NONE and entity != E_ROAD and entity != E_ROAD + ENEMY_OFFSET:
                 continue
-            # Try all 8 directions, count conveyors in action radius
-            sentinel_pos = Position(nx, ny)
-            for d in DIRECTIONS:
-                tiles = ct.get_attackable_tiles_from(sentinel_pos, d, EntityType.SENTINEL)
-                count = 0
-                for t in tiles:
-                    if self.entity_map.get((t.x, t.y), E_NONE) in enemy_conv_codes:
-                        count += 1
-                if count > best_count:
-                    best_count = count
-                    best_tile = (nx, ny)
-                    best_dir = d
+            dist_sq = (px - nx) ** 2 + (py - ny) ** 2
+            candidates.append((dist_sq, nx, ny))
 
-        if best_tile is None:
+        if not candidates:
             return None, None
-        return best_tile, best_dir
+
+        # Pick closest to bot
+        candidates.sort()
+        _, nx, ny = candidates[0]
+        # Exclude direction towards harvester (where titanium flows from)
+        harvester_dir = Position(nx, ny).direction_to(Position(hx, hy))
+        best_dir = self._ra_pick_sentinel_dir_validated(ct, nx, ny, exclude_dir=harvester_dir)
+        return (nx, ny), best_dir
 
     def _ra_check_enemy_harvester_nearby(self, ct):
         """Scan vision for enemy harvesters. Returns (hx, hy) of first one with a
@@ -271,28 +345,8 @@ class RandomAttackMixin:
     # ------------------------------------------------------------------ #
 
     def _ra_pick_sentinel_dir(self, ct, sx, sy):
-        """Pick sentinel facing direction that covers the most enemy conveyors
-        in the sentinel's action radius."""
-        sentinel_pos = Position(sx, sy)
-        enemy_conv_codes = frozenset((
-            E_CONVEYOR + ENEMY_OFFSET,
-            E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
-            E_SPLITTER + ENEMY_OFFSET,
-            E_BRIDGE + ENEMY_OFFSET,
-        ))
-
-        best_dir = DIRECTIONS[0]
-        best_count = -1
-        for d in DIRECTIONS:
-            tiles = ct.get_attackable_tiles_from(sentinel_pos, d, EntityType.SENTINEL)
-            count = 0
-            for t in tiles:
-                if self.entity_map.get((t.x, t.y), E_NONE) in enemy_conv_codes:
-                    count += 1
-            if count > best_count:
-                best_count = count
-                best_dir = d
-        return best_dir
+        """Pick sentinel facing direction using can_fire_from validation."""
+        return self._ra_pick_sentinel_dir_validated(ct, sx, sy)
 
     # ------------------------------------------------------------------ #
     # Conveyor attack helpers
