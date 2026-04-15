@@ -43,7 +43,7 @@ INITIAL_HARVESTERS = 3          # harvesters spawned unconditionally at start
 INITIAL_HARVESTER_TI_THRESHOLD = 0  # no resource gate for initial harvesters
 
 MAX_SCOUTS = 1
-SCOUT_TI_THRESHOLD = 150
+SCOUT_TI_THRESHOLD = 90
 SCOUT_ROUND_THRESHOLD = 50       # min round before spawning scouts
 
 MAX_HARVESTERS = 5              # total harvesters (including initial)
@@ -58,12 +58,12 @@ ATTACKER_TI_THRESHOLD = 300
 ATTACKER_ROUND_THRESHOLD = 200    # min round before spawning attackers
 
 MAX_HARVESTERS_AX = 1           # max axionite harvesters
-HARVESTER_AX_TI_THRESHOLD = 700   # Ti needed before spawning ax harvesters
+HARVESTER_AX_TI_THRESHOLD = 100   # Ti needed before spawning ax harvesters
 HARVESTER_AX_ROUND_THRESHOLD = 400  # min round before spawning ax harvesters
 
 MAX_RANDOM_ATTACKERS = 1
-RANDOM_ATTACK_TI_THRESHOLD = 00
-RANDOM_ATTACK_ROUND_THRESHOLD = 00
+RANDOM_ATTACK_TI_THRESHOLD = 50
+RANDOM_ATTACK_ROUND_THRESHOLD = 51
 
 MAX_ATTACK_AMBUSH = 2              # ambush/decoy bots — draw fire, break conveyors, place sentinels
 MAX_ATTACK_SUPPORT = 2             # support bots — heal leader, place launchers

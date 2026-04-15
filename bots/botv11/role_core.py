@@ -77,6 +77,7 @@ class CoreMixin:
         self.spawn_queue.clear()
         ti, _ax = ct.get_global_resources()
         current_round = ct.get_current_round()
+        scale = (100 + ct.get_scale_percent()) / 100
 
         # Initial harvesters spawn unconditionally
         if self.num_harvesters_spawned < INITIAL_HARVESTERS:
@@ -99,17 +100,17 @@ class CoreMixin:
                 self.spawn_queue.append(ROLE_DEFENDER)
 
         # Scouts
-        if not self._bulletin_has_symmetry and ti > SCOUT_TI_THRESHOLD and current_round > SCOUT_ROUND_THRESHOLD and self.num_scouts_spawned < MAX_SCOUTS:
+        if not self._bulletin_has_symmetry and ti > SCOUT_TI_THRESHOLD * scale and current_round > SCOUT_ROUND_THRESHOLD and self.num_scouts_spawned < MAX_SCOUTS:
             needed = MAX_SCOUTS - self.num_scouts_spawned
             self.spawn_queue.extend([ROLE_SCOUT] * needed)
 
         # Additional harvesters
-        if ti > HARVESTER_TI_THRESHOLD and current_round > HARVESTER_ROUND_THRESHOLD and self.num_harvesters_spawned < MAX_HARVESTERS:
+        if ti > HARVESTER_TI_THRESHOLD * scale and current_round > HARVESTER_ROUND_THRESHOLD and self.num_harvesters_spawned < MAX_HARVESTERS:
             needed = MAX_HARVESTERS - self.num_harvesters_spawned
             self.spawn_queue.extend([ROLE_HARVESTER] * needed)
 
         # Axionite harvesters
-        if ti > HARVESTER_AX_TI_THRESHOLD and current_round > HARVESTER_AX_ROUND_THRESHOLD and self.num_harvesters_ax_spawned < MAX_HARVESTERS_AX:
+        if ti > HARVESTER_AX_TI_THRESHOLD * scale and current_round > HARVESTER_AX_ROUND_THRESHOLD and self.num_harvesters_ax_spawned < MAX_HARVESTERS_AX:
             needed = MAX_HARVESTERS_AX - self.num_harvesters_ax_spawned
             self.spawn_queue.extend([ROLE_HARVESTER_AX] * needed)
 
@@ -118,7 +119,7 @@ class CoreMixin:
             self.spawn_queue.append(ROLE_FOUNDRY_BUILDER)
 
         # Attack squad (requires known symmetry) — ambush, support, outer, then leader
-        if ti > ATTACKER_TI_THRESHOLD and current_round > ATTACKER_ROUND_THRESHOLD and self._bulletin_has_symmetry:
+        if ti > ATTACKER_TI_THRESHOLD * scale and current_round > ATTACKER_ROUND_THRESHOLD and self._bulletin_has_symmetry:
             if self.num_attack_ambush_spawned < MAX_ATTACK_AMBUSH:
                 needed = MAX_ATTACK_AMBUSH - self.num_attack_ambush_spawned
                 self.spawn_queue.extend([ROLE_ATTACK_AMBUSH] * needed)
@@ -134,7 +135,7 @@ class CoreMixin:
                 self.spawn_queue.extend([ROLE_ATTACKER] * needed)
 
         # Random attackers
-        if ti > RANDOM_ATTACK_TI_THRESHOLD and current_round > RANDOM_ATTACK_ROUND_THRESHOLD and self.num_random_attackers_spawned < MAX_RANDOM_ATTACKERS:
+        if ti > RANDOM_ATTACK_TI_THRESHOLD * scale and current_round > RANDOM_ATTACK_ROUND_THRESHOLD and self.num_random_attackers_spawned < MAX_RANDOM_ATTACKERS:
             needed = MAX_RANDOM_ATTACKERS - self.num_random_attackers_spawned
             self.spawn_queue.extend([ROLE_RANDOM_ATTACK] * needed)
 
