@@ -42,7 +42,7 @@ RESERVE_MULTIPLIER = 2       # 2x the cost of (builder bot + sentinel)
 INITIAL_HARVESTERS = 0          # harvesters spawned unconditionally at start
 INITIAL_HARVESTER_TI_THRESHOLD = 0  # no resource gate for initial harvesters
 
-MAX_SCOUTS = 0
+MAX_SCOUTS = 1
 SCOUT_TI_THRESHOLD = 40
 SCOUT_ROUND_THRESHOLD = 50       # min round before spawning scouts
 
@@ -65,7 +65,7 @@ RANDOM_ATTACK_TI_THRESHOLD = 60
 RANDOM_ATTACK_ROUND_THRESHOLD = 50
 RANDOM_ATTACK_COOLDOWN = 200          # minimum rounds between two random attacker spawns
 
-MAX_ORE_BLOCKERS = 1               # ore blockers spawned early to deny enemy ore
+MAX_ORE_BLOCKERS = 0               # ore blockers spawned early to deny enemy ore
 ORE_BLOCKER_SPAWN_AFTER = 0        # spawn ore blocker after this many harvesters
 
 MAX_ATTACK_AMBUSH = 2              # ambush/decoy bots — draw fire, break conveyors, place sentinels

@@ -10,6 +10,7 @@ from constants import (
     ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK,
     ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_CONVEYOR_ATTACK, ROLE_ATTACK_OUTER,
     ROLE_ORE_BLOCKER,
+    SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
 )
 from bulletin import _pick_bulletin_tile, BulletinMixin
 from local_map import LocalMapMixin
@@ -173,11 +174,13 @@ class Player(
         self._atk_travel_steps = 0        # steps moved during travel phase (for follower wait)
 
         # --- Scout-only state ---
-        self._scout_candidates = []       # [(x, y, symmetry_code), ...]
-        self._scout_candidate_idx = 0     # which candidate we're heading to
-        self._scout_found_symmetry = None # symmetry code once enemy core found
+        self._scout_assumed_sym = SYM_ROTATION    # current symmetry guess
+        self._scout_sym_attempts = [SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL]
+        self._scout_enemy_core = None     # (x, y) predicted enemy core
+        self._scout_travel_goal = None    # (x, y) passable tile near enemy core
+        self._scout_found_symmetry = None # symmetry code once confirmed
         self._scout_reported = False      # True after marker placed
-        self._scout_return_goal = None   # (x, y) passable tile adjacent to bulletin for return trip
+        self._scout_return_goal = None    # (x, y) passable tile adjacent to bulletin
 
         # --- Ax harvester state ---
         self._ax_goal_is_ore = False      # True when goal is an axionite tile
