@@ -1,0 +1,668 @@
+# pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
+"""Bot v11 — Random attack role: roam map, hunt enemy harvesters & conveyors, place sentinels."""
+
+from __future__ import annotations
+
+import sys
+import random
+from typing import TYPE_CHECKING
+
+from cambc import Controller, EntityType, Position
+
+from constants import (
+    DIRECTIONS, _CARDINAL_DELTAS, _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
+    E_NONE, E_ROAD, E_HARVESTER, E_CONVEYOR, E_ARMOURED_CONVEYOR, E_SPLITTER, E_BRIDGE,
+    ENEMY_OFFSET, T_WALL, T_ORE_TI, T_ORE_AX, T_EMPTY,
+    SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
+)
+
+if TYPE_CHECKING:
+    from typing import Optional
+    from cambc import Position as PositionType
+
+
+class RandomAttackMixin:
+    """Mixin for random attack role: roam map hunting enemy harvesters and conveyors."""
+
+    core_pos: Optional[PositionType]
+    known_symmetry: int
+    enemy_core_pos: Optional[tuple]
+    entity_map: dict
+    terrain_map: dict
+    temp_entity_map: dict
+
+    # ------------------------------------------------------------------ #
+    # Symmetry helpers
+    # ------------------------------------------------------------------ #
+
+    def _ra_mirror(self, x, y, sym, w, h):
+        """Mirror (x, y) according to symmetry type."""
+        if sym == SYM_ROTATION:
+            return (w - 1 - x, h - 1 - y)
+        elif sym == SYM_VERTICAL:
+            return (x, h - 1 - y)
+        elif sym == SYM_HORIZONTAL:
+            return (w - 1 - x, y)
+        return (x, y)
+
+    def _ra_get_effective_sym(self):
+        """Return the effective symmetry: known if available, else assumed."""
+        if self.known_symmetry != 0:
+            self._ra_sym_validated = True
+            return self.known_symmetry
+        return self._ra_assumed_sym
+
+    def _ra_compute_enemy_core(self, ct):
+        """Compute enemy core position from effective symmetry."""
+        cx, cy = self.core_pos.x, self.core_pos.y
+        w, h = ct.get_map_width(), ct.get_map_height()
+        sym = self._ra_get_effective_sym()
+        return self._ra_mirror(cx, cy, sym, w, h)
+
+    def _ra_compute_midpoint(self, ct):
+        """Compute midpoint between own core and enemy core."""
+        ecx, ecy = self._ra_compute_enemy_core(ct)
+        cx, cy = self.core_pos.x, self.core_pos.y
+        self._ra_midpoint = ((cx + ecx) // 2, (cy + ecy) // 2)
+        # Also update enemy_core_pos for _attacker_move_toward
+        self.enemy_core_pos = (ecx, ecy)
+
+    # ------------------------------------------------------------------ #
+    # Symmetry validation
+    # ------------------------------------------------------------------ #
+
+    def _ra_get_terrain_code(self, x, y):
+        """Get terrain code at (x, y), treating harvester tiles as underlying ore."""
+        t = self.terrain_map.get((x, y), 0)
+        if t == 0:
+            return 0  # unknown
+        # If there's a harvester here, the terrain is ore — return it as-is
+        # (harvesters sit on ore tiles, terrain_map already stores the ore code)
+        return t
+
+    def _ra_validate_symmetry(self, ct):
+        """Check visible tiles against mirrored positions to validate current symmetry.
+        If mismatch found, switch to next symmetry assumption."""
+        if self._ra_sym_validated:
+            return  # confirmed from bulletin, no need to check
+
+        w, h = ct.get_map_width(), ct.get_map_height()
+        sym = self._ra_assumed_sym
+
+        # Check tiles in vision
+        for tile_pos in ct.get_nearby_tiles():
+            tx, ty = tile_pos.x, tile_pos.y
+            mx, my = self._ra_mirror(tx, ty, sym, w, h)
+
+            # Only compare if mirror has been observed
+            mirror_terrain = self.terrain_map.get((mx, my), 0)
+            if mirror_terrain == 0:
+                continue  # mirror not yet seen
+
+            our_terrain = self._ra_get_terrain_code(tx, ty)
+            mir_terrain = self._ra_get_terrain_code(mx, my)
+
+            # Only validate with walls and ores
+            # Mismatch: wall vs non-wall, or ore vs different terrain type
+            mismatch = False
+            if our_terrain == T_WALL and mir_terrain != T_WALL:
+                mismatch = True
+            elif mir_terrain == T_WALL and our_terrain != T_WALL:
+                mismatch = True
+            elif our_terrain in (T_ORE_TI, T_ORE_AX) and mir_terrain not in (T_ORE_TI, T_ORE_AX, 0):
+                # Ore here but not ore there (and not unknown)
+                if mir_terrain == T_EMPTY:
+                    mismatch = True
+            elif mir_terrain in (T_ORE_TI, T_ORE_AX) and our_terrain not in (T_ORE_TI, T_ORE_AX, 0):
+                if our_terrain == T_EMPTY:
+                    mismatch = True
+
+            if mismatch:
+                # Current symmetry is wrong — try next
+                self._ra_invalidate_symmetry(ct)
+                return
+
+    def _ra_invalidate_symmetry(self, ct):
+        """Current symmetry assumption is wrong. Try the next one."""
+        # Remove current assumption from attempts list
+        if self._ra_assumed_sym in self._ra_sym_attempts:
+            self._ra_sym_attempts.remove(self._ra_assumed_sym)
+
+        if self._ra_sym_attempts:
+            self._ra_assumed_sym = self._ra_sym_attempts[0]
+            print(f"RA: symmetry invalidated, trying sym={self._ra_assumed_sym}", file=sys.stderr)
+        else:
+            # All exhausted, stick with last one
+            print(f"RA: all symmetries exhausted, keeping sym={self._ra_assumed_sym}", file=sys.stderr)
+            return
+
+        # Recalculate enemy core + midpoint
+        self._ra_compute_midpoint(ct)
+
+        # Re-mirror cached positions
+        self._ra_rebuild_mirrored_targets(ct)
+
+        # Reset A* state since goal changed
+        self._astar_saved = None
+        self._intermediate_goal = None
+
+    # ------------------------------------------------------------------ #
+    # Caching and target management
+    # ------------------------------------------------------------------ #
+
+    def _ra_scan_and_cache(self, ct):
+        """Scan vision and cache Ti ore tiles and friendly harvester positions."""
+        my_team = ct.get_team()
+        for tile_pos in ct.get_nearby_tiles():
+            tx, ty = tile_pos.x, tile_pos.y
+            if self.terrain_map.get((tx, ty)) == T_ORE_TI:
+                if (tx, ty) not in self._ra_cached_ti:
+                    self._ra_cached_ti.append((tx, ty))
+
+        for uid in ct.get_nearby_units():
+            if ct.get_team(uid) != my_team:
+                continue
+            if ct.get_entity_type(uid) != EntityType.BUILDER_BOT:
+                # Check for harvesters (buildings)
+                continue
+
+        for bid in ct.get_nearby_buildings():
+            if ct.get_team(bid) != my_team:
+                continue
+            if ct.get_entity_type(bid) == EntityType.HARVESTER:
+                hpos = ct.get_position(bid)
+                key = (hpos.x, hpos.y)
+                if key not in self._ra_cached_harvesters:
+                    self._ra_cached_harvesters.append(key)
+
+    def _ra_rebuild_mirrored_targets(self, ct):
+        """Mirror all cached Ti/harvester positions using current symmetry."""
+        w, h = ct.get_map_width(), ct.get_map_height()
+        sym = self._ra_get_effective_sym()
+        seen = set()
+        targets = []
+        for (x, y) in self._ra_cached_ti:
+            mx, my = self._ra_mirror(x, y, sym, w, h)
+            if (mx, my) not in seen:
+                seen.add((mx, my))
+                targets.append((mx, my))
+        for (x, y) in self._ra_cached_harvesters:
+            mx, my = self._ra_mirror(x, y, sym, w, h)
+            if (mx, my) not in seen:
+                seen.add((mx, my))
+                targets.append((mx, my))
+        self._ra_mirrored_targets = targets
+
+    def _ra_pick_nearest_target(self, px, py):
+        """Pick the nearest mirrored target and set it as current."""
+        if not self._ra_mirrored_targets:
+            return None
+        best = None
+        best_dist = float('inf')
+        for (tx, ty) in self._ra_mirrored_targets:
+            d = (px - tx) ** 2 + (py - ty) ** 2
+            if d < best_dist:
+                best_dist = d
+                best = (tx, ty)
+        return best
+
+    # ------------------------------------------------------------------ #
+    # Harvester attack: find adjacent empty cardinal tile, place sentinel
+    # ------------------------------------------------------------------ #
+
+    def _ra_best_sentinel_spot(self, ct, hx, hy):
+        """Find the best (tile, direction) for sentinel placement adjacent to enemy harvester.
+        Tries all 4 cardinal tiles × 8 directions. Picks (tile, dir) with most enemy conveyors
+        in sentinel action radius (get_attackable_tiles_from). Returns ((nx, ny), best_dir) or (None, None)."""
+        enemy_conv_codes = frozenset((
+            E_CONVEYOR + ENEMY_OFFSET,
+            E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
+            E_SPLITTER + ENEMY_OFFSET,
+            E_BRIDGE + ENEMY_OFFSET,
+        ))
+
+        best_tile = None
+        best_dir = None
+        best_count = -1
+
+        for dx, dy in _CARDINAL_DELTAS:
+            nx, ny = hx + dx, hy + dy
+            terrain = self.terrain_map.get((nx, ny), 0)
+            entity = self.entity_map.get((nx, ny), 0)
+            if terrain in _IMPASSABLE_TERRAIN or terrain == 0:
+                continue
+            if entity in _IMPASSABLE_ENTITIES:
+                continue
+            if entity != E_NONE and entity != E_ROAD and entity != E_ROAD + ENEMY_OFFSET:
+                continue
+            # Try all 8 directions, count conveyors in action radius
+            sentinel_pos = Position(nx, ny)
+            for d in DIRECTIONS:
+                tiles = ct.get_attackable_tiles_from(sentinel_pos, d, EntityType.SENTINEL)
+                count = 0
+                for t in tiles:
+                    if self.entity_map.get((t.x, t.y), E_NONE) in enemy_conv_codes:
+                        count += 1
+                if count > best_count:
+                    best_count = count
+                    best_tile = (nx, ny)
+                    best_dir = d
+
+        if best_tile is None:
+            return None, None
+        return best_tile, best_dir
+
+    def _ra_check_enemy_harvester_nearby(self, ct):
+        """Scan vision for enemy harvesters. Returns (hx, hy) of first one with a
+        valid sentinel placement spot, or None."""
+        enemy_harvester = E_HARVESTER + ENEMY_OFFSET
+        for (x, y), ecode in self.entity_map.items():
+            if ecode != enemy_harvester:
+                continue
+            if not ct.is_in_vision(Position(x, y)):
+                continue
+            tile, _ = self._ra_best_sentinel_spot(ct, x, y)
+            if tile is not None:
+                return (x, y)
+        return None
+
+    # ------------------------------------------------------------------ #
+    # Sentinel direction picking for conveyor attacks
+    # ------------------------------------------------------------------ #
+
+    def _ra_pick_sentinel_dir(self, ct, sx, sy):
+        """Pick sentinel facing direction that covers the most enemy conveyors
+        in the sentinel's action radius."""
+        sentinel_pos = Position(sx, sy)
+        enemy_conv_codes = frozenset((
+            E_CONVEYOR + ENEMY_OFFSET,
+            E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
+            E_SPLITTER + ENEMY_OFFSET,
+            E_BRIDGE + ENEMY_OFFSET,
+        ))
+
+        best_dir = DIRECTIONS[0]
+        best_count = -1
+        for d in DIRECTIONS:
+            tiles = ct.get_attackable_tiles_from(sentinel_pos, d, EntityType.SENTINEL)
+            count = 0
+            for t in tiles:
+                if self.entity_map.get((t.x, t.y), E_NONE) in enemy_conv_codes:
+                    count += 1
+            if count > best_count:
+                best_count = count
+                best_dir = d
+        return best_dir
+
+    # ------------------------------------------------------------------ #
+    # Conveyor attack helpers
+    # ------------------------------------------------------------------ #
+
+    def _ra_find_enemy_conveyor(self, ct):
+        """Find the nearest visible enemy conveyor. Returns (x, y) or None."""
+        enemy_supply_codes = frozenset((
+            E_CONVEYOR + ENEMY_OFFSET,
+            E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
+            E_SPLITTER + ENEMY_OFFSET,
+            E_BRIDGE + ENEMY_OFFSET,
+        ))
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        best = None
+        best_dist = float('inf')
+        for (x, y), ecode in self.entity_map.items():
+            if ecode not in enemy_supply_codes:
+                continue
+            if not ct.is_in_vision(Position(x, y)):
+                continue
+            d = (px - x) ** 2 + (py - y) ** 2
+            if d < best_dist:
+                best_dist = d
+                best = (x, y)
+        return best
+
+    # ------------------------------------------------------------------ #
+    # Main run method
+    # ------------------------------------------------------------------ #
+
+    def _run_random_attack(self, ct: Controller):
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        w, h = ct.get_map_width(), ct.get_map_height()
+
+        # --- First-run setup ---
+        if self._ra_midpoint is None:
+            # Use known symmetry from bulletin if available, else assume
+            if self.known_symmetry != 0:
+                self._ra_sym_validated = True
+                self._ra_assumed_sym = self.known_symmetry
+            self._ra_compute_midpoint(ct)
+
+        # --- Every round: scan, cache, validate symmetry ---
+        self._ra_scan_and_cache(ct)
+        self._ra_validate_symmetry(ct)
+
+        # --- Check for enemy harvesters at any point ---
+        # (interrupts current phase if one is found)
+        if self._ra_phase not in ("attack_harvester", "attack_conv", "placing_sentinel"):
+            harv = self._ra_check_enemy_harvester_nearby(ct)
+            if harv is not None:
+                hx, hy = harv
+                tile, sdir = self._ra_best_sentinel_spot(ct, hx, hy)
+                if tile is not None:
+                    self._ra_current_target = tile
+                    self._ra_sentinel_dir = sdir
+                    self._ra_phase = "attack_harvester"
+                    self._astar_saved = None
+                    self._intermediate_goal = None
+
+        # --- Check for enemy conveyors after enough moves ---
+        move_threshold = 2 * (w + h)
+        if (self._ra_phase not in ("attack_harvester", "attack_conv", "placing_sentinel")
+                and self._ra_move_count > move_threshold):
+            conv = self._ra_find_enemy_conveyor(ct)
+            if conv is not None:
+                self._ra_conv_target = conv
+                self._ra_phase = "attack_conv"
+                self._ra_destroyed = False
+                self._astar_saved = None
+                self._intermediate_goal = None
+
+        # ============================================================== #
+        # Phase: travel to midpoint
+        # ============================================================== #
+        if self._ra_phase == "travel_mid":
+            mx, my = self._ra_midpoint
+            dist_sq = (px - mx) ** 2 + (py - my) ** 2
+            if dist_sq <= 4:
+                # Arrived at midpoint — build mirrored target list
+                self._ra_rebuild_mirrored_targets(ct)
+                self._ra_phase = "visit_targets"
+                self._astar_saved = None
+                self._intermediate_goal = None
+                return
+
+            self._debug_goal = (mx, my)
+            self._attacker_move_toward(ct, mx, my)
+            if ct.get_position() != pos:
+                self._ra_move_count += 1
+            return
+
+        # ============================================================== #
+        # Phase: visit mirrored targets
+        # ============================================================== #
+        if self._ra_phase == "visit_targets":
+            if not self._ra_mirrored_targets:
+                self._ra_phase = "random_walk"
+                return
+
+            if self._ra_current_target is None:
+                target = self._ra_pick_nearest_target(px, py)
+                if target is None:
+                    self._ra_phase = "random_walk"
+                    return
+                self._ra_current_target = target
+                self._astar_saved = None
+                self._intermediate_goal = None
+
+            tx, ty = self._ra_current_target
+            dist_sq = (px - tx) ** 2 + (py - ty) ** 2
+
+            if dist_sq <= 4:
+                # Arrived — check for enemy harvester here
+                harv = self._ra_check_enemy_harvester_nearby(ct)
+                if harv is not None:
+                    hx, hy = harv
+                    tile, sdir = self._ra_best_sentinel_spot(ct, hx, hy)
+                    if tile is not None:
+                        self._ra_current_target = tile
+                        self._ra_sentinel_dir = sdir
+                        self._ra_phase = "attack_harvester"
+                        self._astar_saved = None
+                        self._intermediate_goal = None
+                        return
+
+                # No harvester found here — discard and move on
+                if (tx, ty) in self._ra_mirrored_targets:
+                    self._ra_mirrored_targets.remove((tx, ty))
+                self._ra_current_target = None
+                self._astar_saved = None
+                self._intermediate_goal = None
+                return
+
+            self._debug_goal = (tx, ty)
+            nxt = self._astar_harness(px, py, tx, ty,
+                                       self.terrain_map, self.entity_map,
+                                       w, h, self.temp_entity_map)
+            if nxt is False:
+                return  # budget exhausted, wait
+            if nxt is None:
+                # Unreachable — discard
+                if (tx, ty) in self._ra_mirrored_targets:
+                    self._ra_mirrored_targets.remove((tx, ty))
+                self._ra_current_target = None
+                self._astar_saved = None
+                self._intermediate_goal = None
+                return
+
+            move_pos = Position(nxt[0], nxt[1])
+            move_dir = pos.direction_to(move_pos)
+            road_ti, _ = ct.get_road_cost()
+            if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
+                ct.build_road(move_pos)
+            if ct.can_move(move_dir):
+                ct.move(move_dir)
+                self._ra_move_count += 1
+            return
+
+        # ============================================================== #
+        # Phase: attack enemy harvester (path to adjacent tile, place sentinel)
+        # ============================================================== #
+        if self._ra_phase == "attack_harvester":
+            if self._ra_current_target is None:
+                self._ra_phase = "visit_targets"
+                return
+
+            tx, ty = self._ra_current_target
+            self._debug_goal = (tx, ty)
+            sentinel_dir = self._ra_sentinel_dir if self._ra_sentinel_dir is not None else DIRECTIONS[0]
+            result = self._execute_build(ct, "sentinel", tx, ty, build_dir=sentinel_dir)
+            if result is True:
+                # Sentinel placed — go back to visiting targets
+                self._ra_current_target = None
+                self._ra_sentinel_dir = None
+                self._ra_phase = "visit_targets"
+                self._astar_saved = None
+                self._intermediate_goal = None
+            elif result is None:
+                # Unreachable — skip this target
+                self._ra_current_target = None
+                self._ra_sentinel_dir = None
+                self._ra_phase = "visit_targets"
+                self._astar_saved = None
+                self._intermediate_goal = None
+            # result is False means still working (moving/waiting)
+            return
+
+        # ============================================================== #
+        # Phase: attack enemy conveyor
+        # ============================================================== #
+        if self._ra_phase == "attack_conv":
+            if self._ra_conv_target is None:
+                self._ra_phase = "visit_targets"
+                return
+
+            tx, ty = self._ra_conv_target
+            enemy_supply_codes = frozenset((
+                E_CONVEYOR + ENEMY_OFFSET,
+                E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
+                E_SPLITTER + ENEMY_OFFSET,
+                E_BRIDGE + ENEMY_OFFSET,
+            ))
+
+            on_target = (px == tx and py == ty)
+            conveyor_here = self.entity_map.get((tx, ty), E_NONE) in enemy_supply_codes
+
+            if not on_target and not self._ra_destroyed:
+                if not conveyor_here and ct.is_in_vision(Position(tx, ty)):
+                    # Conveyor gone before we got there
+                    self._ra_conv_target = None
+                    self._ra_phase = "visit_targets"
+                    self._astar_saved = None
+                    self._intermediate_goal = None
+                    return
+
+                # Path to conveyor
+                self._debug_goal = (tx, ty)
+                nxt = self._astar_harness(px, py, tx, ty,
+                                           self.terrain_map, self.entity_map,
+                                           w, h, self.temp_entity_map)
+                if nxt is False:
+                    return
+                if nxt is None:
+                    self._ra_conv_target = None
+                    self._ra_phase = "visit_targets"
+                    self._astar_saved = None
+                    self._intermediate_goal = None
+                    return
+
+                move_pos = Position(nxt[0], nxt[1])
+                move_dir = pos.direction_to(move_pos)
+                road_ti, _ = ct.get_road_cost()
+                if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
+                    ct.build_road(move_pos)
+                if ct.can_move(move_dir):
+                    ct.move(move_dir)
+                    self._ra_move_count += 1
+
+                    # Check if we just arrived on the conveyor
+                    new_pos = ct.get_position()
+                    if new_pos.x == tx and new_pos.y == ty:
+                        # Record output direction before destroying
+                        tpos = Position(tx, ty)
+                        bid = ct.get_tile_building_id(tpos)
+                        if bid is not None:
+                            try:
+                                self._ra_conv_output_dir = ct.get_direction(bid)
+                            except Exception:
+                                self._ra_conv_output_dir = None
+                        else:
+                            self._ra_conv_output_dir = None
+                return
+
+            if on_target and conveyor_here:
+                # Record output direction on first contact
+                if self._ra_conv_output_dir is None:
+                    tpos = Position(tx, ty)
+                    bid = ct.get_tile_building_id(tpos)
+                    if bid is not None:
+                        try:
+                            self._ra_conv_output_dir = ct.get_direction(bid)
+                        except Exception:
+                            pass
+                # Destroy it
+                if ct.can_fire(pos):
+                    ct.fire(pos)
+                self._ra_destroyed = True
+                return
+
+            if on_target and not conveyor_here and self._ra_destroyed:
+                # Destroyed — wait for resources, then step off and place sentinel
+                sentinel_ti, _ = ct.get_sentinel_cost()
+                ti, _ = ct.get_global_resources()
+                if ct.get_action_cooldown() != 0 or ti < sentinel_ti:
+                    return  # wait
+
+                self._ra_stepoff_pos = (px, py)
+                sentinel_dir = self._ra_pick_sentinel_dir(ct, px, py)
+                for d in DIRECTIONS:
+                    if ct.can_move(d):
+                        ct.move(d)
+                        sentinel_pos = Position(px, py)
+                        if ct.can_build_sentinel(sentinel_pos, sentinel_dir):
+                            ct.build_sentinel(sentinel_pos, sentinel_dir)
+                            self._ra_conv_target = None
+                            self._ra_destroyed = False
+                            self._ra_conv_output_dir = None
+                            self._ra_stepoff_pos = None
+                            self._ra_phase = "visit_targets"
+                        else:
+                            self._ra_phase = "placing_sentinel"
+                        return
+                return
+
+            if not on_target and self._ra_destroyed:
+                # Destroyed and stepped off already
+                self._ra_phase = "placing_sentinel"
+                return
+
+            # Conveyor vanished without us destroying it
+            self._ra_conv_target = None
+            self._ra_destroyed = False
+            self._ra_phase = "visit_targets"
+            self._astar_saved = None
+            self._intermediate_goal = None
+            return
+
+        # ============================================================== #
+        # Phase: placing sentinel (after step-off)
+        # ============================================================== #
+        if self._ra_phase == "placing_sentinel":
+            if self._ra_stepoff_pos is None:
+                self._ra_phase = "visit_targets"
+                return
+
+            sx, sy = self._ra_stepoff_pos
+            sentinel_dir = self._ra_sentinel_dir if self._ra_sentinel_dir is not None else self._ra_pick_sentinel_dir(ct, sx, sy)
+            result = self._execute_build(ct, "sentinel", sx, sy, build_dir=sentinel_dir)
+            if result is True:
+                self._ra_conv_target = None
+                self._ra_destroyed = False
+                self._ra_conv_output_dir = None
+                self._ra_stepoff_pos = None
+                self._ra_current_target = None
+                self._ra_sentinel_dir = None
+                self._ra_phase = "visit_targets"
+                self._astar_saved = None
+                self._intermediate_goal = None
+            elif result is None:
+                # Failed to build — move on
+                self._ra_stepoff_pos = None
+                self._ra_current_target = None
+                self._ra_phase = "visit_targets"
+                self._astar_saved = None
+                self._intermediate_goal = None
+            return
+
+        # ============================================================== #
+        # Phase: random walk
+        # ============================================================== #
+        if self._ra_phase == "random_walk":
+            # Check if new targets appeared (conveyors after threshold)
+            move_threshold = 2 * (w + h)
+            if self._ra_move_count > move_threshold:
+                conv = self._ra_find_enemy_conveyor(ct)
+                if conv is not None:
+                    self._ra_conv_target = conv
+                    self._ra_phase = "attack_conv"
+                    self._ra_destroyed = False
+                    self._astar_saved = None
+                    self._intermediate_goal = None
+                    return
+
+            # Check for enemy harvesters
+            harv = self._ra_check_enemy_harvester_nearby(ct)
+            if harv is not None:
+                hx, hy = harv
+                tile, sdir = self._ra_best_sentinel_spot(ct, hx, hy)
+                if tile is not None:
+                    self._ra_current_target = tile
+                    self._ra_sentinel_dir = sdir
+                    self._ra_phase = "attack_harvester"
+                    self._astar_saved = None
+                    self._intermediate_goal = None
+                    return
+
+            self._random_walk(ct)
+            self._ra_move_count += 1
+            return
