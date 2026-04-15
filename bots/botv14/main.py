@@ -72,6 +72,7 @@ class Player(
         self.num_defenders_spawned = 0
         self.num_offensive_defenders_spawned = 0
         self.num_random_attackers_spawned = 0
+        self._last_random_attack_round = -200  # allow first spawn as soon as round threshold is met
         self.num_attack_ambush_spawned = 0
         self.num_attack_support_spawned = 0
         self.num_attack_outer_spawned = 0

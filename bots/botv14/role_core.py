@@ -19,7 +19,7 @@ from constants import (
     MAX_ATTACKERS, ATTACKER_TI_THRESHOLD, ATTACKER_ROUND_THRESHOLD,
     MAX_HARVESTERS_AX, HARVESTER_AX_TI_THRESHOLD, HARVESTER_AX_ROUND_THRESHOLD,
     MAX_DEFENDERS, MAX_OFFENSIVE_DEFENDERS,
-    MAX_RANDOM_ATTACKERS, RANDOM_ATTACK_TI_THRESHOLD, RANDOM_ATTACK_ROUND_THRESHOLD,
+    RANDOM_ATTACK_TI_THRESHOLD, RANDOM_ATTACK_ROUND_THRESHOLD, RANDOM_ATTACK_COOLDOWN,
     MAX_ATTACK_AMBUSH, MAX_ATTACK_SUPPORT, MAX_ATTACK_OUTER, MAX_ATTACK_FOLLOWERS,
     RESERVE_MULTIPLIER,
 )
@@ -46,6 +46,7 @@ class CoreMixin:
     num_defenders_spawned: int
     num_offensive_defenders_spawned: int
     num_random_attackers_spawned: int
+    _last_random_attack_round: int
     num_attack_ambush_spawned: int
     num_attack_support_spawned: int
     _marker_guard_spawned: bool
@@ -134,10 +135,11 @@ class CoreMixin:
                 needed = MAX_ATTACKERS - self.num_attackers_spawned
                 self.spawn_queue.extend([ROLE_ATTACKER] * needed)
 
-        # Random attackers
-        if ti > RANDOM_ATTACK_TI_THRESHOLD * scale and current_round > RANDOM_ATTACK_ROUND_THRESHOLD and self.num_random_attackers_spawned < MAX_RANDOM_ATTACKERS:
-            needed = MAX_RANDOM_ATTACKERS - self.num_random_attackers_spawned
-            self.spawn_queue.extend([ROLE_RANDOM_ATTACK] * needed)
+        # Random attackers (cooldown-based, no cap)
+        if (ti > RANDOM_ATTACK_TI_THRESHOLD * scale
+                and current_round > RANDOM_ATTACK_ROUND_THRESHOLD
+                and current_round - self._last_random_attack_round >= RANDOM_ATTACK_COOLDOWN):
+            self.spawn_queue.append(ROLE_RANDOM_ATTACK)
 
     def _pick_spawn_direction(self, ct: Controller):
         """Next available spawn direction, or None."""
@@ -299,6 +301,7 @@ class CoreMixin:
                 self.num_offensive_defenders_spawned += 1
             elif role == ROLE_RANDOM_ATTACK:
                 self.num_random_attackers_spawned += 1
+                self._last_random_attack_round = ct.get_current_round()
             elif role == ROLE_ATTACK_AMBUSH:
                 self.num_attack_ambush_spawned += 1
             elif role == ROLE_ATTACK_SUPPORT:
