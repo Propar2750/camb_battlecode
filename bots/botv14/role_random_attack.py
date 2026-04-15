@@ -225,30 +225,32 @@ class RandomAttackMixin:
     # Sentinel direction: ODEF-style can_fire_from validation
     # ------------------------------------------------------------------ #
 
-    def _ra_pick_sentinel_dir_validated(self, ct, sx, sy, exclude_dir=None):
+    def _ra_pick_sentinel_dir_validated(self, ct, sx, sy):
         """Pick sentinel direction by maximising enemy entities in attack region.
 
-        1. Exclude direction toward nearest enemy harvester (sentinel's Ti source).
-        2. For remaining 7 dirs, count enemies in attack region via
+        1. If exactly 1 harvester (friendly or enemy) is cardinally adjacent,
+           exclude the direction toward it.  Otherwise exclude nothing.
+        2. For remaining dirs, count enemies in attack region via
            get_attackable_tiles_from.  Tiebreak order:
            enemy turrets > enemy conveyors > enemy roads > enemy builder bots.
         3. Final tiebreaker: face toward enemy core (uses assumed symmetry).
 
-        exclude_dir: pre-computed direction to exclude (overrides auto-detect).
         Returns a Direction, or DIRECTIONS[0] as last resort.
         """
         sentinel_pos = Position(sx, sy)
 
-        # Step 1: auto-detect exclude_dir from nearest enemy harvester
-        if exclude_dir is None:
-            best_hdist = float('inf')
-            for (x, y), ecode in self.entity_map.items():
-                if ecode not in _RA_ENEMY_HARVESTERS:
-                    continue
-                d = (sx - x) ** 2 + (sy - y) ** 2
-                if 0 < d < best_hdist:
-                    best_hdist = d
-                    exclude_dir = sentinel_pos.direction_to(Position(x, y))
+        # Step 1: exclude direction if exactly 1 adjacent harvester
+        exclude_dir = None
+        harv_count = 0
+        harv_dir = None
+        enemy_harv = E_HARVESTER + ENEMY_OFFSET
+        for dx, dy in _CARDINAL_DELTAS:
+            ec = self.entity_map.get((sx + dx, sy + dy), E_NONE)
+            if ec == E_HARVESTER or ec == enemy_harv:
+                harv_count += 1
+                harv_dir = sentinel_pos.direction_to(Position(sx + dx, sy + dy))
+        if harv_count == 1:
+            exclude_dir = harv_dir
 
         # Step 2: score each direction by enemy entity counts
         best_dir = None
@@ -319,9 +321,7 @@ class RandomAttackMixin:
         # Pick closest to bot
         candidates.sort()
         _, nx, ny = candidates[0]
-        # Exclude direction towards harvester (where titanium flows from)
-        harvester_dir = Position(nx, ny).direction_to(Position(hx, hy))
-        best_dir = self._ra_pick_sentinel_dir_validated(ct, nx, ny, exclude_dir=harvester_dir)
+        best_dir = self._ra_pick_sentinel_dir_validated(ct, nx, ny)
         return (nx, ny), best_dir
 
     def _ra_check_enemy_harvester_nearby(self, ct):
@@ -715,6 +715,12 @@ class RandomAttackMixin:
                     self._intermediate_goal = None
                     return
 
-            self._random_walk(ct)
-            self._ra_move_count += 1
+            move_dir = self._least_explored_direction(ct)
+            move_pos = ct.get_position().add(move_dir)
+            road_ti, _ = ct.get_road_cost()
+            if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
+                ct.build_road(move_pos)
+            if ct.can_move(move_dir):
+                ct.move(move_dir)
+                self._ra_move_count += 1
             return

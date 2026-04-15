@@ -217,8 +217,8 @@ class SharedBotMixin:
         nx, ny = pos.x + dx, pos.y + dy
         return nx < 0 or nx >= ct.get_map_width() or ny < 0 or ny >= ct.get_map_height()
 
-    def _least_explored_dir(self, ct: Controller):
-        """Return the direction delta with the most unexplored tiles along a 15-tile ray."""
+    def _least_explored_direction(self, ct: Controller):
+        """Return the Direction with the most unexplored tiles along a 15-tile ray."""
         pos = ct.get_position()
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
@@ -241,7 +241,11 @@ class SharedBotMixin:
                 best_dirs = [d]
             elif count == best_count:
                 best_dirs.append(d)
-        return random.choice(best_dirs).delta()
+        return random.choice(best_dirs)
+
+    def _least_explored_dir(self, ct: Controller):
+        """Return the direction delta with the most unexplored tiles along a 15-tile ray."""
+        return self._least_explored_direction(ct).delta()
 
     def update_goal_check(self, ct: Controller):
         # If we are in distance^2 16 of the goal and the goal is not ore, we recalculate the goal as in our exploring algorithm.
