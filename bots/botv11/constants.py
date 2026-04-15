@@ -33,7 +33,7 @@ CONV_ATTACK_STOP_DIST_SQ = 32         # dist² from enemy core at which conveyor
 
 # Titanium reserve for defense
 RESERVE_ROUND_THRESHOLD = 50   # reserve kicks in after round 50
-RESERVE_MULTIPLIER = 1.5       # 1.5x the cost of (builder bot + sentinel)
+RESERVE_MULTIPLIER = 2       # 2x the cost of (builder bot + sentinel)
 
 # ---------------------------------------------------------------------------
 # Spawn configuration

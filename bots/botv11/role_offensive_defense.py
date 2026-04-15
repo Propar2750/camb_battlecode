@@ -26,6 +26,7 @@ _ENEMY_TURRET_ETYPES = frozenset((
 ))
 
 _SENTINEL_RANGE_SQ = 32
+_GUNNER_RANGE_SQ = 13
 _ODEF_IDLE_THRESHOLD = 5  # consecutive turns with no enemy before sentinel considered inactive
 _ODEF_NAV_TIMEOUT = 20    # max rounds in navigate phase before aborting
 
@@ -57,6 +58,7 @@ class OffensiveDefenseMixin:
     _odef_roam_stuck: int
     _odef_roam_last_pos: Optional[tuple]
     _odef_nav_stuck: int
+    _odef_turret_type: Optional[str]
     _visited_tiles: set
 
     def _astar_harness(self, sx: int, sy: int, gx: int, gy: int,
@@ -180,7 +182,7 @@ class OffensiveDefenseMixin:
 
         return enemy_bots, enemy_turrets, enemy_conveyors, enemy_barriers
 
-    def _find_non_blocking_dir(self, ct: Controller, tx: int, ty: int,
+    def _find_non_blocking_dir_sentinel(self, ct: Controller, tx: int, ty: int,
                                ex: int, ey: int, default_dir):
         """Return a sentinel direction that covers the enemy but doesn't block ammo.
 
@@ -212,6 +214,47 @@ class OffensiveDefenseMixin:
             if d == default_dir:
                 continue
             if not ct.can_fire_from(tile_pos, d, EntityType.SENTINEL, enemy_pos):
+                continue
+            # Ensure this direction doesn't block all feeders
+            if d not in feed_dirs:
+                return d
+            if feed_dirs - {d}:
+                return d  # still has other feeders
+
+        return None  # no direction can hit without blocking all feeders
+
+    def _find_non_blocking_dir_gunner(self, ct: Controller, tx: int, ty: int,
+                                       ex: int, ey: int, default_dir):
+        """Return a gunner direction that covers the enemy but doesn't block ammo.
+
+        Validates that the chosen direction can actually hit the enemy via
+        can_fire_from, and avoids blocking ALL feed sources.
+        Returns None to signal the caller should retarget (no feeders = stale
+        data, or no valid direction exists).
+        """
+        feed_sources = self.conv_reverse.get((tx, ty), set())
+        if not feed_sources:
+            return None  # no feeders = stale data, retarget entirely
+
+        tile_pos = Position(tx, ty)
+        enemy_pos = Position(ex, ey)
+
+        feed_dirs = set()
+        for sx, sy in feed_sources:
+            feed_dirs.add(tile_pos.direction_to(Position(sx, sy)))
+
+        # Try default_dir first: must actually hit the enemy AND not block all feeders
+        if ct.can_fire_from(tile_pos, default_dir, EntityType.GUNNER, enemy_pos):
+            if default_dir not in feed_dirs:
+                return default_dir  # can hit, doesn't block any feeder
+            if feed_dirs - {default_dir}:
+                return default_dir  # can hit, still has other feeders
+
+        # default_dir can't hit the enemy OR blocks the only feeder — try alternatives
+        for d in DIRECTIONS:
+            if d == default_dir:
+                continue
+            if not ct.can_fire_from(tile_pos, d, EntityType.GUNNER, enemy_pos):
                 continue
             # Ensure this direction doesn't block all feeders
             if d not in feed_dirs:
@@ -274,7 +317,70 @@ class OffensiveDefenseMixin:
                     d = Position(tx, ty).direction_to(Position(ex, ey))
                     if d == Direction.CENTRE:
                         continue  # same tile, can't target
-                    d = self._find_non_blocking_dir(ct, tx, ty, ex, ey, d)
+                    d = self._find_non_blocking_dir_sentinel(ct, tx, ty, ex, ey, d)
+                    if d is None:
+                        continue  # no valid direction or stale data
+                    best = (tile_dist, (tx, ty), d, (ex, ey))
+                    break  # sorted by distance, first valid = closest
+            if best is not None:
+                return (best[1], best[2], best[3])
+
+        return None
+    
+    def _find_best_gunner_placement(self, ct: Controller, active_tiles: set):
+        """Find the best active tile to destroy and replace with a gunner.
+
+        Scans visible enemies and finds the closest active tile (to the bot)
+        that is within gunner range (r²≤13) of an enemy.
+
+        Priority: enemy bots > enemy turrets > conveyors > barriers.
+        Tile priority: closest to bot among those in range of an enemy.
+
+        Returns ((tx, ty), direction, (ex, ey)) or None.
+        """
+        if not active_tiles:
+            return None
+
+        enemy_bots, enemy_turrets, enemy_conveyors, enemy_barriers = self._scan_visible_enemies(ct)
+
+        if not enemy_bots and not enemy_turrets and not enemy_conveyors and not enemy_barriers:
+            return None
+
+        pos = ct.get_position()
+        bot_x, bot_y = pos.x, pos.y
+
+        # Sort active tiles by distance² to bot (ascending)
+        sorted_tiles = sorted(
+            active_tiles,
+            key=lambda t: (t[0] - bot_x) ** 2 + (t[1] - bot_y) ** 2
+        )
+
+        # Search each priority group: bots > turrets > conveyors > barriers
+        for enemy_group in (enemy_bots, enemy_turrets, enemy_conveyors, enemy_barriers):
+            if not enemy_group:
+                continue
+            best = None  # (dist_to_bot, (tx,ty), direction, (ex,ey))
+            for ex, ey in enemy_group:
+                for tx, ty in sorted_tiles:
+                    tile_dist = (tx - bot_x) ** 2 + (ty - bot_y) ** 2
+                    # If we already have a closer tile, no point checking farther ones
+                    if best is not None and tile_dist >= best[0]:
+                        break
+                    # Skip tiles occupied by enemies (buildings or units)
+                    ecode = self.entity_map.get((tx, ty), 0)
+                    if ecode > ENEMY_OFFSET:
+                        continue
+                    ucode = self.temp_entity_map.get((tx, ty), 0)
+                    if ucode > ENEMY_OFFSET:
+                        continue
+                    # Range check: gunner can fire at r²≤13
+                    if (tx - ex) ** 2 + (ty - ey) ** 2 > _GUNNER_RANGE_SQ:
+                        continue
+                    # Direction from tile to enemy (ammo-safe)
+                    d = Position(tx, ty).direction_to(Position(ex, ey))
+                    if d == Direction.CENTRE:
+                        continue  # same tile, can't target
+                    d = self._find_non_blocking_dir_gunner(ct, tx, ty, ex, ey, d)
                     if d is None:
                         continue  # no valid direction or stale data
                     best = (tile_dist, (tx, ty), d, (ex, ey))
@@ -284,9 +390,10 @@ class OffensiveDefenseMixin:
 
         return None
 
-    def _rescan_best_enemy_for_tile(self, ct: Controller, tx: int, ty: int):
+    def _rescan_best_enemy_for_tile(self, ct: Controller, tx: int, ty: int,
+                                    range_sq: int = _SENTINEL_RANGE_SQ):
         """Rescan visible enemies and return the highest-priority one within
-        sentinel range (r²≤32) of (tx, ty).
+        the given range (default sentinel r²=32) of (tx, ty).
 
         Priority: enemy bots > turrets > conveyors > barriers.
         Returns (ex, ey) or None.
@@ -299,11 +406,49 @@ class OffensiveDefenseMixin:
             best_dist = float('inf')
             for ex, ey in group:
                 d = (tx - ex) ** 2 + (ty - ey) ** 2
-                if d <= _SENTINEL_RANGE_SQ and d < best_dist:
+                if d <= range_sq and d < best_dist:
                     best_dist = d
                     best = (ex, ey)
             if best is not None:
                 return best
+
+        return None
+
+    def _find_reachable_enemy_for_turret(self, ct: Controller, tx: int, ty: int,
+                                          turret_type, range_sq: int,
+                                          current_dir=None):
+        """Find best-priority enemy that the turret can actually hit from some direction.
+
+        Unlike _rescan_best_enemy_for_tile (distance only), this validates that
+        can_fire_from succeeds for at least one of the 8 directions.  Prefers
+        current_dir so an already-aligned turret gets an early "active" exit.
+
+        Returns (ex, ey, best_dir) or None.
+        """
+        enemy_bots, enemy_turrets, enemy_conveyors, enemy_barriers = self._scan_visible_enemies(ct)
+        tile_pos = Position(tx, ty)
+
+        for group in (enemy_bots, enemy_turrets, enemy_conveyors, enemy_barriers):
+            # Sort by distance (ascending) within the group
+            candidates = []
+            for ex, ey in group:
+                d = (tx - ex) ** 2 + (ty - ey) ** 2
+                if d <= range_sq:
+                    candidates.append((d, ex, ey))
+            candidates.sort()
+
+            for _, ex, ey in candidates:
+                epos = Position(ex, ey)
+                # Try current direction first (cheap early exit)
+                if current_dir is not None:
+                    if ct.can_fire_from(tile_pos, current_dir, turret_type, epos):
+                        return (ex, ey, current_dir)
+                # Try all 8 directions
+                for d in DIRECTIONS:
+                    if d == current_dir:
+                        continue  # already checked
+                    if ct.can_fire_from(tile_pos, d, turret_type, epos):
+                        return (ex, ey, d)
 
         return None
 
@@ -454,7 +599,7 @@ class OffensiveDefenseMixin:
             if fresh_dir == Direction.CENTRE:
                 self._odef_phase = None
                 return None
-            fresh_dir = self._find_non_blocking_dir(ct, tx, ty, ex, ey, fresh_dir)
+            fresh_dir = self._find_non_blocking_dir_sentinel(ct, tx, ty, ex, ey, fresh_dir)
             if fresh_dir is None:
                 self._odef_phase = None
                 return None
@@ -477,6 +622,160 @@ class OffensiveDefenseMixin:
 
             # Destroy happened but can't build yet (not enough Ti, cooldown, etc.)
             # Will retry next round — but conveyor is already gone
+            return False
+
+        return None
+
+    def _execute_gunner_placement(self, ct: Controller, target_tile: tuple,
+                                   direction, enemy_pos: tuple):
+        """Multi-phase helper: navigate to target tile, destroy conveyor, build gunner.
+
+        Phases stored in self._odef_phase:
+          "navigate"         — A* toward adjacent tile of target conveyor
+          "destroy_and_build" — destroy conveyor, rescan enemy, build gunner
+
+        Returns True if gunner was built, False if still in progress, None if aborted.
+        """
+        tx, ty = target_tile
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+
+        # --- Phase: navigate to adjacent tile ---
+        if self._odef_phase == "navigate":
+            dist_sq = (px - tx) ** 2 + (py - ty) ** 2
+            if dist_sq <= 2:
+                target_pos = Position(tx, ty)
+                ent = self.entity_map.get((tx, ty), E_NONE)
+                # Enemy building on target tile
+                if ent >= ENEMY_OFFSET and ent != _ENEMY_MARKER:
+                    if ent in _ENEMY_PASSABLE:
+                        move_dir = pos.direction_to(target_pos)
+                        if ct.can_move(move_dir):
+                            ct.move(move_dir)
+                        return False
+                    else:
+                        self._odef_phase = None
+                        return None
+                # Enemy bot on target tile — abort
+                uid = ct.get_tile_builder_bot_id(target_pos)
+                if uid is not None and ct.get_team(uid) != ct.get_team():
+                    self._odef_phase = None
+                    return None
+                # Adjacent — transition to destroy phase
+                self._odef_phase = "destroy_and_build"
+                self._odef_nav_stuck = 0
+            else:
+                self._odef_nav_stuck += 1
+                if self._odef_nav_stuck >= _ODEF_NAV_TIMEOUT:
+                    self._odef_nav_stuck = 0
+                    self._odef_phase = None
+                    return None
+                self._visited_tiles.clear()
+                map_w = ct.get_map_width()
+                map_h = ct.get_map_height()
+                nxt = self._astar_harness(px, py, tx, ty,
+                                          self.terrain_map, self.entity_map,
+                                          map_w, map_h, self.temp_entity_map)
+                if nxt is False:
+                    return False
+                if nxt is None:
+                    self._odef_phase = None
+                    return None
+                move_pos = Position(nxt[0], nxt[1])
+                move_dir = pos.direction_to(move_pos)
+                if ct.can_build_road(move_pos):
+                    ct.build_road(move_pos)
+                if ct.can_move(move_dir):
+                    ct.move(move_dir)
+                return False
+
+        # --- Phase: destroy and build ---
+        if self._odef_phase == "destroy_and_build":
+            target_pos = Position(tx, ty)
+            dist_sq = (px - tx) ** 2 + (py - ty) ** 2
+            ent = self.entity_map.get((tx, ty), E_NONE)
+
+            # If standing ON the target tile
+            if dist_sq == 0:
+                if ent >= ENEMY_OFFSET and ent != _ENEMY_MARKER:
+                    if ct.can_fire(target_pos):
+                        ct.fire(target_pos)
+                    return False
+                ti_cost, ax_cost = ct.get_gunner_cost()
+                ti, ax = ct.get_global_resources()
+                if ct.get_action_cooldown() != 0 or ti < ti_cost or ax < ax_cost:
+                    return False
+                for d in DIRECTIONS:
+                    if ct.can_move(d):
+                        ct.move(d)
+                        return False
+                return False
+
+            if dist_sq > 2:
+                self._odef_phase = "navigate"
+                return False
+
+            # Enemy building on target — handle by type
+            if ent >= ENEMY_OFFSET and ent != _ENEMY_MARKER:
+                if ent in _ENEMY_PASSABLE:
+                    move_dir = pos.direction_to(target_pos)
+                    if ct.can_move(move_dir):
+                        ct.move(move_dir)
+                    return False
+                else:
+                    self._odef_phase = None
+                    return None
+            uid_check = ct.get_tile_builder_bot_id(target_pos)
+            if uid_check is not None and ct.get_team(uid_check) != ct.get_team():
+                self._odef_phase = None
+                return None
+
+            # Store conveyor info before destroying
+            bid = ct.get_tile_building_id(target_pos)
+            if bid is not None and self._odef_destroyed_info is None:
+                etype = ct.get_entity_type(bid)
+                if etype == EntityType.BRIDGE:
+                    bridge_target = ct.get_bridge_target(bid)
+                    self._odef_destroyed_info = (
+                        tx, ty, etype, None,
+                        (bridge_target.x, bridge_target.y)
+                    )
+                elif etype in _CONVEYOR_ETYPES:
+                    conv_dir = ct.get_direction(bid)
+                    self._odef_destroyed_info = (
+                        tx, ty, etype, conv_dir, None
+                    )
+
+            # Rescan for best enemy in gunner range of target tile
+            best_enemy = self._rescan_best_enemy_for_tile(ct, tx, ty,
+                                                          range_sq=_GUNNER_RANGE_SQ)
+            if best_enemy is None:
+                self._odef_phase = None
+                return None
+
+            ex, ey = best_enemy
+            fresh_dir = target_pos.direction_to(Position(ex, ey))
+            if fresh_dir == Direction.CENTRE:
+                self._odef_phase = None
+                return None
+            fresh_dir = self._find_non_blocking_dir_gunner(ct, tx, ty, ex, ey, fresh_dir)
+            if fresh_dir is None:
+                self._odef_phase = None
+                return None
+
+            ti_cost, ax_cost = ct.get_gunner_cost()
+            ti, ax = ct.get_global_resources()
+            if ti < ti_cost or ax < ax_cost:
+                return False
+
+            if bid is not None and ct.can_destroy(target_pos):
+                ct.destroy(target_pos)
+
+            if ct.can_build_gunner(target_pos, fresh_dir):
+                ct.build_gunner(target_pos, fresh_dir)
+                self._odef_phase = None
+                return True
+
             return False
 
         return None
@@ -507,20 +806,64 @@ class OffensiveDefenseMixin:
 
         sentinel_dir = ct.get_direction(bid)
 
-        # Find best enemy in range of sentinel (bots > turrets)
-        best_enemy = self._rescan_best_enemy_for_tile(ct, sx, sy)
+        # Find best enemy actually reachable by the sentinel's ray
+        result = self._find_reachable_enemy_for_turret(
+            ct, sx, sy, EntityType.SENTINEL, _SENTINEL_RANGE_SQ,
+            current_dir=sentinel_dir)
 
-        if best_enemy is not None:
+        if result is not None:
             self._odef_idle_turns = 0
-            ex, ey = best_enemy
-            # Check if sentinel's attack cone covers this enemy
-            if ct.can_fire_from(spos, sentinel_dir, EntityType.SENTINEL, Position(ex, ey)):
+            ex, ey, best_dir = result
+            if best_dir == sentinel_dir:
                 return "active"
             else:
-                self._odef_reorient_enemy = best_enemy
+                self._odef_reorient_enemy = (ex, ey)
                 return "reorient"
 
-        # No enemy in range
+        # No reachable enemy (blocked or out of range)
+        self._odef_idle_turns += 1
+        if self._odef_idle_turns >= _ODEF_IDLE_THRESHOLD:
+            return "inactive"
+        return "idle"
+
+    def _check_gunner_status(self, ct: Controller, gunner_pos: tuple) -> str:
+        """Check if a placed gunner is still useful.
+
+        Returns:
+          "active"    — enemy in range and in attack cone
+          "reorient"  — enemy in range but not in cone (sets _odef_reorient_enemy)
+          "idle"      — no enemy in range, fewer than 5 idle turns
+          "inactive"  — no enemy in range for 5+ turns, or gunner destroyed
+        """
+        gx, gy = gunner_pos
+        gpos = Position(gx, gy)
+
+        if not ct.is_in_vision(gpos):
+            return "out_of_vision"
+
+        bid = ct.get_tile_building_id(gpos)
+        if bid is None:
+            return "inactive"
+        if ct.get_entity_type(bid) != EntityType.GUNNER or ct.get_team(bid) != ct.get_team():
+            return "inactive"
+
+        gunner_dir = ct.get_direction(bid)
+
+        # Find best enemy actually reachable by the gunner's ray
+        result = self._find_reachable_enemy_for_turret(
+            ct, gx, gy, EntityType.GUNNER, _GUNNER_RANGE_SQ,
+            current_dir=gunner_dir)
+
+        if result is not None:
+            self._odef_idle_turns = 0
+            ex, ey, best_dir = result
+            if best_dir == gunner_dir:
+                return "active"
+            else:
+                self._odef_reorient_enemy = (ex, ey)
+                return "reorient"
+
+        # No reachable enemy (blocked or out of range)
         self._odef_idle_turns += 1
         if self._odef_idle_turns >= _ODEF_IDLE_THRESHOLD:
             return "inactive"
@@ -753,8 +1096,9 @@ class OffensiveDefenseMixin:
     def _run_offensive_defense(self, ct: Controller):
         """Offensive defense main loop.
 
-        Cycle: scan enemies → place sentinel on active conveyor → monitor →
-        reorient if needed → restore conveyor when done → repeat or idle roam.
+        Cycle: scan enemies → place gunner (preferred) or sentinel on active
+        conveyor → monitor → reorient if needed → restore conveyor when done →
+        repeat or idle roam.
         """
         # --- RESTORING phase: rebuild the original conveyor ---
         if self._odef_phase in ("restore_navigate", "restore_clear", "restore_build"):
@@ -762,14 +1106,19 @@ class OffensiveDefenseMixin:
             if result == "done" or result == "failed":
                 self._odef_phase = None
                 self._odef_target = None
+                self._odef_turret_type = None
             return
 
-        # --- PLACING phase: navigate to tile, destroy conveyor, build sentinel ---
+        # --- PLACING phase: navigate to tile, destroy conveyor, build turret ---
         if self._odef_phase in ("navigate", "destroy_and_build"):
-            result = self._execute_sentinel_placement(
-                ct, self._odef_target, None, None)
+            if self._odef_turret_type == "gunner":
+                result = self._execute_gunner_placement(
+                    ct, self._odef_target, None, None)
+            else:
+                result = self._execute_sentinel_placement(
+                    ct, self._odef_target, None, None)
             if result is True:
-                # Sentinel placed — start monitoring
+                # Turret placed — start monitoring
                 self._odef_phase = "monitoring"
                 self._odef_idle_turns = 0
             elif result is None:
@@ -780,13 +1129,17 @@ class OffensiveDefenseMixin:
                 else:
                     self._odef_phase = None
                     self._odef_target = None
+                    self._odef_turret_type = None
             return
 
-        # --- MONITORING phase: check sentinel usefulness ---
+        # --- MONITORING phase: check turret usefulness ---
         if self._odef_phase == "monitoring" and self._odef_target is not None:
-            status = self._check_sentinel_status(ct, self._odef_target)
+            if self._odef_turret_type == "gunner":
+                status = self._check_gunner_status(ct, self._odef_target)
+            else:
+                status = self._check_sentinel_status(ct, self._odef_target)
             if status == "out_of_vision":
-                # Drifted too far from sentinel — walk back toward it
+                # Drifted too far from turret — walk back toward it
                 tx, ty = self._odef_target
                 self._visited_tiles.clear()
                 pos = ct.get_position()
@@ -803,15 +1156,27 @@ class OffensiveDefenseMixin:
                     if ct.can_move(move_dir):
                         ct.move(move_dir)
             elif status == "active" or status == "idle":
-                # Sentinel is working or waiting — roam near sentinel
+                # Turret is working or waiting — roam near it
                 self._idle_roam(ct, anchor=self._odef_target)
             elif status == "reorient":
-                # Enemy in range but wrong direction — destroy + rebuild
-                # _odef_reorient_enemy set by _check_sentinel_status
-                self._odef_phase = "navigate"
-                # _odef_target stays the same tile
+                if self._odef_turret_type == "gunner":
+                    # Gunner can self-rotate cheaply (10 Ti) in _run_gunner —
+                    # just roam and let it handle the rotation itself
+                    self._idle_roam(ct, anchor=self._odef_target)
+                else:
+                    # Sentinel needs reorient — check if a gunner would work instead
+                    if self._odef_reorient_enemy is not None:
+                        tx, ty = self._odef_target
+                        ex, ey = self._odef_reorient_enemy
+                        d = Position(tx, ty).direction_to(Position(ex, ey))
+                        gunner_dir = self._find_non_blocking_dir_gunner(ct, tx, ty, ex, ey, d)
+                        if gunner_dir is not None:
+                            self._odef_turret_type = "gunner"
+                    # Either way, destroy + rebuild (gunner or sentinel)
+                    self._odef_phase = "navigate"
+                    # _odef_target stays the same tile
             elif status == "inactive":
-                # No enemy for 5+ turns or sentinel destroyed — restore conveyor
+                # No enemy for 5+ turns or turret destroyed — restore conveyor
                 self._odef_phase = "restore_navigate"
             return
 
@@ -827,11 +1192,20 @@ class OffensiveDefenseMixin:
             return
 
         active_tiles = self._find_active_conveyor_tiles(ct)
-        placement = self._find_best_sentinel_placement(ct, active_tiles)
 
+        # Prefer gunner (cheaper: 10 Ti, 10% scaling) over sentinel (30 Ti, 20%)
+        placement = self._find_best_gunner_placement(ct, active_tiles)
         if placement is not None:
             tile, direction, enemy = placement
             self._odef_target = tile
             self._odef_phase = "navigate"
+            self._odef_turret_type = "gunner"
         else:
-            self._idle_roam(ct)
+            placement = self._find_best_sentinel_placement(ct, active_tiles)
+            if placement is not None:
+                tile, direction, enemy = placement
+                self._odef_target = tile
+                self._odef_phase = "navigate"
+                self._odef_turret_type = "sentinel"
+            else:
+                self._idle_roam(ct)

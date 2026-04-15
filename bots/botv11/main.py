@@ -197,9 +197,13 @@ class Player(
         self._odef_roam_target = None  # (x, y) current idle roam destination
         self._odef_roam_stuck = 0      # rounds at same position during roam
         self._odef_roam_last_pos = None  # last position for roam stuck detection
+        self._odef_turret_type = None  # "gunner" or "sentinel" — which turret was placed
 
         # --- Sentinel state ---
         self._sentinel_target_id = None  # entity ID of locked-on target
+
+        # --- Gunner state ---
+        self._gunner_target_id = None  # entity ID of locked-on target
 
         # --- Random attacker state ---
         self._ra_phase = "travel_mid"      # "travel_mid", "visit_targets", "attack_harvester", "attack_conv", "placing_sentinel", "random_walk"
