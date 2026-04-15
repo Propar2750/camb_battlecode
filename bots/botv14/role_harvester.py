@@ -142,28 +142,6 @@ class HarvesterMixin:
                     temp_goals.add((tx, ty))
         return (temp_goals, bool(temp_goals))
 
-    def _check_merge_flow(self, ct: Controller, merge_x: int, merge_y: int):
-        """Check flow rate of a conveyor/bridge before merging into it.
-        Returns 'wait' (still measuring), 'reject' (overloaded), or 'ok'."""
-        cached = self.conv_flow_rates.get((merge_x, merge_y))
-        if cached is not None and ct.get_current_round() - cached[1] <= 100:
-            flow_rate = cached[0]
-        else:
-            if not self._flow_calc_active:
-                self._flow_calc_active = True
-                self._flow_calc_tile = (merge_x, merge_y)
-                self._flow_reset()
-                return "wait"
-            result = self._measure_conveyor_flow(ct, merge_x, merge_y, no_pathfind=True)
-            if result is None:
-                return "wait"
-            self._flow_calc_active = False
-            self._flow_calc_tile = None
-            flow_rate = result
-        if flow_rate is not None and flow_rate < 0:
-            return "reject"
-        return "ok"
-
     # ------------------------------------------------------------------
     # Main harvester entry point
     # ------------------------------------------------------------------
@@ -478,20 +456,6 @@ class HarvesterMixin:
                             self._invalidate_path_cache(clear_astar=True)
                             return
 
-        # --- Flow measurement before merge ---
-        if self._is_merge_chain and len(path) == 1:
-            merge_x, merge_y = path[0][0], path[0][1]
-            merge_ent = self.entity_map.get((merge_x, merge_y), E_NONE)
-            if merge_ent in (E_CONVEYOR, E_BRIDGE):
-                flow_result = self._check_merge_flow(ct, merge_x, merge_y)
-                if flow_result == "wait":
-                    return
-                if flow_result == "reject":
-                    self._bad_merge_edges.add((px, py, merge_x, merge_y))
-                    self._invalidate_path_cache(clear_astar=True)
-                    return
-            # Proceed with building
-
         # --- Build conveyor at current tile if needed ---
         cur_ent = self.entity_map.get((px, py), E_NONE)
         needs_build = cur_ent not in (E_CONVEYOR, E_BRIDGE)
@@ -792,16 +756,6 @@ class HarvesterMixin:
         if self._is_foreign_conveyor(bridge_x, bridge_y):
             self._reset_conveyor_state()
             return
-
-        # --- Flow measurement before bridge merge ---
-        if self._is_foreign_conveyor(target_x, target_y):
-            flow_result = self._check_merge_flow(ct, target_x, target_y)
-            if flow_result == "wait":
-                return
-            if flow_result == "reject":
-                self._bad_merge_edges.add((pos.x, pos.y, target_x, target_y))
-                self._invalidate_path_cache(clear_astar=True)
-                return
 
         # Build bridge
         bridge_ti, _ = ct.get_bridge_cost()

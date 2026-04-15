@@ -238,8 +238,6 @@ class Player(
         self._flow_track_round = 0     # round when tracking started
         self._flow_track_moves = 0     # 0=waiting for initial departure, 1=measuring gap
         self._flow_last_had_res = False  # whether (x,y) had a resource last round
-        self._flow_calc_active = False   # True while measuring flow at merge point
-        self._flow_calc_tile = None      # (x,y) merge tile being measured
 
     # ------------------------------------------------------------------
     # One-time init
