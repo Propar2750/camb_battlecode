@@ -11,7 +11,7 @@ from constants import (
     _CARDINAL_DELTAS, _DELTA_TO_DIRECTION, _CONV_IMPASSABLE,
     EDGE_CONVEYOR, EDGE_BRIDGE,
     T_UNKNOWN, T_WALL, T_ORE_TI, T_ORE_AX,
-    E_NONE, E_BUILDER_BOT, E_CONVEYOR, E_ARMOURED_CONVEYOR, E_BRIDGE, E_ROAD, E_HARVESTER, E_MARKER,
+    E_NONE, E_BUILDER_BOT, E_CONVEYOR, E_ARMOURED_CONVEYOR, E_BRIDGE, E_ROAD, E_HARVESTER, E_MARKER, E_BARRIER,
     ENEMY_OFFSET,
     CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES,
     ROLE_CONVEYOR_ATTACK, ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER,
@@ -227,9 +227,9 @@ class HarvesterMixin:
                     if ct.can_fire(ore_pos):
                         ct.fire(ore_pos)
                     return  # takes multiple rounds to destroy; retry next round
-                # Destroy friendly road on ore if one was built accidentally
+                # Destroy friendly road or barrier on ore so we can build harvester
                 # Don't destroy conveyors/bridges — they may be active chains
-                if ent == E_ROAD:
+                if ent == E_ROAD or ent == E_BARRIER:
                     if ct.can_destroy(ore_pos):
                         ct.destroy(ore_pos)
                 harv_ti, _ = ct.get_harvester_cost()
@@ -242,7 +242,7 @@ class HarvesterMixin:
                     self._bad_merge_edges = set()
                     self._my_bridge_tiles = set()
                     self._goal_is_ore = False
-                elif ent != E_NONE and ent != E_ROAD and ent != E_MARKER + ENEMY_OFFSET:
+                elif ent != E_NONE and ent != E_ROAD and ent != E_BARRIER and ent != E_MARKER + ENEMY_OFFSET:
                     # Friendly building (conveyor/bridge/etc.) blocking — skip this ore
                     self.unreachable_tiles.add(self.goal)
                     self._goal_is_ore = False

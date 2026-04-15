@@ -9,6 +9,7 @@ from constants import (
     ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD,
     ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK,
     ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_CONVEYOR_ATTACK, ROLE_ATTACK_OUTER,
+    ROLE_ORE_BLOCKER,
 )
 from bulletin import _pick_bulletin_tile, BulletinMixin
 from local_map import LocalMapMixin
@@ -29,6 +30,7 @@ from role_random_attack import RandomAttackMixin
 from role_attack_follower import AttackFollowerMixin
 from role_conveyor_attack import ConveyorAttackMixin
 from role_outer_attacker import OuterAttackerMixin
+from role_ore_blocker import OreBlockerMixin
 from role_launcher import LauncherMixin
 from flow_measure import FlowMeasureMixin
 
@@ -53,6 +55,7 @@ class Player(
     AttackFollowerMixin,
     ConveyorAttackMixin,
     OuterAttackerMixin,
+    OreBlockerMixin,
     LauncherMixin,
     FlowMeasureMixin,
 ):
@@ -154,7 +157,7 @@ class Player(
         self._oatk_leader_spawning = False  # True once bulletin shows ROLE_ATTACKER
         self._oatk_known_bots = set()       # friendly builder bot IDs seen (to detect leader spawn)
         self._oatk_known_bots_snapshot = set()  # snapshot before bulletin detection
-        self._oatk_conv_output_dir = None   # Direction the destroyed conveyor was pointing (for sentinel dir)
+        self._oatk_upstream_dirs = set()     # Set of Directions from which upstream feeders approach this tile
         self._oatk_res_seen = {}            # (x,y) -> last round resources were seen on this tile
 
         # --- Attacker-only state ---
@@ -227,6 +230,20 @@ class Player(
         self._ra_stepoff_pos = None        # (x, y) tile after stepping off destroyed conv
         self._ra_sym_attempts = [1, 2, 3]  # remaining symmetry assumptions to try
         self._ra_walk_target = None        # (x, y) least-explored target for random_walk phase
+
+        # --- Ore blocker state ---
+        self._ob_phase = "init"            # "init", "block_targets", "block", "travel_core", "block_all", "explore", "done"
+        self._ob_assumed_sym = 1           # 1=rotation, 2=vertical, 3=horizontal
+        self._ob_sym_validated = False     # True when enemy core seen or confirmed by elimination
+        self._ob_sym_attempts = [1, 2, 3] # remaining symmetry assumptions to try
+        self._ob_cached_ores = []          # [(x, y), ...] ore tiles seen
+        self._ob_mirrored_targets = []     # [(mx, my, ore_type), ...] enemy half targets
+        self._ob_blocked_tiles = set()     # (x, y) tiles we already placed barriers on
+        self._ob_current_target = None     # (x, y) ore tile we're heading to
+        self._ob_enemy_core = None         # (x, y) predicted enemy core position
+        self._ob_travel_goal = None        # (x, y) passable tile near enemy core
+        self._ob_explore_target = None     # (x, y) nearest unexplored enemy tile
+        self.num_ore_blockers_spawned = 0  # core spawn counter
 
         # --- Defender state ---
         self._def_phase = None         # None, "heal_walk", "heal", "chase"
@@ -326,6 +343,7 @@ class Player(
         ROLE_ATTACK_SUPPORT:    (50, 255, 50),    # bright green
         ROLE_CONVEYOR_ATTACK:   (255, 0, 255),    # magenta
         ROLE_ATTACK_OUTER:      (200, 100, 0),    # dark orange
+        ROLE_ORE_BLOCKER:       (0, 128, 0),      # dark green
     }
 
     def _run_bot(self, ct: Controller):
@@ -376,6 +394,8 @@ class Player(
             self._run_conveyor_attack(ct)
         elif self.role == ROLE_ATTACK_OUTER:
             self._run_outer_attacker(ct)
+        elif self.role == ROLE_ORE_BLOCKER:
+            self._run_ore_blocker(ct)
 
         # Fallback: use self.goal if role didn't set _debug_goal explicitly
         if self._debug_goal is None and self.goal is not None:

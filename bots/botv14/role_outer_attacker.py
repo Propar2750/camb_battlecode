@@ -21,7 +21,7 @@ from cambc import Controller, EntityType, Position
 
 from constants import (
     ROLE_ATTACKER,
-    DIRECTIONS, _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
+    DIRECTIONS, CARDINALS, _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
     _CARDINAL_DELTAS,
     E_NONE, E_CONVEYOR, E_ARMOURED_CONVEYOR, E_SPLITTER, E_BRIDGE,
     ENEMY_OFFSET,
@@ -223,28 +223,62 @@ class OuterAttackerMixin:
         if self._atk_target is not None:
             tx, ty = self._atk_target
             if px == tx and py == ty:
-                # Record conveyor output direction before we destroy it
+                # Find all upstream feeder directions before we destroy it
                 tpos = Position(tx, ty)
-                bid = ct.get_tile_building_id(tpos)
-                if bid is not None:
-                    etype = ct.get_entity_type(bid)
-                    if etype == EntityType.BRIDGE:
-                        # Bridge: output goes to bridge_target, not get_direction
+                upstream = set()
+                my_team = ct.get_team()
+                enemy_supply_set = frozenset((
+                    E_CONVEYOR + ENEMY_OFFSET,
+                    E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
+                    E_SPLITTER + ENEMY_OFFSET,
+                    E_BRIDGE + ENEMY_OFFSET,
+                ))
+                # Check each cardinal neighbor for conveyors/splitters pointing into our tile
+                for cd in CARDINALS:
+                    npos = tpos.add(cd)
+                    if not ct.is_in_vision(npos):
+                        continue
+                    nbid = ct.get_tile_building_id(npos)
+                    if nbid is None:
+                        continue
+                    if ct.get_team(nbid) == my_team:
+                        continue
+                    ntype = ct.get_entity_type(nbid)
+                    if ntype == EntityType.BRIDGE:
+                        # Bridge neighbor: feeds us if its target is our tile
                         try:
-                            bridge_target = ct.get_bridge_target(bid)
-                            if bridge_target is not None:
-                                self._oatk_conv_output_dir = tpos.direction_to(bridge_target)
-                            else:
-                                self._oatk_conv_output_dir = None
+                            bt = ct.get_bridge_target(nbid)
+                            if bt is not None and bt.x == tx and bt.y == ty:
+                                upstream.add(cd)
                         except Exception:
-                            self._oatk_conv_output_dir = None
-                    else:
+                            pass
+                    elif ntype in (EntityType.CONVEYOR, EntityType.ARMOURED_CONVEYOR, EntityType.SPLITTER):
+                        # Cardinal conveyor: feeds us if its output direction points to our tile
                         try:
-                            self._oatk_conv_output_dir = ct.get_direction(bid)
+                            out_dir = ct.get_direction(nbid)
+                            if out_dir is not None and out_dir == cd.opposite():
+                                upstream.add(cd)
                         except Exception:
-                            self._oatk_conv_output_dir = None
-                else:
-                    self._oatk_conv_output_dir = None
+                            pass
+                # Also check visible bridges anywhere whose target is our tile
+                for (bx, by), bcode in self.entity_map.items():
+                    if bcode != E_BRIDGE + ENEMY_OFFSET:
+                        continue
+                    if bx == tx and by == ty:
+                        continue
+                    bpos = Position(bx, by)
+                    if not ct.is_in_vision(bpos):
+                        continue
+                    bbid = ct.get_tile_building_id(bpos)
+                    if bbid is None:
+                        continue
+                    try:
+                        bt = ct.get_bridge_target(bbid)
+                        if bt is not None and bt.x == tx and bt.y == ty:
+                            upstream.add(tpos.direction_to(bpos))
+                    except Exception:
+                        pass
+                self._oatk_upstream_dirs = upstream
                 self._atk_phase = "attacking"
                 self._astar_saved = None
                 self._atk_target_blocked_count = 0
@@ -278,15 +312,10 @@ class OuterAttackerMixin:
         # Direction toward core — exclude this
         dir_to_core = sentinel_pos.direction_to(Position(ecx, ecy))
 
-        # Upstream feeding direction — opposite of conveyor's output direction
-        # _oatk_conv_output_dir was recorded when we started attacking this conveyor
-        feed_dir = None
-        if self._oatk_conv_output_dir is not None:
-            feed_dir = self._oatk_conv_output_dir.opposite()
-
+        # Upstream feeding directions — all directions from which feeders approach
+        # Exclude these so the sentinel doesn't shoot its own ammo supply
         excluded = {dir_to_core}
-        if feed_dir is not None:
-            excluded.add(feed_dir)
+        excluded.update(self._oatk_upstream_dirs)
 
         # All 8 directions (exclude CENTRE)
         candidates = [d for d in DIRECTIONS if d not in excluded]
@@ -407,7 +436,7 @@ class OuterAttackerMixin:
                             self._astar_saved = None
                             self._atk_destroyed = False
                             self._atk_stepoff_pos = None
-                            self._oatk_conv_output_dir = None
+                            self._oatk_upstream_dirs = set()
                         else:
                             self._atk_phase = "placing_sentinel"
                         return
@@ -431,12 +460,12 @@ class OuterAttackerMixin:
                 self._astar_saved = None
                 self._atk_destroyed = False
                 self._atk_stepoff_pos = None
-                self._oatk_conv_output_dir = None
+                self._oatk_upstream_dirs = set()
             elif result is None:
                 self._atk_phase = "attack"
                 self._atk_target = None
                 self._astar_saved = None
                 self._atk_destroyed = False
                 self._atk_stepoff_pos = None
-                self._oatk_conv_output_dir = None
+                self._oatk_upstream_dirs = set()
             return

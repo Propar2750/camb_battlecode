@@ -13,6 +13,7 @@ from constants import (
     ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD,
     ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK,
     ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_ATTACK_OUTER,
+    ROLE_ORE_BLOCKER,
     INITIAL_HARVESTERS,
     MAX_SCOUTS, SCOUT_TI_THRESHOLD, SCOUT_ROUND_THRESHOLD,
     MAX_HARVESTERS, HARVESTER_TI_THRESHOLD, HARVESTER_ROUND_THRESHOLD,
@@ -21,6 +22,7 @@ from constants import (
     MAX_DEFENDERS, MAX_OFFENSIVE_DEFENDERS,
     RANDOM_ATTACK_TI_THRESHOLD, RANDOM_ATTACK_ROUND_THRESHOLD, RANDOM_ATTACK_COOLDOWN,
     MAX_ATTACK_AMBUSH, MAX_ATTACK_SUPPORT, MAX_ATTACK_OUTER, MAX_ATTACK_FOLLOWERS,
+    MAX_ORE_BLOCKERS, ORE_BLOCKER_SPAWN_AFTER,
     RESERVE_MULTIPLIER,
 )
 from bulletin import _pick_bulletin_tile
@@ -49,6 +51,7 @@ class CoreMixin:
     _last_random_attack_round: int
     num_attack_ambush_spawned: int
     num_attack_support_spawned: int
+    num_ore_blockers_spawned: int
     _marker_guard_spawned: bool
     _raw_ax_detected: bool
     _wait_turns: int
@@ -84,6 +87,11 @@ class CoreMixin:
         if self.num_harvesters_spawned < INITIAL_HARVESTERS:
             needed = INITIAL_HARVESTERS - self.num_harvesters_spawned
             self.spawn_queue.extend([ROLE_HARVESTER] * needed)
+            return
+
+        # Ore blocker spawns right after initial harvesters
+        if self.num_ore_blockers_spawned < MAX_ORE_BLOCKERS and self.num_harvesters_spawned >= ORE_BLOCKER_SPAWN_AFTER:
+            self.spawn_queue.append(ROLE_ORE_BLOCKER)
             return
 
         # Offensive defense, marker guard & defenders — on-demand when enemy detected near core
@@ -311,4 +319,6 @@ class CoreMixin:
                 self.num_attack_support_spawned += 1
             elif role == ROLE_ATTACK_OUTER:
                 self.num_attack_outer_spawned += 1
+            elif role == ROLE_ORE_BLOCKER:
+                self.num_ore_blockers_spawned += 1
             self.spawn_queue.pop(0)

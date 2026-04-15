@@ -10,7 +10,7 @@ from cambc import Controller, Position
 from constants import (
     _CARDINAL_DELTAS,
     T_UNKNOWN, T_WALL, T_ORE_TI, T_ORE_AX,
-    E_NONE, E_HARVESTER, E_BUILDER_BOT, E_BRIDGE, E_CONVEYOR, E_ROAD, E_MARKER,
+    E_NONE, E_HARVESTER, E_BUILDER_BOT, E_BRIDGE, E_CONVEYOR, E_ROAD, E_MARKER, E_BARRIER,
     ENEMY_OFFSET,
 )
 
@@ -169,7 +169,7 @@ class HarvesterAxMixin:
                     if ct.can_fire(ore_pos):
                         ct.fire(ore_pos)
                     return
-                if ent == E_ROAD:
+                if ent == E_ROAD or ent == E_BARRIER:
                     if ct.can_destroy(ore_pos):
                         ct.destroy(ore_pos)
                 harv_ti, _ = ct.get_harvester_cost()
@@ -182,7 +182,7 @@ class HarvesterAxMixin:
                     self._bad_merge_edges = set()
                     self._my_bridge_tiles = set()
                     self._ax_goal_is_ore = False
-                elif ent != E_NONE and ent != E_ROAD and ent != E_MARKER + ENEMY_OFFSET:
+                elif ent != E_NONE and ent != E_ROAD and ent != E_BARRIER and ent != E_MARKER + ENEMY_OFFSET:
                     self.unreachable_tiles.add(self.goal)
                     self._ax_goal_is_ore = False
                     self._recalc_goal = True
