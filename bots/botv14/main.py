@@ -221,6 +221,7 @@ class Player(
         self._ra_destroyed = False         # True once conveyor destroyed
         self._ra_stepoff_pos = None        # (x, y) tile after stepping off destroyed conv
         self._ra_sym_attempts = [1, 2, 3]  # remaining symmetry assumptions to try
+        self._ra_walk_target = None        # (x, y) least-explored target for random_walk phase
 
         # --- Defender state ---
         self._def_phase = None         # None, "heal_walk", "heal", "chase"

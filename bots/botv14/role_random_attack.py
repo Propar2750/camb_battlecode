@@ -198,12 +198,12 @@ class RandomAttackMixin:
         targets = []
         for (x, y) in self._ra_cached_ti:
             mx, my = self._ra_mirror(x, y, sym, w, h)
-            if (mx, my) not in seen:
+            if (mx, my) not in seen and (mx, my) not in self.forbidden_tiles:
                 seen.add((mx, my))
                 targets.append((mx, my))
         for (x, y) in self._ra_cached_harvesters:
             mx, my = self._ra_mirror(x, y, sym, w, h)
-            if (mx, my) not in seen:
+            if (mx, my) not in seen and (mx, my) not in self.forbidden_tiles:
                 seen.add((mx, my))
                 targets.append((mx, my))
         self._ra_mirrored_targets = targets
@@ -215,6 +215,8 @@ class RandomAttackMixin:
         best = None
         best_dist = float('inf')
         for (tx, ty) in self._ra_mirrored_targets:
+            if (tx, ty) in self.forbidden_tiles:
+                continue
             d = (px - tx) ** 2 + (py - ty) ** 2
             if d < best_dist:
                 best_dist = d
@@ -489,7 +491,8 @@ class RandomAttackMixin:
             if nxt is False:
                 return  # budget exhausted, wait
             if nxt is None:
-                # Unreachable — discard
+                # Unreachable — discard and mark forbidden so we never retry
+                self.forbidden_tiles.add((tx, ty))
                 if (tx, ty) in self._ra_mirrored_targets:
                     self._ra_mirrored_targets.remove((tx, ty))
                 self._ra_current_target = None
@@ -698,6 +701,7 @@ class RandomAttackMixin:
                     self._ra_conv_target = conv
                     self._ra_phase = "attack_conv"
                     self._ra_destroyed = False
+                    self._ra_walk_target = None
                     self._astar_saved = None
                     self._intermediate_goal = None
                     return
@@ -711,12 +715,45 @@ class RandomAttackMixin:
                     self._ra_current_target = tile
                     self._ra_sentinel_dir = sdir
                     self._ra_phase = "attack_harvester"
+                    self._ra_walk_target = None
                     self._astar_saved = None
                     self._intermediate_goal = None
                     return
 
-            move_dir = self._least_explored_direction(ct)
-            move_pos = ct.get_position().add(move_dir)
+            # Compute a walk target 10 steps in least-explored direction
+            if self._ra_walk_target is not None:
+                tx, ty = self._ra_walk_target
+                if (px - tx) ** 2 + (py - ty) ** 2 < 25:
+                    self._ra_walk_target = None
+
+            if self._ra_walk_target is None:
+                d = self._least_explored_direction(ct)
+                dx, dy = d.delta()
+                tx, ty = px, py
+                for _ in range(10):
+                    nx, ny = tx + dx, ty + dy
+                    if nx < 0 or nx >= w or ny < 0 or ny >= h:
+                        break
+                    tx, ty = nx, ny
+                if tx == px and ty == py:
+                    return  # nowhere to go
+                self._ra_walk_target = (tx, ty)
+                self._astar_saved = None
+                self._intermediate_goal = None
+
+            tx, ty = self._ra_walk_target
+            self._debug_goal = (tx, ty)
+            nxt = self._astar_harness(px, py, tx, ty,
+                                       self.terrain_map, self.entity_map,
+                                       w, h, self.temp_entity_map)
+            if nxt is False:
+                return  # budget exhausted, wait
+            if nxt is None:
+                self._ra_walk_target = None
+                return
+
+            move_pos = Position(nxt[0], nxt[1])
+            move_dir = pos.direction_to(move_pos)
             road_ti, _ = ct.get_road_cost()
             if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
                 ct.build_road(move_pos)
