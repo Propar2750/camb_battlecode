@@ -12,7 +12,7 @@ from cambc import Controller, Direction, EntityType, Position
 from constants import (
     DIRECTIONS, _CARDINAL_DELTAS, _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
     E_NONE, E_ROAD, E_HARVESTER, E_CONVEYOR, E_ARMOURED_CONVEYOR, E_SPLITTER, E_BRIDGE,
-    E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER, E_BARRIER,
+    E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER, E_BARRIER, E_BUILDER_BOT,
     ENEMY_OFFSET, T_WALL, T_ORE_TI, T_ORE_AX, T_EMPTY,
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
 )
@@ -226,69 +226,67 @@ class RandomAttackMixin:
     # ------------------------------------------------------------------ #
 
     def _ra_pick_sentinel_dir_validated(self, ct, sx, sy, exclude_dir=None):
-        """Pick sentinel direction using can_fire_from validation (ODEF-style).
+        """Pick sentinel direction by maximising enemy entities in attack region.
 
-        Scans entity_map for enemies within sentinel range (r²≤32) of (sx, sy).
-        Priority: conveyors/supply > turrets > other.
-        For the highest-priority closest enemy, validates direction with can_fire_from.
-        Falls back to get_attackable_tiles_from counting if no enemy in range.
+        1. Exclude direction toward nearest enemy harvester (sentinel's Ti source).
+        2. For remaining 7 dirs, count enemies in attack region via
+           get_attackable_tiles_from.  Tiebreak order:
+           enemy turrets > enemy conveyors > enemy roads > enemy builder bots.
+        3. Final tiebreaker: face toward enemy core (uses assumed symmetry).
 
-        exclude_dir: direction to exclude (e.g. towards harvester feeding titanium).
+        exclude_dir: pre-computed direction to exclude (overrides auto-detect).
         Returns a Direction, or DIRECTIONS[0] as last resort.
         """
         sentinel_pos = Position(sx, sy)
 
-        # Collect enemies in range, grouped by priority
-        groups = ([], [], [])  # supply, turrets, other
-        for (x, y), ecode in self.entity_map.items():
-            if ecode < ENEMY_OFFSET:
-                continue
-            dist_sq = (sx - x) ** 2 + (sy - y) ** 2
-            if dist_sq > _RA_SENTINEL_RANGE_SQ or dist_sq == 0:
-                continue
-            if ecode in _RA_ENEMY_SUPPLY:
-                groups[0].append((dist_sq, x, y))
-            elif ecode in _RA_ENEMY_TURRETS:
-                groups[1].append((dist_sq, x, y))
-            elif ecode not in _RA_ENEMY_HARVESTERS:
-                groups[2].append((dist_sq, x, y))
+        # Step 1: auto-detect exclude_dir from nearest enemy harvester
+        if exclude_dir is None:
+            best_hdist = float('inf')
+            for (x, y), ecode in self.entity_map.items():
+                if ecode not in _RA_ENEMY_HARVESTERS:
+                    continue
+                d = (sx - x) ** 2 + (sy - y) ** 2
+                if 0 < d < best_hdist:
+                    best_hdist = d
+                    exclude_dir = sentinel_pos.direction_to(Position(x, y))
 
-        # Try each priority group, closest enemy first
-        for group in groups:
-            if not group:
-                continue
-            group.sort()
-            for _, ex, ey in group:
-                enemy_pos = Position(ex, ey)
-                default_dir = sentinel_pos.direction_to(enemy_pos)
-                if default_dir == Direction.CENTRE:
-                    continue  # same tile, skip
-                # Try default direction first
-                if default_dir != exclude_dir and ct.can_fire_from(sentinel_pos, default_dir, EntityType.SENTINEL, enemy_pos):
-                    return default_dir
-                # Try all 8 directions
-                for d in DIRECTIONS:
-                    if d == default_dir or d == exclude_dir:
-                        continue
-                    if ct.can_fire_from(sentinel_pos, d, EntityType.SENTINEL, enemy_pos):
-                        return d
-
-        # Fallback: count enemy conveyors via get_attackable_tiles_from
-        enemy_conv_codes = _RA_ENEMY_SUPPLY
-        best_dir = DIRECTIONS[0]
-        best_count = -1
+        # Step 2: score each direction by enemy entity counts
+        best_dir = None
+        best_score = (-1, -1, -1, -1)
+        candidates = []
+        enemy_bot = E_BUILDER_BOT + ENEMY_OFFSET
+        enemy_road = E_ROAD + ENEMY_OFFSET
         for d in DIRECTIONS:
             if d == exclude_dir:
                 continue
             tiles = ct.get_attackable_tiles_from(sentinel_pos, d, EntityType.SENTINEL)
-            count = 0
+            turrets = convs = roads = bots = 0
             for t in tiles:
-                if self.entity_map.get((t.x, t.y), E_NONE) in enemy_conv_codes:
-                    count += 1
-            if count > best_count:
-                best_count = count
+                ec = self.entity_map.get((t.x, t.y), E_NONE)
+                if ec in _RA_ENEMY_TURRETS:
+                    turrets += 1
+                elif ec in _RA_ENEMY_SUPPLY:
+                    convs += 1
+                elif ec == enemy_road:
+                    roads += 1
+                elif ec == enemy_bot:
+                    bots += 1
+            score = (turrets, convs, roads, bots)
+            if score > best_score:
+                best_score = score
                 best_dir = d
-        return best_dir
+                candidates = [d]
+            elif score == best_score:
+                candidates.append(d)
+
+        # Step 3: tiebreaker — face toward enemy core
+        if len(candidates) > 1:
+            ecx, ecy = self._ra_compute_enemy_core(ct)
+            core_dir = sentinel_pos.direction_to(Position(ecx, ecy))
+            if core_dir != Direction.CENTRE and core_dir in candidates:
+                best_dir = core_dir
+
+        return best_dir if best_dir is not None else DIRECTIONS[0]
 
     # ------------------------------------------------------------------ #
     # Harvester attack: find closest adjacent cardinal tile, place sentinel
