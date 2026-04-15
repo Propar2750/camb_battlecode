@@ -80,8 +80,8 @@ class OuterAttackerMixin:
                             self._oatk_known_bots |= all_visible
                             return
 
-            # Check if new bot appeared on core tiles
-            new_bots = core_bots - self._oatk_known_bots
+            # Diff against snapshot taken before bulletin detection
+            new_bots = core_bots - self._oatk_known_bots_snapshot
             self._oatk_known_bots |= all_visible
             if new_bots:
                 # Leader has spawned — start traveling independently
@@ -101,6 +101,7 @@ class OuterAttackerMixin:
                     if role == ROLE_ATTACKER:
                         self._oatk_leader_spawning = True
                         print("OUTER_ATK: bulletin shows ATTACKER, leader spawning next round", file=sys.stderr)
+                        self._oatk_known_bots_snapshot = self._oatk_known_bots.copy()
                         self._oatk_known_bots |= all_visible
                         return
 

@@ -391,6 +391,11 @@ class AttackerMixin:
 
     def _run_attacker(self, ct: Controller):
         """Attacker: navigate to enemy core, then destroy enemy conveyors."""
+        # Stay on spawn tile for 1 round so followers can identify us
+        if self._atk_wait_turn:
+            self._atk_wait_turn = False
+            return
+
         pos = ct.get_position()
         px, py = pos.x, pos.y
         rnd = ct.get_current_round()

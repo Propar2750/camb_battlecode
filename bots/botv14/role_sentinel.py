@@ -147,13 +147,16 @@ class SentinelMixin:
                 elif etype == EntityType.BARRIER:
                     barriers.append(entry)
 
-        # Priority 2: enemy core
+        # Priority 2: enemy core (3x3 — try all 9 tiles)
         cores.sort()
         for _, epos, bid in cores:
-            if ct.can_fire(epos):
-                self._sentinel_target_id = bid
-                ct.fire(epos)
-                return
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    fire_pos = Position(epos.x + dx, epos.y + dy)
+                    if (fire_pos.x, fire_pos.y) not in friendly_bot_tiles and ct.can_fire(fire_pos):
+                        self._sentinel_target_id = bid
+                        ct.fire(fire_pos)
+                        return
 
         # Priority 3: enemy turrets
         turrets.sort()

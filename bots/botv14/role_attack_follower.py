@@ -116,11 +116,13 @@ class AttackFollowerMixin:
                             # Bulletin changed — abort leader detection
                             self._afol_leader_spawning = False
                             self._afol_known_bots |= all_visible
-                            #print(f"FOLLOWER: bulletin changed to role={role}, aborting leader detect", file=sys.stderr)
+                            print(f"FOLLOWER: bulletin changed to role={role}, aborting leader detect", file=sys.stderr)
                             return
 
-            # Diff BEFORE updating known set — otherwise the leader gets added and the diff is empty
-            new_bots = core_bots - self._afol_known_bots
+            # Diff against the snapshot taken BEFORE the bulletin was seen,
+            # not the live known set (which already includes the leader from
+            # the same round the bulletin was detected).
+            new_bots = core_bots - self._afol_known_bots_snapshot
             # Now track all visible bots (including the leader)
             self._afol_known_bots |= all_visible
             if new_bots:
@@ -135,8 +137,10 @@ class AttackFollowerMixin:
                 self._afol_leader_spawning = False
                 self._afol_known_bots.add(best_id)
                 self._afol_phase = 2  # advance to next phase
-                #print(f"FOLLOWER: locked leader ID={best_id}", file=sys.stderr)
+                print(f"FOLLOWER: locked leader ID={best_id}", file=sys.stderr)
                 ct.draw_indicator_dot(ct.get_position(), 255, 0, 0)
+            else:
+                print(f"FOLLOWER: leader_spawning=True but no new core_bots found. core_bots={core_bots}, known_snapshot={len(self._afol_known_bots_snapshot)}", file=sys.stderr)
             return
 
         # Check bulletin for ROLE_ATTACKER
@@ -149,9 +153,12 @@ class AttackFollowerMixin:
                     role = value & 0b1111
                     if role == ROLE_ATTACKER:
                         self._afol_leader_spawning = True
-                        print("FOLLOWER: bulletin shows ATTACKER, leader spawning next round", file=sys.stderr)
-                        # Still track all visible bots this round
+                        # Snapshot known bots BEFORE adding current vision —
+                        # the leader may already be visible this round (core
+                        # places marker and spawns in the same round).
+                        self._afol_known_bots_snapshot = self._afol_known_bots.copy()
                         self._afol_known_bots |= all_visible
+                        print("FOLLOWER: bulletin shows ATTACKER, leader spawning next round", file=sys.stderr)
                         return
 
         # Normal round — track every friendly bot in vision

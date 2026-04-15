@@ -81,7 +81,7 @@ class Player(
         self._detected_enemy_pos = None   # Position of enemy detected by core (for defender spawn direction)
         self._raw_ax_detected = False  # True when core sees raw axionite on nearby conveyors
         self.spawn_queue = []
-        self._wait_turn = False        # True = skip one turn after spawn so bot can read bulletin
+        self._wait_turns = 0           # >0 = skip N turns after spawn so bot can read bulletin
         self._known_symmetry = 0       # 0 = unknown, 1-3 = SYM_* (learned from scout)
         self._last_marker_value = None # last marker value placed on bulletin tile (for restoration)
 
@@ -134,6 +134,7 @@ class Player(
         self._afol_leader_id = None        # unit ID of the leader (attacker) once detected
         self._afol_leader_spawning = False  # True once bulletin shows ROLE_ATTACKER (leader about to spawn)
         self._afol_known_bots = set()       # friendly builder bot IDs seen so far (to detect new spawns)
+        self._afol_known_bots_snapshot = set()  # snapshot of known bots taken before bulletin detection
         self._afol_last_leader_pos = None  # (x, y) last seen leader position (for when leader leaves vision)
         self._afol_circle_idx = None       # index into circle waypoints when searching for lost leader
         self._afol_leader_still_count = 0  # rounds leader has been stationary on a conveyor
@@ -152,9 +153,11 @@ class Player(
         self._oatk_phase = "wait"           # "wait" -> then uses _atk_phase for travel/attack
         self._oatk_leader_spawning = False  # True once bulletin shows ROLE_ATTACKER
         self._oatk_known_bots = set()       # friendly builder bot IDs seen (to detect leader spawn)
+        self._oatk_known_bots_snapshot = set()  # snapshot before bulletin detection
         self._oatk_conv_output_dir = None   # Direction the destroyed conveyor was pointing (for sentinel dir)
 
         # --- Attacker-only state ---
+        self._atk_wait_turn = True        # True = skip first round so followers can identify us
         self._atk_phase = "travel"        # "travel" -> "attack" -> "attacking"
         self._atk_travel_goal = None      # (x, y) passable tile near enemy core
         self._atk_target = None           # (x, y) enemy conveyor/bridge to reach

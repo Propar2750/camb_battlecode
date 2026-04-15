@@ -51,7 +51,7 @@ class CoreMixin:
     num_attack_support_spawned: int
     _marker_guard_spawned: bool
     _raw_ax_detected: bool
-    _wait_turn: bool
+    _wait_turns: int
     _known_symmetry: int
     _last_marker_value: Optional[int]
     _detected_enemy_pos: Optional[Position]
@@ -246,9 +246,9 @@ class CoreMixin:
         if ct.get_action_cooldown() != 0:
             return
 
-        # After spawning, wait one turn so the bot can read the bulletin
-        if self._wait_turn:
-            self._wait_turn = False
+        # After spawning, wait N turns so the bot can read the bulletin
+        if self._wait_turns > 0:
+            self._wait_turns -= 1
             return
 
         role = self.spawn_queue[0]
@@ -266,10 +266,6 @@ class CoreMixin:
 
         spawn_pos = self.core_pos.add(spawn_dir)
 
-        if ct.can_place_marker(self.bulletin_tile):
-            ct.place_marker(self.bulletin_tile, marker_value)
-            self._last_marker_value = marker_value
-
         # Reserve check: non-defense roles must leave titanium reserve intact
         if role not in (ROLE_OFFENSIVE_DEFENSE, ROLE_DEFENDER, ROLE_MARKER_GUARD):
             ti, _ = ct.get_global_resources()
@@ -280,8 +276,15 @@ class CoreMixin:
                 return
 
         if ct.can_spawn(spawn_pos):
+            # Place marker right before spawning so it's never written without a bot to read it
+            if ct.can_place_marker(self.bulletin_tile):
+                ct.place_marker(self.bulletin_tile, marker_value)
+                self._last_marker_value = marker_value
             ct.spawn_builder(spawn_pos)
-            self._wait_turn = True
+            # action_cooldown provides 1 idle round, then _wait_turns adds more.
+            # Normal roles: 1 explicit wait (same as original _wait_turn bool).
+            # Leader: 2 explicit waits (1 extra so followers can identify it).
+            self._wait_turns = 2 if role == ROLE_ATTACKER else 1
             self.num_spawned += 1
             if role == ROLE_HARVESTER:
                 self.num_harvesters_spawned += 1
