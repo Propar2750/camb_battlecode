@@ -22,6 +22,7 @@ from cambc import Controller, EntityType, Position
 from constants import (
     ROLE_ATTACKER,
     DIRECTIONS, _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
+    _CARDINAL_DELTAS,
     E_NONE, E_CONVEYOR, E_ARMOURED_CONVEYOR, E_SPLITTER, E_BRIDGE,
     ENEMY_OFFSET,
 )
@@ -37,6 +38,9 @@ _OUTER_MIN_CORE_DIST_SQ = 36  # ~6 tiles
 
 # Conveyors further than this dist² from enemy core are too far out
 _OUTER_MAX_CORE_DIST_SQ = 64  # ~8 tiles
+
+# A conveyor line is considered "active" if resources were seen within this many rounds
+_RES_SEEN_RECENCY = 3
 
 
 class OuterAttackerMixin:
@@ -157,9 +161,28 @@ class OuterAttackerMixin:
                     self._atk_target = None
                     self._astar_saved = None
 
+        # Scan visible enemy supply tiles for stored resources
+        cur_round = ct.get_current_round()
+        for (ex, ey), ecode in self.entity_map.items():
+            if ecode not in enemy_supply_codes:
+                continue
+            epos = Position(ex, ey)
+            if not ct.is_in_vision(epos):
+                continue
+            bid = ct.get_tile_building_id(epos)
+            if bid is None:
+                continue
+            try:
+                if ct.get_stored_resource_id(bid) is not None:
+                    self._oatk_res_seen[(ex, ey)] = cur_round
+            except Exception:
+                pass
+
         # Acquire target — conveyors in the 6-7 tile ring from core
         if self._atk_target is None:
-            in_range = []     # visible, within our operating ring
+            res_seen = self._oatk_res_seen
+            active = []       # visible, on a line with recent resources
+            inactive = []     # visible, no recent resources
             from_memory = []  # from entity_map cache, within our ring
             for (ex, ey), ecode in self.entity_map.items():
                 if ecode not in enemy_supply_codes:
@@ -173,10 +196,22 @@ class OuterAttackerMixin:
                 dist_to_atk = (px - ex) ** 2 + (py - ey) ** 2
                 visible = ct.is_in_vision(Position(ex, ey))
                 if visible:
-                    in_range.append((dist_to_atk, ex, ey))
+                    # Check if this tile or any cardinal neighbor had resources recently
+                    has_flow = False
+                    if cur_round - res_seen.get((ex, ey), -999) <= _RES_SEEN_RECENCY:
+                        has_flow = True
+                    else:
+                        for dx, dy in _CARDINAL_DELTAS:
+                            if cur_round - res_seen.get((ex + dx, ey + dy), -999) <= _RES_SEEN_RECENCY:
+                                has_flow = True
+                                break
+                    if has_flow:
+                        active.append((dist_to_atk, ex, ey))
+                    else:
+                        inactive.append((dist_to_atk, ex, ey))
                 else:
                     from_memory.append((dist_to_atk, ex, ey))
-            for candidates in (in_range, from_memory):
+            for candidates in (active, inactive, from_memory):
                 if candidates:
                     candidates.sort()
                     _, tx, ty = candidates[0]
@@ -192,10 +227,22 @@ class OuterAttackerMixin:
                 tpos = Position(tx, ty)
                 bid = ct.get_tile_building_id(tpos)
                 if bid is not None:
-                    try:
-                        self._oatk_conv_output_dir = ct.get_direction(bid)
-                    except Exception:
-                        self._oatk_conv_output_dir = None
+                    etype = ct.get_entity_type(bid)
+                    if etype == EntityType.BRIDGE:
+                        # Bridge: output goes to bridge_target, not get_direction
+                        try:
+                            bridge_target = ct.get_bridge_target(bid)
+                            if bridge_target is not None:
+                                self._oatk_conv_output_dir = tpos.direction_to(bridge_target)
+                            else:
+                                self._oatk_conv_output_dir = None
+                        except Exception:
+                            self._oatk_conv_output_dir = None
+                    else:
+                        try:
+                            self._oatk_conv_output_dir = ct.get_direction(bid)
+                        except Exception:
+                            self._oatk_conv_output_dir = None
                 else:
                     self._oatk_conv_output_dir = None
                 self._atk_phase = "attacking"

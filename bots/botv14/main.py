@@ -155,6 +155,7 @@ class Player(
         self._oatk_known_bots = set()       # friendly builder bot IDs seen (to detect leader spawn)
         self._oatk_known_bots_snapshot = set()  # snapshot before bulletin detection
         self._oatk_conv_output_dir = None   # Direction the destroyed conveyor was pointing (for sentinel dir)
+        self._oatk_res_seen = {}            # (x,y) -> last round resources were seen on this tile
 
         # --- Attacker-only state ---
         self._atk_wait_turn = True        # True = skip first round so followers can identify us

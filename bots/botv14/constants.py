@@ -54,7 +54,7 @@ MAX_DEFENDERS = 3                 # defenders spawned on-demand when core sees e
 MAX_OFFENSIVE_DEFENDERS = 2# offensive defenders spawned on-demand when core sees enemy
 
 MAX_ATTACKERS = 1
-ATTACKER_TI_THRESHOLD = 250
+ATTACKER_TI_THRESHOLD = 200
 ATTACKER_ROUND_THRESHOLD = 200    # min round before spawning attackers
 
 MAX_HARVESTERS_AX = 1           # max axionite harvesters
