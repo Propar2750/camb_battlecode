@@ -184,7 +184,8 @@ class OffensiveDefenseMixin:
                                ex: int, ey: int, default_dir):
         """Return a sentinel direction that covers the enemy but doesn't block ammo.
 
-        Only adjusts direction if default_dir would block ALL feed sources.
+        Validates that the chosen direction can actually hit the enemy via
+        can_fire_from, and avoids blocking ALL feed sources.
         Returns None to signal the caller should retarget (no feeders = stale
         data, or no valid direction exists).
         """
@@ -192,31 +193,33 @@ class OffensiveDefenseMixin:
         if not feed_sources:
             return None  # no feeders = stale data, retarget entirely
 
-        feed_dirs = set()
-        for sx, sy in feed_sources:
-            feed_dirs.add(Position(tx, ty).direction_to(Position(sx, sy)))
-
-        if default_dir not in feed_dirs:
-            return default_dir  # doesn't block any feeder
-
-        # Does default_dir block ALL feeders, or just some?
-        unblocked = feed_dirs - {default_dir}
-        if unblocked:
-            return default_dir  # still has other feeders, fine
-
-        # default_dir blocks the ONLY feeder — try alternatives.
-        # Perpendicular directions work well: the sentinel's 3-wide corridor
-        # covers nearby enemies even sideways.
         tile_pos = Position(tx, ty)
         enemy_pos = Position(ex, ey)
 
+        feed_dirs = set()
+        for sx, sy in feed_sources:
+            feed_dirs.add(tile_pos.direction_to(Position(sx, sy)))
+
+        # Try default_dir first: must actually hit the enemy AND not block all feeders
+        if ct.can_fire_from(tile_pos, default_dir, EntityType.SENTINEL, enemy_pos):
+            if default_dir not in feed_dirs:
+                return default_dir  # can hit, doesn't block any feeder
+            if feed_dirs - {default_dir}:
+                return default_dir  # can hit, still has other feeders
+
+        # default_dir can't hit the enemy OR blocks the only feeder — try alternatives
         for d in DIRECTIONS:
             if d == default_dir:
                 continue
-            if ct.can_fire_from(tile_pos, d, EntityType.SENTINEL, enemy_pos):
+            if not ct.can_fire_from(tile_pos, d, EntityType.SENTINEL, enemy_pos):
+                continue
+            # Ensure this direction doesn't block all feeders
+            if d not in feed_dirs:
                 return d
+            if feed_dirs - {d}:
+                return d  # still has other feeders
 
-        return None  # no direction works, retarget
+        return None  # no direction can hit without blocking all feeders
 
     def _find_best_sentinel_placement(self, ct: Controller, active_tiles: set):
         """Find the best active tile to destroy and replace with a sentinel.
