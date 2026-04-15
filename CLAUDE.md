@@ -4,24 +4,24 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Cambridge Battlecode (cambc) competition project. Bots are written in Python and use the `cambc` library which provides a `Controller` API for unit control. Each unit gets its own `Player` instance; the engine calls `Player.run(ct: Controller)` once per round. Only Python standard library is available -- no external packages. **WORK IN VERSION 10** (botv10).
+Cambridge Battlecode (cambc) competition project. Bots are written in Python and use the `cambc` library which provides a `Controller` API for unit control. Each unit gets its own `Player` instance; the engine calls `Player.run(ct: Controller)` once per round. Only Python standard library is available -- no external packages. **WORK IN VERSION 11** (botv11). Do NOT modify botv10 or any earlier versions.
 
 ## Key Commands
 
 ```bash
 # Run a local match (bot dirs are under bots/)
-cambc run bots/botv7 bots/starter maps/default_small1.map26
-cambc run bots/botv7 bots/starter --map-random    # random map
-cambc run bots/botv7 bots/starter --watch          # auto-open visualizer after
+cambc run bots/botv11 bots/starter maps/default_small1.map26
+cambc run bots/botv11 bots/starter --map-random    # random map
+cambc run bots/botv11 bots/starter --watch          # auto-open visualizer after
 
 # Test with enforced time limits (2ms/unit/round) -- local runner does NOT enforce time
-cambc test-run bots/botv7 bots/starter maps/default_small1.map26
+cambc test-run bots/botv11 bots/starter maps/default_small1.map26
 
 # Watch a replay
 cambc watch replay.replay26
 
 # Submit bot to platform
-cambc submit bots/botv7
+cambc submit bots/botv11
 
 # Check ladder / team status
 cambc ladder
@@ -42,7 +42,11 @@ def dbg(*args):
 ## Architecture
 
 - **`bots/`** -- Each subdirectory is a self-contained bot. A bot must have a `main.py` with a `Player` class exposing `def run(self, ct: Controller) -> None`.
-- **`bots/botv7/`** -- **Latest bot** (~3500 lines across 16 files). Iteration on v6 mixin architecture. See "Bot Architecture (v6)" below.
+- **`bots/botv11/`** -- **Latest bot** (~8620 lines across 24 files). Active development version. Iteration on v10 mixin architecture with new roles (conveyor attack, attack follower, launcher, offensive defense, flow measure).
+- **`bots/botv10/`** -- Previous version. Do NOT modify.
+- **`bots/botv9/`** -- Older version.
+- **`bots/botv8/`** -- Older version.
+- **`bots/botv7/`** -- (~3500 lines across 16 files). Iteration on v6 mixin architecture. See "Bot Architecture (v6)" below.
 - **`bots/botv6/`** -- (~6300 lines across 16 files). Mixin-based modular refactor of botv5.2.
 - **`bots/botv5.2/`** -- (~2925 lines). Refined axionite delivery, marker re-placement.
 - **`bots/botv5.1/`** -- (~2181 lines). Leader attacker, gunner placement.
