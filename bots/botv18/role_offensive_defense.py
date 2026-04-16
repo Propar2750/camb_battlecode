@@ -11,6 +11,7 @@ from cambc import Controller, Direction, EntityType, Position
 
 from constants import (
     DIRECTIONS, E_CORE, E_HARVESTER, E_FOUNDRY, E_BARRIER, E_NONE,
+    E_SENTINEL, E_GUNNER, E_BREACH, E_LAUNCHER,
     ENEMY_OFFSET, _ENEMY_PASSABLE, _ENEMY_MARKER,
 )
 
@@ -49,6 +50,15 @@ _RESTORE_COST_FNS = {
 
 _ENEMY_TURRET_ETYPES = frozenset((
     EntityType.GUNNER, EntityType.SENTINEL, EntityType.BREACH,
+))
+
+_FRIENDLY_TURRET_ETYPES = frozenset((
+    EntityType.SENTINEL, EntityType.GUNNER,
+    EntityType.BREACH, EntityType.LAUNCHER,
+))
+
+_FRIENDLY_TURRET_CODES = frozenset((
+    E_SENTINEL, E_GUNNER, E_BREACH, E_LAUNCHER,
 ))
 
 _SENTINEL_RANGE_SQ = 32
@@ -162,8 +172,12 @@ class OffensiveDefenseMixin:
         for tile in active:
             out = conv_forward.get(tile)
             if out is not None and out not in active:
-                if entity_map.get(out, 0) not in _UNBUILDABLE_ENTITIES:
-                    feed_targets.add(out)
+                ecode = entity_map.get(out, 0)
+                if ecode in _UNBUILDABLE_ENTITIES:
+                    continue
+                if ecode in _FRIENDLY_TURRET_CODES:
+                    continue
+                feed_targets.add(out)
         active.update(feed_targets)
 
         # Exclude the 3x3 core tiles — conveyors feed into core but we can't build there
@@ -333,6 +347,9 @@ class OffensiveDefenseMixin:
                     ecode = self.entity_map.get((tx, ty), 0)
                     if ecode > ENEMY_OFFSET:
                         continue
+                    # Skip tiles with friendly turrets — don't destroy our own
+                    if ecode in _FRIENDLY_TURRET_CODES:
+                        continue
                     ucode = self.temp_entity_map.get((tx, ty), 0)
                     if ucode > ENEMY_OFFSET:
                         continue
@@ -395,6 +412,9 @@ class OffensiveDefenseMixin:
                     # Skip tiles occupied by enemies (buildings or units)
                     ecode = self.entity_map.get((tx, ty), 0)
                     if ecode > ENEMY_OFFSET:
+                        continue
+                    # Skip tiles with friendly turrets — don't destroy our own
+                    if ecode in _FRIENDLY_TURRET_CODES:
                         continue
                     ucode = self.temp_entity_map.get((tx, ty), 0)
                     if ucode > ENEMY_OFFSET:
@@ -600,6 +620,11 @@ class OffensiveDefenseMixin:
             bid = ct.get_tile_building_id(target_pos)
             if bid is not None and self._odef_destroyed_info is None:
                 etype = ct.get_entity_type(bid)
+                # Don't destroy a friendly turret to place another turret —
+                # retarget to a different active tile.
+                if etype in _FRIENDLY_TURRET_ETYPES:
+                    self._odef_phase = None
+                    return None
                 if etype == EntityType.BRIDGE:
                     bridge_target = ct.get_bridge_target(bid)
                     self._odef_destroyed_info = (
@@ -765,6 +790,11 @@ class OffensiveDefenseMixin:
             bid = ct.get_tile_building_id(target_pos)
             if bid is not None and self._odef_destroyed_info is None:
                 etype = ct.get_entity_type(bid)
+                # Don't destroy a friendly turret to place another turret —
+                # retarget to a different active tile.
+                if etype in _FRIENDLY_TURRET_ETYPES:
+                    self._odef_phase = None
+                    return None
                 if etype == EntityType.BRIDGE:
                     bridge_target = ct.get_bridge_target(bid)
                     self._odef_destroyed_info = (
