@@ -363,10 +363,20 @@ class AttackFollowerMixin:
             self._astar_saved = None
             wx, wy = waypoints[self._afol_circle_idx]
 
-        self._afol_move_toward(ct, wx, wy)
+        result = self._afol_move_toward(ct, wx, wy)
+        if result is None:
+            # Waypoint unreachable from current position — advance to next waypoint
+            self._afol_circle_idx = (self._afol_circle_idx + 1) % len(waypoints)
+            self._astar_saved = None
 
     def _afol_move_toward(self, ct: Controller, gx, gy):
-        """Move toward (gx, gy) using A* with intermediate waypoints. Build roads to keep pace."""
+        """Move toward (gx, gy) using A* with intermediate waypoints. Build roads to keep pace.
+
+        Returns:
+            True  — stepped (or attempted to step) toward the goal
+            False — A* budget exhausted, will resume next round
+            None  — A* truly failed (unreachable); caller should retarget
+        """
         self._debug_goal = (gx, gy)
         pos = ct.get_position()
         px, py = pos.x, pos.y
@@ -376,8 +386,10 @@ class AttackFollowerMixin:
         nxt = self._astar_harness(px, py, gx, gy,
                                   self.terrain_map, self.entity_map,
                                   map_w, map_h, self.temp_entity_map)
-        if nxt is None or nxt is False:
-            return
+        if nxt is False:
+            return False
+        if nxt is None:
+            return None
         nx, ny = nxt
         move_pos = Position(nx, ny)
         move_dir = pos.direction_to(move_pos)
@@ -386,6 +398,7 @@ class AttackFollowerMixin:
             ct.build_road(move_pos)
         if ct.can_move(move_dir):
             ct.move(move_dir)
+        return True
 
     # ------------------------------------------------------------------
     # Phase 3: Ambush — pick best barrier target and navigate to it
@@ -415,6 +428,8 @@ class AttackFollowerMixin:
 
         for tx, ty in ring_tiles:
             if tx < 0 or tx >= map_w or ty < 0 or ty >= map_h:
+                continue
+            if (tx, ty) in self.unreachable_tiles:
                 continue
             if t_get((tx, ty), 0) in _IMPASSABLE_TERRAIN:
                 continue
@@ -527,6 +542,8 @@ class AttackFollowerMixin:
             self._afol_ambush_build_type = None
             self._astar_saved = None
         elif result is None:
+            if self._afol_ambush_target is not None:
+                self.unreachable_tiles.add(self._afol_ambush_target)
             self._afol_ambush_destroying = False
             self._afol_ambush_target = None
             self._afol_ambush_build_type = None
@@ -694,6 +711,8 @@ class AttackFollowerMixin:
                     continue
                 if (nx, ny) in no_build:
                     continue
+                if (nx, ny) in self.unreachable_tiles:
+                    continue
                 # Skip tiles occupied by other bots (but allow our own position)
                 if self.temp_entity_map.get((nx, ny), 0) != 0:
                     if not (nx == px and ny == py):
@@ -855,6 +874,7 @@ class AttackFollowerMixin:
                 self._afol_launcher_locked = False
             elif result is None:
                 print(f"SUPPORT: launcher target ({atx},{aty}) unreachable", file=sys.stderr)
+                self.unreachable_tiles.add((atx, aty))
                 self._afol_launcher_target = None
                 self._afol_launcher_locked = False
             return
