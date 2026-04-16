@@ -127,6 +127,11 @@ class Player(
         self._conv_stuck_count = 0    # rounds with no path found in conveyor mode
         self._bad_merge_edges = set() # rejected (from_x, from_y, merge_x, merge_y) approach edges
         self._walk_waypoint = None    # (x, y) walk target after building a bridge
+        self._walk_phase = None           # None | "walk" | "retreat" | "destroy" | "place_sentinel"
+        self._bridge_retreat_pos = None   # (x, y) bridge tile to fall back to on walk failure
+        self._walk_stuck_pos = None       # last (px, py) seen during walk/retreat
+        self._walk_stuck_count = 0        # rounds at same _walk_stuck_pos
+        self._walk_sentinel_stepoff = None  # (x, y) bot position when entering sentinel phase
         self._ca_sentinel_target = None  # (x, y) pending sentinel placement for conveyor attack
         self._ca_guardian = False        # True after sentinel placed, enters heal patrol
         self._ca_heal_target = None      # (x, y) current heal target in guardian mode

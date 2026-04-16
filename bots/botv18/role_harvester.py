@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from cambc import Controller, EntityType, Position
 
 from constants import (
+    DIRECTIONS,
     _CARDINAL_DELTAS, _DELTA_TO_DIRECTION, _CONV_IMPASSABLE,
     _ENEMY_IMPASSABLE_BUILDINGS,
     EDGE_CONVEYOR, EDGE_BRIDGE,
@@ -49,6 +50,11 @@ class HarvesterMixin:
     _my_chain_tiles: set
     _conv_stuck_count: int
     _walk_waypoint: Optional[tuple]
+    _walk_phase: Optional[str]
+    _bridge_retreat_pos: Optional[tuple]
+    _walk_stuck_pos: Optional[tuple]
+    _walk_stuck_count: int
+    _walk_sentinel_stepoff: Optional[tuple]
     _harvester_pos: Optional[tuple]
     _conv_start_tile: Optional[tuple]
     unreachable_tiles: set
@@ -79,6 +85,11 @@ class HarvesterMixin:
         # _bad_merge_edges is cleared when a NEW harvester chain starts (lines 238, 262).
         self._my_bridge_tiles = set()
         self._walk_waypoint = None
+        self._walk_phase = None
+        self._bridge_retreat_pos = None
+        self._walk_stuck_pos = None
+        self._walk_stuck_count = 0
+        self._walk_sentinel_stepoff = None
         self._harvester_pos = None
         self._conv_start_tile = None
         self._recalc_goal = True
@@ -652,18 +663,55 @@ class HarvesterMixin:
         return True
 
     def _conv_walk_to_waypoint(self, ct, pos, px, py, map_w, map_h):
-        """Walk to bridge target waypoint. Returns True if this phase is active."""
-        if self._walk_waypoint is None:
+        """Walk to bridge target waypoint, with retreat+sentinel fallback on failure.
+
+        Phases (stored in self._walk_phase):
+          "walk"           — walking toward _walk_waypoint (bridge target).
+          "retreat"        — walk failed; walking back to _bridge_retreat_pos.
+          "destroy"        — at bridge tile; destroy the bridge.
+          "place_sentinel" — bridge destroyed; place sentinel at retreat tile.
+        Returns True if any phase is active (caller should return without building)."""
+        if self._walk_phase is None:
             return False
-        wx, wy = self._walk_waypoint
-        if px == wx and py == wy:
-            self._walk_waypoint = None
-            return False
-        nxt = self._astar_harness(px, py, wx, wy,
-                                  self.terrain_map, self.entity_map,
-                                  map_w, map_h, self.temp_entity_map,
-                                  strict_goal=True)
-        if nxt and nxt is not False:
+
+        # --- Phase "walk": walking to bridge target ---
+        if self._walk_phase == "walk":
+            if self._walk_waypoint is None:
+                # Defensive: phase is "walk" but no waypoint — clean up.
+                self._walk_phase = None
+                return False
+            wx, wy = self._walk_waypoint
+            if px == wx and py == wy:
+                # Arrived — resume conveyor building this same round.
+                self._walk_phase = None
+                self._walk_waypoint = None
+                self._bridge_retreat_pos = None
+                self._walk_stuck_pos = None
+                self._walk_stuck_count = 0
+                return False
+
+            # Stuck tracking
+            if self._walk_stuck_pos == (px, py):
+                self._walk_stuck_count += 1
+            else:
+                self._walk_stuck_pos = (px, py)
+                self._walk_stuck_count = 0
+
+            nxt = self._astar_harness(px, py, wx, wy,
+                                      self.terrain_map, self.entity_map,
+                                      map_w, map_h, self.temp_entity_map,
+                                      strict_goal=True)
+            if nxt is False:
+                return True  # A* still computing
+            if nxt is None or self._walk_stuck_count >= 8:
+                # Walk failed — begin retreat to the bridge we just built.
+                self._walk_phase = "retreat"
+                self._walk_waypoint = None
+                self._walk_stuck_pos = None
+                self._walk_stuck_count = 0
+                self._invalidate_path_cache()
+                return True
+            # tuple — build road + move toward waypoint
             move_pos = Position(nxt[0], nxt[1])
             move_dir = pos.direction_to(move_pos)
             road_ti, _ = ct.get_road_cost()
@@ -671,9 +719,98 @@ class HarvesterMixin:
                 ct.build_road(move_pos)
             if ct.can_move(move_dir):
                 ct.move(move_dir)
-        elif nxt is None:
-            self._invalidate_path_cache()
-            self._walk_waypoint = None
+            return True
+
+        # --- Phase "retreat": walking back to bridge tile ---
+        if self._walk_phase == "retreat":
+            if self._bridge_retreat_pos is None:
+                self._reset_conveyor_state()
+                return True
+            bx, by = self._bridge_retreat_pos
+            if (px - bx) ** 2 + (py - by) ** 2 <= 2:
+                # Within action range of bridge — switch to destroy phase.
+                self._walk_phase = "destroy"
+                self._walk_stuck_pos = None
+                self._walk_stuck_count = 0
+                return True
+
+            # Stuck tracking
+            if self._walk_stuck_pos == (px, py):
+                self._walk_stuck_count += 1
+            else:
+                self._walk_stuck_pos = (px, py)
+                self._walk_stuck_count = 0
+            if self._walk_stuck_count >= 8:
+                self._reset_conveyor_state()
+                return True
+
+            nxt = self._astar_harness(px, py, bx, by,
+                                      self.terrain_map, self.entity_map,
+                                      map_w, map_h, self.temp_entity_map,
+                                      strict_goal=True)
+            if nxt is False:
+                return True
+            if nxt is None:
+                # Fallback-of-fallback: give up on the sentinel, clean chain state.
+                self._reset_conveyor_state()
+                return True
+            move_pos = Position(nxt[0], nxt[1])
+            move_dir = pos.direction_to(move_pos)
+            road_ti, _ = ct.get_road_cost()
+            if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
+                ct.build_road(move_pos)
+            if ct.can_move(move_dir):
+                ct.move(move_dir)
+            return True
+
+        # --- Phase "destroy": destroy the bridge ---
+        if self._walk_phase == "destroy":
+            if self._bridge_retreat_pos is None:
+                self._reset_conveyor_state()
+                return True
+            bx, by = self._bridge_retreat_pos
+            bridge_pos = Position(bx, by)
+            ent = self.entity_map.get((bx, by), E_NONE)
+            if ent == E_BRIDGE and ct.can_destroy(bridge_pos):
+                ct.destroy(bridge_pos)
+                self._my_bridge_tiles.discard((bx, by))
+                self._walk_sentinel_stepoff = (bx, by)
+                self._walk_phase = "place_sentinel"
+            elif ent != E_BRIDGE:
+                # Bridge already gone (destroyed by enemy, merged, etc.) — still try
+                # to place a sentinel on that tile.
+                self._walk_sentinel_stepoff = (bx, by)
+                self._walk_phase = "place_sentinel"
+            return True
+
+        # --- Phase "place_sentinel": build sentinel on the former bridge tile ---
+        if self._walk_phase == "place_sentinel":
+            if self._walk_sentinel_stepoff is None:
+                self._reset_conveyor_state()
+                return True
+            sentinel_ti, _ = ct.get_sentinel_cost()
+            if ct.get_action_cooldown() != 0 or not self._check_ti_reserve(ct, sentinel_ti):
+                return True
+            sx, sy = self._walk_sentinel_stepoff
+            sentinel_pos = Position(sx, sy)
+            sdir = self._ra_pick_sentinel_dir_validated(ct, sx, sy)
+            if (px, py) == (sx, sy):
+                # Standing on the tile — step off then build.
+                for d in DIRECTIONS:
+                    if ct.can_move(d):
+                        ct.move(d)
+                        if ct.can_build_sentinel(sentinel_pos, sdir):
+                            ct.build_sentinel(sentinel_pos, sdir)
+                            self._reset_conveyor_state()
+                        return True
+                return True  # couldn't step off; retry next round
+            if ct.can_build_sentinel(sentinel_pos, sdir):
+                ct.build_sentinel(sentinel_pos, sdir)
+                self._reset_conveyor_state()
+            return True
+
+        # Unknown phase — defensive reset.
+        self._reset_conveyor_state()
         return True
 
     # ------------------------------------------------------------------
@@ -798,6 +935,10 @@ class HarvesterMixin:
                 self._reset_conveyor_state()
                 return
             self._walk_waypoint = (target_x, target_y)
+            self._bridge_retreat_pos = (bridge_x, bridge_y)
+            self._walk_phase = "walk"
+            self._walk_stuck_pos = None
+            self._walk_stuck_count = 0
         else:
             # Check if resource shortage — wait for resources
             bridge_ti, bridge_ax = ct.get_bridge_cost()
