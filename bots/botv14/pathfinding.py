@@ -14,10 +14,9 @@ from constants import (
     CONV_COST_ORE_TI, CONV_COST_ORE_AX, CONV_COST_BRIDGE,
     CONV_COST_MERGE_PENALTY, CONV_COST_ENEMY_CONV,
     CONV_COST_ENEMY_BRIDGE, CONV_COST_ENEMY_ARMOURED,
-    CONV_COST_FRIENDLY_BARRIER,
     T_UNKNOWN, T_WALL, T_ORE_TI, T_ORE_AX,
     E_NONE, E_CORE, E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR,
-    E_BRIDGE, E_HARVESTER, E_FOUNDRY, E_ROAD, E_BARRIER,
+    E_BRIDGE, E_HARVESTER, E_FOUNDRY, E_ROAD,
     ENEMY_OFFSET,
 )
 
@@ -110,6 +109,7 @@ def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h,
         if cg is None or f > cg + max(abs(gx - cx), abs(gy - cy)):
             continue  # stale heap entry
 
+        ng = cg + 1
         for dx, dy in deltas:
             nx, ny = cx + dx, cy + dy
             if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
@@ -117,10 +117,8 @@ def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h,
             key = (nx, ny)
             if t_get(key, 0) in impass_t:
                 continue
-            e = e_get(key, 0)
-            if e in impass_e:
+            if e_get(key, 0) in impass_e:
                 continue
-            ng = cg + 1
             if te_get is not None and te_get(key, 0) in impass_e:
                 if nx != gx or ny != gy:
                     continue
@@ -162,7 +160,7 @@ def _get_core_adjacent_goals(cx, cy, terrain_map, entity_map, map_w, map_h, forb
             if t == T_WALL:
                 continue
             e = entity_map.get((nx, ny), E_NONE)
-            if e in _CONV_IMPASSABLE or e == E_BARRIER:
+            if e in _CONV_IMPASSABLE:
                 continue
             goals.add((nx, ny))
     return goals
@@ -220,8 +218,6 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
             return -1
         # Check entities BEFORE ore terrain — a harvester/foundry on ore is impassable
         e = e_get((nx, ny), E_NONE)
-        if e == E_BARRIER:
-            return CONV_COST_FRIENDLY_BARRIER
         if e in impass:
             return -1
         if e == E_CONVEYOR + ENEMY_OFFSET or e == E_SPLITTER + ENEMY_OFFSET:

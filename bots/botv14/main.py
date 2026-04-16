@@ -104,7 +104,6 @@ class Player(
         self.init_dir = (0, 0)        # exploration direction (away from core at spawn)
         self.forbidden_tiles = set()  # tiles we must never build on (e.g., bulletin tile)
         self.unreachable_tiles = set()  # tiles A* failed to reach — skipped in goal selection
-        self._barrier_rebuild_tile = None  # (x, y) tile where we destroyed a barrier and need to rebuild
         self._visited_tiles = set()   # tiles bot has been on, prevents intermediate oscillation
         self.goal = None              # (x, y) current navigation target
         self._debug_goal = None       # (x, y) set by any role for debug line drawing
