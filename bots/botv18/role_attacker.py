@@ -33,14 +33,15 @@ class AttackerMixin:
     _intermediate_goal: Optional[tuple]
     enemy_core_pos: Optional[tuple]
     _atk_phase: str
-    _atk_travel_goal: Optional[tuple]
     _atk_target: Optional[tuple]
     _atk_destroyed: bool
     _atk_stepoff_pos: Optional[tuple]
     _atk_protected_tiles: set
 
-    def _attacker_move_toward(self, ct: Controller, gx, gy):
-        """Move toward (gx, gy) using A* with intermediate waypoints."""
+    def _attacker_move_toward(self, ct: Controller, gx, gy, target_is_e_core=False):
+        """Move toward (gx, gy) using A* with intermediate waypoints. When
+        target_is_e_core=True, the harness picks the staging tile from the
+        dist² ∈ (2, 25] band around enemy_core_pos and (gx, gy) is ignored."""
         self._debug_goal = (gx, gy)
         pos = ct.get_position()
         px, py = pos.x, pos.y
@@ -50,7 +51,8 @@ class AttackerMixin:
 
         nxt = self._astar_harness(px, py, gx, gy,
                                   self.terrain_map, self.entity_map,
-                                  map_w, map_h, self.temp_entity_map)
+                                  map_w, map_h, self.temp_entity_map,
+                                  target_is_e_core=target_is_e_core)
         if nxt is False:
             #print(f"ATK [R{rnd}] move_toward ({gx},{gy}): A* budget exhausted, waiting", file=sys.stderr)
             return
@@ -115,44 +117,6 @@ class AttackerMixin:
 
         if best_pos is not None and ct.can_heal(best_pos):
             ct.heal(best_pos)
-
-    def _find_attacker_goal(self, ct: Controller, px, py):
-        """Find a passable tile just outside the 9 core tiles (core + 8 adjacent).
-        Never targets the 9 core tiles (dist² <= 2 from core centre).
-        Picks the closest passable tile to the core outside that zone,
-        breaking ties by distance to the attacker."""
-        ecx, ecy = self.enemy_core_pos
-        map_w = ct.get_map_width()
-        map_h = ct.get_map_height()
-        impass_t = _IMPASSABLE_TERRAIN
-        impass_e = _IMPASSABLE_ENTITIES
-        t_get = self.terrain_map.get
-        e_get = self.entity_map.get
-
-        best = None
-        best_core_dist = float('inf')
-        best_atk_dist = float('inf')
-        for dx in range(-5, 6):
-            for dy in range(-5, 6):
-                core_dist = dx * dx + dy * dy
-                # Skip the 9 core tiles (dist² <= 2) and tiles too far out
-                if core_dist <= 2 or core_dist > 25:
-                    continue
-                nx, ny = ecx + dx, ecy + dy
-                if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
-                    continue
-                key = (nx, ny)
-                if t_get(key, 0) in impass_t:
-                    continue
-                if e_get(key, 0) in impass_e:
-                    continue
-                atk_dist = (px - nx) ** 2 + (py - ny) ** 2
-                if core_dist < best_core_dist or (core_dist == best_core_dist and atk_dist < best_atk_dist):
-                    best_core_dist = core_dist
-                    best_atk_dist = atk_dist
-                    best = (nx, ny)
-        #print(f"ATK _find_attacker_goal from ({px},{py}) enemy_core=({ecx},{ecy}) -> {best} (core_dist²={best_core_dist})", file=sys.stderr)
-        return best
 
     def _attacker_reach_conveyor(self, ct: Controller, px, py, ecx, ecy):
         """Find and pathfind to the nearest enemy conveyor/bridge feeding the core."""
@@ -415,40 +379,15 @@ class AttackerMixin:
         if self._atk_phase == "travel":
             dist_sq = (px - ecx) ** 2 + (py - ecy) ** 2
             if dist_sq <= ATTACKER_CORE_ARRIVAL_DIST_SQ:
-                #print(f"ATK [R{rnd}] ARRIVED near enemy core (dist²={dist_sq}) -> phase=attack", file=sys.stderr)
                 self._atk_phase = "attack"
                 self._intermediate_goal = None
                 self._astar_saved = None
             else:
-                # Find a passable tile just outside the 9 core tiles
-                if self._atk_travel_goal is None:
-                    self._atk_travel_goal = self._find_attacker_goal(ct, px, py)
-                    #print(f"ATK [R{rnd}] computed travel_goal={self._atk_travel_goal}", file=sys.stderr)
-                if self._atk_travel_goal:
-                    gx, gy = self._atk_travel_goal
-                    # If bot arrived at goal, or goal turned out impassable, recompute
-                    if px == gx and py == gy:
-                        #print(f"ATK [R{rnd}] ON travel_goal ({gx},{gy}), clearing for recompute", file=sys.stderr)
-                        self._atk_travel_goal = None
-                    elif (self.terrain_map.get((gx, gy), 0) in _IMPASSABLE_TERRAIN
-                          or self.entity_map.get((gx, gy), 0) in _IMPASSABLE_ENTITIES):
-                        #print(f"ATK [R{rnd}] travel_goal ({gx},{gy}) became impassable (t={self.terrain_map.get((gx,gy),0)} e={self.entity_map.get((gx,gy),0)}), clearing", file=sys.stderr)
-                        self._atk_travel_goal = None
-                        self._astar_saved = None
-                    else:
-                        # Pause 2 turns every 5 steps so followers can catch up
-                        cycle = self._atk_travel_steps % 7  # 5 move + 2 wait
-                        if cycle >= 5:
-                            self._atk_travel_steps += 1
-                            #print(f"ATK [R{rnd}] waiting for followers (step {self._atk_travel_steps})", file=sys.stderr)
-                        else:
-                            #print(f"ATK [R{rnd}] traveling to ({gx},{gy}), dist²={dist_sq}", file=sys.stderr)
-                            self._attacker_move_toward(ct, gx, gy)
-                            self._atk_travel_steps += 1
-                else:
-                    # No known passable tile yet — path toward core area to gain vision
-                    #print(f"ATK [R{rnd}] no travel_goal, moving directly toward enemy core ({ecx},{ecy})", file=sys.stderr)
-                    self._attacker_move_toward(ct, ecx, ecy)
+                # Pause 2 turns every 5 steps so followers can catch up
+                cycle = self._atk_travel_steps % 7  # 5 move + 2 wait
+                if cycle < 5:
+                    self._attacker_move_toward(ct, 0, 0, target_is_e_core=True)
+                self._atk_travel_steps += 1
                 return
 
         # --- REACHING CONVEYOR phase ---

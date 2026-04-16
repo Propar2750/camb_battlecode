@@ -21,6 +21,7 @@ class NavigationMixin:
     _visited_tiles: set
     _intermediate_goal: Optional[tuple]
     _astar_saved: Optional[tuple]
+    enemy_core_pos: Optional[tuple]
 
     def _validate_goal(self, x, y, terrain_map, entity_map, map_w, map_h):
         """Check if (x, y) is a valid goal: not in unreachable_tiles and not
@@ -93,9 +94,61 @@ class NavigationMixin:
             return None
         return None
 
-    def _astar_harness(self, sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_entity_map=None, strict_goal=False):
+    def _pick_e_core_perimeter_tile(self, sx, sy, terrain_map, entity_map, map_w, map_h):
+        """Closest passable tile in the band dist² ∈ (2, 25] around self.enemy_core_pos
+        (just outside the 3x3 core box, out to dist 5). Ranks by core-distance first,
+        bot-distance second."""
+        if self.enemy_core_pos is None:
+            return None
+        ecx, ecy = self.enemy_core_pos
+        impass_t = _IMPASSABLE_TERRAIN
+        impass_e = _IMPASSABLE_ENTITIES
+        t_get = terrain_map.get
+        e_get = entity_map.get
+
+        best = None
+        best_core_d = None
+        best_bot_d = None
+        for dx in range(-5, 6):
+            for dy in range(-5, 6):
+                core_d = dx * dx + dy * dy
+                if core_d <= 2 or core_d > 25:
+                    continue
+                nx, ny = ecx + dx, ecy + dy
+                if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                    continue
+                if t_get((nx, ny), 0) in impass_t:
+                    continue
+                if e_get((nx, ny), 0) in impass_e:
+                    continue
+                bot_d = (sx - nx) * (sx - nx) + (sy - ny) * (sy - ny)
+                if (best_core_d is None
+                        or core_d < best_core_d
+                        or (core_d == best_core_d and bot_d < best_bot_d)):
+                    best_core_d = core_d
+                    best_bot_d = bot_d
+                    best = (nx, ny)
+        return best
+
+    def _astar_harness(self, sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h, temp_entity_map=None, strict_goal=False, target_is_e_core=False):
         """Wrapper around astar() with intermediate waypoint for long paths
-        and resumable A* across rounds."""
+        and resumable A* across rounds.
+
+        If target_is_e_core=True, the supplied (gx, gy) is ignored and the goal
+        is set to the closest passable tile just outside the 3x3 box around
+        self.enemy_core_pos. Returns None if no such tile exists yet."""
+        if target_is_e_core:
+            picked = self._pick_e_core_perimeter_tile(
+                sx, sy, terrain_map, entity_map, map_w, map_h)
+            if picked is None:
+                return None
+            pgx, pgy = picked
+            if self._astar_saved is not None:
+                _, _, s_gx, s_gy, _ = self._astar_saved
+                if (s_gx, s_gy) != (pgx, pgy):
+                    self._astar_saved = None
+            gx, gy = pgx, pgy
+
         # --- Priority 1: resume saved A* state if it matches current start ---
         if self._astar_saved is not None:
             s_sx, s_sy, s_gx, s_gy, s_state = self._astar_saved

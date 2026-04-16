@@ -164,7 +164,7 @@ class Player(
         # --- Attacker-only state ---
         self._atk_wait_turn = True        # True = skip first round so followers can identify us
         self._atk_phase = "travel"        # "travel" -> "attack" -> "attacking"
-        self._atk_travel_goal = None      # (x, y) passable tile near enemy core
+        self._atk_travel_goal = None      # (x, y) staging tile near enemy core (used by outer attacker)
         self._atk_target = None           # (x, y) enemy conveyor/bridge to reach
         self._atk_destroyed = False       # True once we destroyed the conveyor ourselves
         self._atk_stepoff_pos = None      # (x, y) tile we stepped off to after destroying
@@ -244,7 +244,6 @@ class Player(
         self._ob_blocked_tiles = set()     # (x, y) tiles we already placed barriers on
         self._ob_current_target = None     # (x, y) ore tile we're heading to
         self._ob_enemy_core = None         # (x, y) predicted enemy core position
-        self._ob_travel_goal = None        # (x, y) passable tile near enemy core
         self._ob_explore_target = None     # (x, y) nearest unexplored enemy tile
         self.num_ore_blockers_spawned = 0  # core spawn counter
 

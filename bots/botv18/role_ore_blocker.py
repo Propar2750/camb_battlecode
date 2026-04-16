@@ -108,33 +108,6 @@ class OreBlockerMixin:
                 return True
         return False
 
-    def _ob_find_travel_goal(self, ct, px, py):
-        """Find a passable tile just outside the 3x3 enemy core tiles."""
-        ecx, ecy = self._ob_enemy_core
-        w, h = ct.get_map_width(), ct.get_map_height()
-        best = None
-        best_core_dist = float('inf')
-        best_bot_dist = float('inf')
-        for dx in range(-5, 6):
-            for dy in range(-5, 6):
-                core_dist = dx * dx + dy * dy
-                if core_dist <= 2 or core_dist > 25:
-                    continue
-                nx, ny = ecx + dx, ecy + dy
-                if nx < 0 or nx >= w or ny < 0 or ny >= h:
-                    continue
-                if self.terrain_map.get((nx, ny), 0) in _IMPASSABLE_TERRAIN:
-                    continue
-                if self.entity_map.get((nx, ny), 0) in _IMPASSABLE_ENTITIES:
-                    continue
-                bot_dist = (px - nx) ** 2 + (py - ny) ** 2
-                if (core_dist < best_core_dist or
-                        (core_dist == best_core_dist and bot_dist < best_bot_dist)):
-                    best_core_dist = core_dist
-                    best_bot_dist = bot_dist
-                    best = (nx, ny)
-        return best
-
     # ------------------------------------------------------------------ #
     # Symmetry validation
     # ------------------------------------------------------------------ #
@@ -211,7 +184,6 @@ class OreBlockerMixin:
     def _ob_reset_nav(self):
         self._astar_saved = None
         self._intermediate_goal = None
-        self._ob_travel_goal = None
 
     # ------------------------------------------------------------------ #
     # Ore caching & mirroring
@@ -396,6 +368,11 @@ class OreBlockerMixin:
         self._ob_mirror_visible_terrain(ct)
         self._ob_validate_symmetry(ct)
         self._ob_rebuild_mirrored_targets(ct)
+        # Sync canonical enemy_core_pos with role belief so the harness's
+        # target_is_e_core picker uses _ob_enemy_core (which tracks the assumed
+        # symmetry; canonical may still be None pre-validation).
+        if self._ob_enemy_core is not None:
+            self.enemy_core_pos = self._ob_enemy_core
         #self._ob_draw_debug(ct)
 
         # --- Enemy core detection — any phase ---
@@ -485,33 +462,19 @@ class OreBlockerMixin:
                 #print(f"OB: enemy core confirmed at ({ecx},{ecy}), entering block_all", file=sys.stderr)
                 return
 
-            if self._ob_travel_goal is None:
-                self._ob_travel_goal = self._ob_find_travel_goal(ct, px, py)
+            # Symmetry already validated and bot is in the staging band (dist² ≤ 25
+            # from predicted enemy core) → handoff to block_all without waiting for
+            # actual core visibility. Mirrors the old "arrived at travel_goal AND
+            # sym_validated" branch.
+            dist_sq = (px - ecx) ** 2 + (py - ecy) ** 2
+            if self._ob_sym_validated and 2 < dist_sq <= 25:
+                self._ob_phase = "block_all"
+                self._ob_current_target = None
+                self._ob_reset_nav()
+                self._ob_rebuild_mirrored_targets(ct)
+                return
 
-            if self._ob_travel_goal is not None:
-                gx, gy = self._ob_travel_goal
-                if px == gx and py == gy:
-                    self._ob_travel_goal = None
-                    if self._ob_sym_validated or self._ob_check_enemy_core_visible(ct):
-                        self._ob_sym_validated = True
-                        self._ob_phase = "block_all"
-                        self._ob_current_target = None
-                        self._ob_reset_nav()
-                        self._ob_rebuild_mirrored_targets(ct)
-                        #print(f"OB: at enemy core area, entering block_all", file=sys.stderr)
-                    else:
-                        pass  #print(f"OB: at core area but no enemy core visible", file=sys.stderr)
-                    return
-                if (self.terrain_map.get((gx, gy), 0) in _IMPASSABLE_TERRAIN
-                        or self.entity_map.get((gx, gy), 0) in _IMPASSABLE_ENTITIES):
-                    self._ob_travel_goal = None
-                    self._astar_saved = None
-                    return
-                self._debug_goal = (gx, gy)
-                self._attacker_move_toward(ct, gx, gy)
-            else:
-                self._debug_goal = (ecx, ecy)
-                self._attacker_move_toward(ct, ecx, ecy)
+            self._attacker_move_toward(ct, 0, 0, target_is_e_core=True)
             return
 
         # ============================================================== #

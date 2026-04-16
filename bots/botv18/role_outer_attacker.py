@@ -8,8 +8,8 @@ Operates independently at ~6-7 tiles from enemy core.
 - Phase 2: break conveyors at dist² > 36 from core, place sentinels
 
 Reuses AttackerMixin helpers (_attacker_move_toward, _attacker_destroy_conveyor,
-_attacker_circle_enemy_core, _trace_upstream_chain, _trace_downstream_chain,
-_find_attacker_goal) since each unit is its own Player instance (no state collision).
+_attacker_circle_enemy_core, _trace_upstream_chain, _trace_downstream_chain)
+since each unit is its own Player instance (no state collision).
 """
 
 from __future__ import annotations
