@@ -31,6 +31,7 @@ from constants import (
     E_NONE, E_BARRIER, E_HARVESTER, E_BUILDER_BOT, E_CORE, ENEMY_OFFSET,
     _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
+    ROLE_RANDOM_ATTACK,
 )
 
 if TYPE_CHECKING:
@@ -620,7 +621,7 @@ class OreBlockerMixin:
             return
 
         # ============================================================== #
-        # Phase: done
+        # Phase: done — switch to random attacker role
         # ============================================================== #
         if self._ob_phase == "done":
             # New mirrored targets may appear from terrain mirroring each round
@@ -629,7 +630,22 @@ class OreBlockerMixin:
                 self._ob_current_target = target
                 self._ob_phase = "block_all"
                 self._ob_reset_nav()
-                #print(f"OB: new target {target} found, resuming block_all", file=sys.stderr)
+                return
+
+            # All enemy ore blocked — become a random attacker
+            self.role = ROLE_RANDOM_ATTACK
+            self._ra_midpoint = None
+            self._ra_phase = "travel_mid"
+            self._ra_move_count = 0
+            self._ra_current_target = None
+            self._ra_sentinel_dir = None
+            self._ra_conv_target = None
+            self._ra_conv_output_dir = None
+            self._ra_destroyed = False
+            self._ra_stepoff_pos = None
+            self._ra_walk_target = None
+            self._astar_saved = None
+            self._intermediate_goal = None
             return
 
     # ------------------------------------------------------------------ #
