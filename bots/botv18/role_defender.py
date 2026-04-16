@@ -5,7 +5,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from typing import Optional
+import random
+
 from cambc import Controller, Direction, Position
+
+from constants import DIRECTIONS
 
 
 class DefenderMixin:
@@ -89,6 +93,29 @@ class DefenderMixin:
 
         return best
 
+    def _defender_shuffle_step(self, ct: Controller, tx: int, ty: int):
+        """Step to a random passable tile adjacent to the heal target so the
+        defender isn't a stationary target while healing. Stays within
+        dist²≤2 of (tx, ty) so heal range is preserved for next round.
+        No-op if no passable in-range tile is available."""
+        pos = ct.get_position()
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        dirs = list(DIRECTIONS)
+        random.shuffle(dirs)
+        for d in dirs:
+            adj = pos.add(d)
+            nx, ny = adj.x, adj.y
+            if not (0 <= nx < map_w and 0 <= ny < map_h):
+                continue
+            if (nx - tx) ** 2 + (ny - ty) ** 2 > 2:
+                continue
+            if ct.can_build_road(adj):
+                ct.build_road(adj)
+            if ct.can_move(d):
+                ct.move(d)
+                return
+
     def _defender_walk_toward(self, ct: Controller, tx: int, ty: int):
         """Walk toward (tx, ty) using A*, building roads as needed.
         Falls back to direction_to if A* can't find a path."""
@@ -131,6 +158,7 @@ class DefenderMixin:
             target_pos = Position(tx, ty)
             if ct.can_heal(target_pos):
                 ct.heal(target_pos)
+                self._defender_shuffle_step(ct, tx, ty)
                 return
             # Target fully healed or gone — clear and rescan
             self._def_phase = None
@@ -156,6 +184,7 @@ class DefenderMixin:
                     self._def_phase = "heal"
                     if ct.can_heal(target_pos):
                         ct.heal(target_pos)
+                    self._defender_shuffle_step(ct, tx, ty)
                     return
                 else:
                     self._defender_walk_toward(ct, tx, ty)
@@ -179,6 +208,7 @@ class DefenderMixin:
                 target_pos = Position(dx, dy)
                 if ct.can_heal(target_pos):
                     ct.heal(target_pos)
+                self._defender_shuffle_step(ct, dx, dy)
             else:
                 self._def_phase = "heal_walk"
                 self._defender_walk_toward(ct, dx, dy)
