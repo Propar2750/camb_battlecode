@@ -13,6 +13,7 @@ from constants import (
     ENEMY_OFFSET,
     CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES,
     CONV_ATTACK_STOP_DIST_SQ,
+    ROLE_HARVESTER,
 )
 from pathfinding import conveyor_astar
 
@@ -129,7 +130,8 @@ class ConveyorAttackMixin:
             result = self._execute_build(ct, "sentinel", sx, sy, build_dir=sentinel_dir)
             if result is True:
                 self._ca_sentinel_target = None
-                self._ca_guardian = True
+                self._reset_conveyor_state()
+                self.role = ROLE_HARVESTER
             elif result is None:
                 self._ca_sentinel_target = None  # unreachable, give up
             return
