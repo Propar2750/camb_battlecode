@@ -169,14 +169,26 @@ class HarvesterMixin:
     def _barrier_build_ore(self, ct: Controller, pos, px, py, ore_x, ore_y):
         """Shared helper: destroy road on ore and build harvester.
         Bot must be cardinally or diagonally adjacent (dist² ≤ 2).
-        Returns True if still working, False on success."""
+        Returns False on success, True if still working, None if failed (abort)."""
         ore_pos = Position(ore_x, ore_y)
         ent_ore = self.entity_map.get((ore_x, ore_y), E_NONE)
 
+        # Friendly harvester already placed by another bot — abort
+        if ent_ore == E_HARVESTER:
+            return None
+        # Another builder bot on ore — wait
+        if self.temp_entity_map.get((ore_x, ore_y), E_NONE) == E_BUILDER_BOT:
+            return True
+        # Enemy building on ore — attack it
         if ent_ore >= ENEMY_OFFSET and ent_ore != E_MARKER + ENEMY_OFFSET:
             if ct.can_fire(ore_pos):
                 ct.fire(ore_pos)
             return True
+        # Friendly conveyor/bridge/other non-destroyable building — abort
+        if ent_ore != E_NONE and ent_ore != E_ROAD and ent_ore != E_BARRIER \
+                and ent_ore != E_MARKER + ENEMY_OFFSET:
+            return None
+        # Destroy friendly road/barrier on ore
         if ent_ore == E_ROAD or ent_ore == E_BARRIER:
             if ct.can_destroy(ore_pos):
                 ct.destroy(ore_pos)
@@ -215,15 +227,30 @@ class HarvesterMixin:
                     return True
             return True  # no barrier to break, wait
 
-        # Off ore — build harvester with conveyor mode (old flow)
-        if not self._barrier_build_ore(ct, pos, px, py, ore_x, ore_y):
+        # Off ore — build harvester
+        result = self._barrier_build_ore(ct, pos, px, py, ore_x, ore_y)
+        if result is None:
+            # Ore blocked (another bot placed harvester, etc.) — abort
+            self._barrier_phase = False
+            self.unreachable_tiles.add((ore_x, ore_y))
+            self._reset_conveyor_state()
+            return True
+        if result is False:
+            self._barrier_phase = False
+            # Check auto-merge after placing harvester
+            for ddx, ddy in _CARDINAL_DELTAS:
+                ax, ay = ore_x + ddx, ore_y + ddy
+                adj_ent = self.entity_map.get((ax, ay), E_NONE)
+                if adj_ent in (E_CONVEYOR, E_BRIDGE):
+                    self._reset_conveyor_state()
+                    return True
+            # No auto-merge — enter conveyor mode
             self._conveyor_mode = True
             self._harvester_pos = (ore_x, ore_y)
             self._conv_start_tile = None
             self._my_chain_tiles = set()
             self._bad_merge_edges = set()
             self._my_bridge_tiles = set()
-            self._barrier_phase = False
         return True
 
     def _run_barrier_phase(self, ct: Controller) -> bool:
@@ -252,6 +279,23 @@ class HarvesterMixin:
 
             ore_pos = Position(ore_x, ore_y)
             ent_ore = self.entity_map.get((ore_x, ore_y), E_NONE)
+
+            # Re-validate: another bot placed harvester → abort
+            if ent_ore == E_HARVESTER:
+                self._barrier_phase = False
+                self.unreachable_tiles.add((ore_x, ore_y))
+                self._recalc_goal = True
+                return True
+            # Another builder bot on ore → wait
+            if self.temp_entity_map.get((ore_x, ore_y), E_NONE) == E_BUILDER_BOT:
+                return True
+            # Friendly conveyor/bridge/other blocking → abort
+            if ent_ore not in (E_NONE, E_ROAD, E_BARRIER) \
+                    and ent_ore < ENEMY_OFFSET and ent_ore != E_MARKER + ENEMY_OFFSET:
+                self._barrier_phase = False
+                self.unreachable_tiles.add((ore_x, ore_y))
+                self._recalc_goal = True
+                return True
 
             if ent_ore >= ENEMY_OFFSET and ent_ore != E_MARKER + ENEMY_OFFSET:
                 if ct.can_fire(ore_pos):
@@ -336,6 +380,15 @@ class HarvesterMixin:
                         ore_x, ore_y, cx, cy, map_w, map_h, 10, 10)
                     use_goals = int_goals if int_goals else goals
 
+                    # If open cardinals exist, forbid adjacent barrier tiles
+                    # so A* doesn't route through them unnecessarily
+                    conv_forbidden = set(self.forbidden_tiles)
+                    if not all_blocked:
+                        for ddx, ddy in _CARDINAL_DELTAS:
+                            bx, by = ore_x + ddx, ore_y + ddy
+                            if self.entity_map.get((bx, by), E_NONE) == E_BARRIER:
+                                conv_forbidden.add((bx, by))
+
                     conv_saved = None
                     if self._conv_astar_saved is not None:
                         if self._conv_astar_saved[0] == (ore_x, ore_y):
@@ -346,7 +399,7 @@ class HarvesterMixin:
                     path, is_merge = conveyor_astar(
                         ore_x, ore_y, use_goals, self.terrain_map,
                         self.entity_map, map_w, map_h,
-                        self.forbidden_tiles, cx, cy,
+                        conv_forbidden, cx, cy,
                         merge_tiles=merge_tiles,
                         saved_state=conv_saved,
                         bad_merge_edges=getattr(self, '_bad_merge_edges', set()))
@@ -472,7 +525,12 @@ class HarvesterMixin:
                     return True  # no diagonal available, wait
 
                 # Off ore — destroy road, build harvester
-                if not self._barrier_build_ore(ct, pos, px, py, ore_x, ore_y):
+                result = self._barrier_build_ore(ct, pos, px, py, ore_x, ore_y)
+                if result is None:
+                    self._barrier_phase = False
+                    self.unreachable_tiles.add((ore_x, ore_y))
+                    self._reset_conveyor_state()
+                elif result is False:
                     self._barrier_phase = False
                     self._reset_conveyor_state()
                 return True
@@ -507,31 +565,33 @@ class HarvesterMixin:
             if self._conv_navigate_to_start(ct, pos, px, py, map_w, map_h):
                 return True
 
-            # Arrived at conveyor start tile -- destroy road on ore, build harvester
-            ore_pos = Position(ore_x, ore_y)
-            ent_ore = self.entity_map.get((ore_x, ore_y), E_NONE)
-
-            if ent_ore >= ENEMY_OFFSET and ent_ore != E_MARKER + ENEMY_OFFSET:
-                if ct.can_fire(ore_pos):
-                    ct.fire(ore_pos)
+            # Arrived at conveyor start tile -- build harvester on ore
+            result = self._barrier_build_ore(ct, pos, px, py, ore_x, ore_y)
+            if result is None:
+                # Ore blocked — abort
+                self._barrier_phase = False
+                self.unreachable_tiles.add((ore_x, ore_y))
+                self._reset_conveyor_state()
                 return True
-            if ent_ore == E_ROAD or ent_ore == E_BARRIER:
-                if ct.can_destroy(ore_pos):
-                    ct.destroy(ore_pos)
-
-            harv_ti, _ = ct.get_harvester_cost()
-            if self._check_ti_reserve(ct, harv_ti) and ct.can_build_harvester(ore_pos):
-                ct.build_harvester(ore_pos)
+            if result is False:
+                # Harvester placed successfully
+                self._barrier_phase = False
+                # Check if harvester auto-feeds into existing conveyor/bridge
+                for ddx, ddy in _CARDINAL_DELTAS:
+                    ax, ay = ore_x + ddx, ore_y + ddy
+                    adj_ent = self.entity_map.get((ax, ay), E_NONE)
+                    if adj_ent in (E_CONVEYOR, E_BRIDGE):
+                        self._reset_conveyor_state()
+                        return True
+                # No auto-merge — enter conveyor mode
                 self._conveyor_mode = True
-                self._harvester_pos = None
+                self._harvester_pos = (ore_x, ore_y)
                 self._conv_start_tile = None
                 self._my_chain_tiles = set()
                 self._bad_merge_edges = set()
                 self._my_bridge_tiles = set()
-                self._barrier_phase = False
                 return True
-
-            return True
+            return True  # still working (attacking enemy, waiting for bot, resources)
 
         # Unknown sub-phase
         self._barrier_phase = False
@@ -685,7 +745,6 @@ class HarvesterMixin:
         if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
             ct.build_road(move_pos)
         elif not ct.can_move(move_dir):
-            # Can't build road and can't move — check if insufficient funds
             ti, _ax = ct.get_global_resources()
             road_ti, road_ax = ct.get_road_cost()
             if ti < road_ti or _ax < road_ax:
@@ -936,6 +995,15 @@ class HarvesterMixin:
             self._conv_start_tile = None
             self._harvester_pos = None
             return False
+        # If start tile has a friendly barrier, destroy it when adjacent
+        start_ent = self.entity_map.get((sx, sy), E_NONE)
+        if start_ent == E_BARRIER:
+            dist_sq = (px - sx) ** 2 + (py - sy) ** 2
+            if dist_sq <= 2:
+                start_pos = Position(sx, sy)
+                if ct.can_destroy(start_pos):
+                    ct.destroy(start_pos)
+                return True  # next round tile clear, can path + move
         nxt = self._astar_harness(px, py, sx, sy,
                                   self.terrain_map, self.entity_map,
                                   map_w, map_h, self.temp_entity_map)
@@ -948,6 +1016,10 @@ class HarvesterMixin:
             return True
         move_pos = Position(nxt[0], nxt[1])
         move_dir = pos.direction_to(move_pos)
+        # Destroy friendly barrier if in the way (no rebuild — conveyor will replace)
+        if self.entity_map.get((nxt[0], nxt[1]), E_NONE) == E_BARRIER:
+            if ct.can_destroy(move_pos):
+                ct.destroy(move_pos)
         road_ti, _ = ct.get_road_cost()
         if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
             ct.build_road(move_pos)
@@ -1018,6 +1090,49 @@ class HarvesterMixin:
         if px == wx and py == wy:
             self._walk_waypoint = None
             return False
+        # If waypoint has a friendly barrier, destroy it so A* can reach it
+        wp_ent = self.entity_map.get((wx, wy), E_NONE)
+        if wp_ent == E_BARRIER:
+            wp_pos = Position(wx, wy)
+            dist_sq = (px - wx) ** 2 + (py - wy) ** 2
+            if dist_sq <= 2:
+                # Adjacent — destroy directly
+                if ct.can_destroy(wp_pos):
+                    ct.destroy(wp_pos)
+                return True  # next round tile will be clear, A* can path
+            # Not adjacent — path toward a neighbor of the waypoint
+            best_adj = None
+            best_d = float('inf')
+            for ddx, ddy in ((1,0),(-1,0),(0,1),(0,-1),(1,1),(1,-1),(-1,1),(-1,-1)):
+                ax, ay = wx + ddx, wy + ddy
+                if ax < 0 or ax >= map_w or ay < 0 or ay >= map_h:
+                    continue
+                t = self.terrain_map.get((ax, ay), 0)
+                if t in (T_WALL,):
+                    continue
+                e = self.entity_map.get((ax, ay), E_NONE)
+                if e in (E_BARRIER, E_HARVESTER, E_FOUNDRY) or (e >= ENEMY_OFFSET and e != E_MARKER + ENEMY_OFFSET):
+                    continue
+                d = (px - ax) ** 2 + (py - ay) ** 2
+                if d < best_d:
+                    best_d = d
+                    best_adj = (ax, ay)
+            if best_adj is not None:
+                nxt = self._astar_harness(px, py, best_adj[0], best_adj[1],
+                                          self.terrain_map, self.entity_map,
+                                          map_w, map_h, self.temp_entity_map)
+                if nxt and nxt is not False:
+                    move_pos = Position(nxt[0], nxt[1])
+                    move_dir = pos.direction_to(move_pos)
+                    if self.entity_map.get((nxt[0], nxt[1]), E_NONE) == E_BARRIER:
+                        if ct.can_destroy(move_pos):
+                            ct.destroy(move_pos)
+                    road_ti, _ = ct.get_road_cost()
+                    if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
+                        ct.build_road(move_pos)
+                    if ct.can_move(move_dir):
+                        ct.move(move_dir)
+            return True
         nxt = self._astar_harness(px, py, wx, wy,
                                   self.terrain_map, self.entity_map,
                                   map_w, map_h, self.temp_entity_map,
@@ -1025,6 +1140,10 @@ class HarvesterMixin:
         if nxt and nxt is not False:
             move_pos = Position(nxt[0], nxt[1])
             move_dir = pos.direction_to(move_pos)
+            # Destroy friendly barrier in the way (no rebuild — conveyor will replace)
+            if self.entity_map.get((nxt[0], nxt[1]), E_NONE) == E_BARRIER:
+                if ct.can_destroy(move_pos):
+                    ct.destroy(move_pos)
             road_ti, _ = ct.get_road_cost()
             if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
                 ct.build_road(move_pos)
@@ -1053,6 +1172,10 @@ class HarvesterMixin:
             if nxt and nxt is not False:
                 move_pos = Position(nxt[0], nxt[1])
                 move_dir = pos.direction_to(move_pos)
+                # Destroy friendly barrier in the way (no rebuild — conveyor will replace)
+                if self.entity_map.get((nxt[0], nxt[1]), E_NONE) == E_BARRIER:
+                    if ct.can_destroy(move_pos):
+                        ct.destroy(move_pos)
                 road_ti, _ = ct.get_road_cost()
                 if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
                     ct.build_road(move_pos)
@@ -1066,6 +1189,12 @@ class HarvesterMixin:
         # Enemy marker → treat as empty (can build over it)
         if ent == E_MARKER + ENEMY_OFFSET:
             ent = E_NONE
+
+        # Friendly barrier — destroy to make way for conveyor (no rebuild)
+        if ent == E_BARRIER:
+            if ct.can_destroy(target_pos):
+                ct.destroy(target_pos)
+            ent = E_NONE  # treat as empty after destroy
 
         # Enemy building on target — walkable (conveyors), move onto it
         # Next round, _run_conveyor_build will detect enemy building and attack
@@ -1113,6 +1242,10 @@ class HarvesterMixin:
             if nxt and nxt is not False:
                 move_pos = Position(nxt[0], nxt[1])
                 move_dir = pos.direction_to(move_pos)
+                # Destroy friendly barrier in the way (no rebuild — conveyor will replace)
+                if self.entity_map.get((nxt[0], nxt[1]), E_NONE) == E_BARRIER:
+                    if ct.can_destroy(move_pos):
+                        ct.destroy(move_pos)
                 road_ti, _ = ct.get_road_cost()
                 if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
                     ct.build_road(move_pos)
@@ -1123,6 +1256,12 @@ class HarvesterMixin:
             return
 
         ent = self.entity_map.get((bridge_x, bridge_y), E_NONE)
+
+        # Friendly barrier on bridge tile — destroy it
+        if ent == E_BARRIER:
+            if ct.can_destroy(bridge_pos):
+                ct.destroy(bridge_pos)
+            return  # next round tile will be clear
 
         # Enemy building on bridge tile — move onto it first, then fire next round
         if ent >= ENEMY_OFFSET and ent != E_MARKER + ENEMY_OFFSET:

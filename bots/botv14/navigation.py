@@ -5,9 +5,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from cambc import Controller, Position
+
 from constants import (_DELTAS, _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
                        INTERMEDIATE_TRIGGER_DIST_SQ, INTERMEDIATE_ARRIVAL_DIST_SQ,
-                       INTERMEDIATE_STEP_TILES)
+                       INTERMEDIATE_STEP_TILES, E_BARRIER, E_NONE)
 from pathfinding import astar
 
 if TYPE_CHECKING:
@@ -20,6 +22,71 @@ class NavigationMixin:
     unreachable_tiles: set
     _visited_tiles: set
     _intermediate_goal: Optional[tuple]
+    _barrier_rebuild_tile: Optional[tuple]
+    entity_map: dict
+
+    def _try_rebuild_barrier(self, ct: Controller):
+        """If we destroyed a barrier to pass through, rebuild it now.
+        Call at the start of each round before movement."""
+        if self._barrier_rebuild_tile is None:
+            return
+        bx, by = self._barrier_rebuild_tile
+        pos = ct.get_position()
+        dist_sq = (pos.x - bx) ** 2 + (pos.y - by) ** 2
+        # Only rebuild if we've moved off the tile (dist > 0) and are still adjacent (dist² ≤ 2)
+        if dist_sq == 0:
+            return  # still on it, wait
+        if dist_sq > 2:
+            # Moved too far — abandon rebuild
+            self._barrier_rebuild_tile = None
+            return
+        # Check tile is empty (we destroyed barrier + road was temporary)
+        ent = self.entity_map.get((bx, by), E_NONE)
+        if ent != E_NONE and ent != E_BARRIER:
+            # Something else got built there — skip
+            self._barrier_rebuild_tile = None
+            return
+        if ent == E_BARRIER:
+            # Already rebuilt (by us or someone else)
+            self._barrier_rebuild_tile = None
+            return
+        barrier_pos = Position(bx, by)
+        # Destroy the road we built to walk through
+        from constants import E_ROAD
+        if self.entity_map.get((bx, by), E_NONE) == E_ROAD:
+            if ct.can_destroy(barrier_pos):
+                ct.destroy(barrier_pos)
+        barrier_ti, _ = ct.get_barrier_cost()
+        if self._check_ti_reserve(ct, barrier_ti) and ct.can_build_barrier(barrier_pos):
+            ct.build_barrier(barrier_pos)
+            self._barrier_rebuild_tile = None
+        # If can't build yet (resources/cooldown), keep trying next round
+
+    def _move_through_tile(self, ct: Controller, pos, move_pos, move_dir):
+        """Move to move_pos, handling friendly barrier destruction + road building.
+        Returns True if an action was taken (caller should return)."""
+        mx, my = move_pos.x, move_pos.y
+        ent = self.entity_map.get((mx, my), E_NONE)
+
+        if ent == E_BARRIER:
+            # Friendly barrier — destroy it, build road, move through, schedule rebuild
+            if ct.can_destroy(move_pos):
+                ct.destroy(move_pos)
+            road_ti, _ = ct.get_road_cost()
+            if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
+                ct.build_road(move_pos)
+            if ct.can_move(move_dir):
+                ct.move(move_dir)
+                self._barrier_rebuild_tile = (mx, my)
+            return True
+
+        # Normal: build road if needed, move
+        road_ti, _ = ct.get_road_cost()
+        if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
+            ct.build_road(move_pos)
+        if ct.can_move(move_dir):
+            ct.move(move_dir)
+        return True
     _astar_saved: Optional[tuple]
 
     def _validate_goal(self, x, y, terrain_map, entity_map, map_w, map_h):
