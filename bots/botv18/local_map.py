@@ -9,7 +9,8 @@ from cambc import EntityType
 
 from pathfinding import dbg
 from constants import (
-    _ENV_TO_TERRAIN, _ETYPE_TO_CODE, _DIRECTION_TO_DELTA,
+    _ENV_TO_TERRAIN, _ETYPE_TO_CODE, _DIRECTION_TO_DELTA, _DELTA_TO_DIRECTION,
+    _CODE_TO_ETYPE_CONV,
     T_ORE_TI, E_NONE, E_CORE, ENEMY_OFFSET,
     E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_BRIDGE,
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
@@ -31,6 +32,7 @@ class LocalMapMixin:
     temp_entity_map: dict
     conv_forward: dict
     conv_reverse: dict
+    missing_entities: dict
     _visited_tiles: set
     _goal_is_ore: bool
     _recalc_goal: bool
@@ -64,6 +66,7 @@ class LocalMapMixin:
 
         conv_forward = self.conv_forward
         conv_reverse = self.conv_reverse
+        old_conv_snapshot = {}  # key -> (old_code, old_out) for destruction detection
 
         # Single pass: update terrain (only unknown tiles) + clear entities + clear conv maps
         for pos in ct.get_nearby_tiles():
@@ -80,7 +83,7 @@ class LocalMapMixin:
                         new_dist = (key[0] - bot_x) ** 2 + (key[1] - bot_y) ** 2
                         if new_dist < cur_dist:
                             self._recalc_goal = True
-            entity_map.pop(key, None)
+            old_code = entity_map.pop(key, E_NONE)
             # Clear stale conveyor map entry
             old_out = conv_forward.pop(key, None)
             if old_out is not None:
@@ -89,6 +92,7 @@ class LocalMapMixin:
                     rev.discard(key)
                     if not rev:
                         del conv_reverse[old_out]
+                old_conv_snapshot[key] = (old_code, old_out)
 
         # Populate entities from buildings
         unreachable = self.unreachable_tiles
@@ -122,6 +126,23 @@ class LocalMapMixin:
                     out = (target.x, target.y)
                     conv_forward[bkey] = out
                     conv_reverse.setdefault(out, set()).add(bkey)
+
+        # Detect missing conveyor-type entities (destroyed or replaced while in vision)
+        missing = self.missing_entities
+        for key, (old_code, old_out) in old_conv_snapshot.items():
+            if key in conv_forward:
+                missing.pop(key, None)
+                continue
+            etype = _CODE_TO_ETYPE_CONV.get(old_code)
+            if etype is None:
+                continue
+            if old_code == E_BRIDGE:
+                missing[key] = (key[0], key[1], etype, None, old_out)
+            else:
+                dx = old_out[0] - key[0]
+                dy = old_out[1] - key[1]
+                direction = _DELTA_TO_DIRECTION.get((dx, dy))
+                missing[key] = (key[0], key[1], etype, direction, None)
 
         # Populate temporary entities from units (transient — rebuilt each turn)
         temp_entity_map = self.temp_entity_map

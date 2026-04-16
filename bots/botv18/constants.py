@@ -143,6 +143,13 @@ _ETYPE_TO_CODE = {
     EntityType.MARKER: E_MARKER,
 }
 
+_CODE_TO_ETYPE_CONV = {
+    E_CONVEYOR:          EntityType.CONVEYOR,
+    E_SPLITTER:          EntityType.SPLITTER,
+    E_ARMOURED_CONVEYOR: EntityType.ARMOURED_CONVEYOR,
+    E_BRIDGE:            EntityType.BRIDGE,
+}
+
 # ---------------------------------------------------------------------------
 # Terrain codes (for local map terrain layer)
 # ---------------------------------------------------------------------------

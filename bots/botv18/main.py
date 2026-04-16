@@ -97,6 +97,7 @@ class Player(
         self.conv_forward = {}   # (x,y) -> (nx,ny) conveyor output tile
         self.conv_reverse = {}   # (x,y) -> {(sx,sy), ...} what feeds into each tile
         self.conv_flow_rates = {}  # (x,y) -> (flow_rate, turn_no)
+        self.missing_entities = {}  # (x,y) -> (x, y, EntityType, direction_or_None, bridge_target_or_None)
 
         # --- Bot-only state ---
         self.role = None              # ROLE_HARVESTER / ROLE_ATTACKER / ROLE_DEFENDER / ROLE_SCOUT
