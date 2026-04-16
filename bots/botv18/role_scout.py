@@ -249,6 +249,10 @@ class ScoutMixin:
                        or self.temp_entity_map.get((goal_x, goal_y), 0) != 0)
             if blocked:
                 self._scout_return_goal = self._scout_pick_return_goal(pos, map_w, map_h)
+                # Goal changed — drop saved A* state (keyed only on start pos) and
+                # any intermediate aimed at the previous goal.
+                self._astar_saved = None
+                self._intermediate_goal = None
                 if self._scout_return_goal is None:
                     return
                 goal_x, goal_y = self._scout_return_goal
@@ -268,7 +272,9 @@ class ScoutMixin:
                 continue
             if self.entity_map.get((nx, ny), 0) in _IMPASSABLE_ENTITIES:
                 continue
-            if self.temp_entity_map.get((nx, ny), 0) != 0:
+            # The scout itself is in temp_entity_map at its own position — don't
+            # exclude a valid tile just because we're standing on it.
+            if (nx, ny) != (pos.x, pos.y) and self.temp_entity_map.get((nx, ny), 0) != 0:
                 continue
             dist = (pos.x - nx) ** 2 + (pos.y - ny) ** 2
             candidates.append((dist, nx, ny))
@@ -329,6 +335,11 @@ class ScoutMixin:
 
         # --- Symmetry found → return and report ---
         if self._scout_found_symmetry is not None:
+            # One-shot cleanup on outbound→return transition: drop any A* state
+            # aimed at the enemy-core outbound goal so we don't path back toward it.
+            if self._scout_return_goal is None:
+                self._astar_saved = None
+                self._intermediate_goal = None
             print(f"SCOUT: symmetry={self._scout_found_symmetry}, returning to report", file=sys.stderr)
             self._scout_return_and_report(ct, pos, map_w, map_h)
             return
