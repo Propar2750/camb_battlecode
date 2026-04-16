@@ -21,7 +21,7 @@ from constants import (
     ROLE_ATTACKER, ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT,
     _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
     _DIRECTION_TO_DELTA, _CARDINAL_DELTAS,
-    ENEMY_OFFSET, E_NONE, E_ROAD, E_BARRIER,
+    ENEMY_OFFSET, E_NONE, E_ROAD, E_BARRIER, E_MARKER,
     E_CONVEYOR, E_ARMOURED_CONVEYOR, E_SPLITTER, E_BRIDGE,
     E_GUNNER, E_SENTINEL, E_LAUNCHER,
     DIRECTIONS,
@@ -36,9 +36,11 @@ _ENEMY_SUPPLY_CODES = frozenset((
 
 LEADER_STILL_THRESHOLD = 5  # rounds leader stationary on conveyor before assuming attack begun
 
-# Entities we can clear to place a launcher, with priority (lower = preferred)
+# Entities we can clear to place a launcher, with priority (lower = preferred).
+# Enemy markers don't block builds — treat like empty.
 _LAUNCHER_CLEARABLE = {
     E_NONE: 0,
+    E_MARKER + ENEMY_OFFSET: 0,
     E_ROAD: 1,
     E_ROAD + ENEMY_OFFSET: 2,
     E_CONVEYOR + ENEMY_OFFSET: 3,

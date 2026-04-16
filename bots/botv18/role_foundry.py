@@ -300,7 +300,8 @@ class FoundryBuilderMixin:
                 if t == T_WALL:
                     continue
                 ent = self.entity_map.get((ox, oy), E_NONE)
-                if ent in (E_NONE, E_ROAD) and empty_tile is None:
+                # Enemy markers don't block builds — treat as empty.
+                if ent in (E_NONE, E_ROAD, _ENEMY_MARKER) and empty_tile is None:
                     empty_tile = (ox, oy)
                 elif ent == E_CONVEYOR and conveyor_tile is None:
                     conveyor_tile = (ox, oy)

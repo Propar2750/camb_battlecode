@@ -12,7 +12,7 @@ from cambc import Controller, Direction, EntityType, Position
 from constants import (
     DIRECTIONS, _CARDINAL_DELTAS, _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
     E_NONE, E_ROAD, E_HARVESTER, E_CONVEYOR, E_ARMOURED_CONVEYOR, E_SPLITTER, E_BRIDGE,
-    E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER, E_BARRIER, E_BUILDER_BOT,
+    E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER, E_BARRIER, E_BUILDER_BOT, E_MARKER,
     ENEMY_OFFSET, T_WALL, T_ORE_TI, T_ORE_AX, T_EMPTY,
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
 )
@@ -312,7 +312,10 @@ class RandomAttackMixin:
                 continue
             if entity in _IMPASSABLE_ENTITIES:
                 continue
-            if entity != E_NONE and entity != E_ROAD and entity != E_ROAD + ENEMY_OFFSET:
+            # Enemy markers don't block builds — treat like empty for candidate selection.
+            if (entity != E_NONE and entity != E_ROAD
+                    and entity != E_ROAD + ENEMY_OFFSET
+                    and entity != E_MARKER + ENEMY_OFFSET):
                 continue
             dist_sq = (px - nx) ** 2 + (py - ny) ** 2
             candidates.append((dist_sq, nx, ny))
