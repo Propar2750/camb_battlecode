@@ -9,6 +9,7 @@ from cambc import Controller, EntityType, Position
 
 from constants import (
     _CARDINAL_DELTAS, _DELTA_TO_DIRECTION, _CONV_IMPASSABLE,
+    _ENEMY_IMPASSABLE_BUILDINGS,
     EDGE_CONVEYOR, EDGE_BRIDGE,
     T_UNKNOWN, T_WALL, T_ORE_TI, T_ORE_AX,
     E_NONE, E_BUILDER_BOT, E_CONVEYOR, E_ARMOURED_CONVEYOR, E_BRIDGE, E_ROAD, E_HARVESTER, E_MARKER, E_BARRIER,
@@ -242,11 +243,21 @@ class HarvesterMixin:
                     return
 
                 ore_pos = Position(ore_x, ore_y)
-                # Enemy building on ore — attack it (2 damage for 2 Ti)
+                # Enemy impassable building on ore — builder bots can't attack it
+                # (attack requires standing ON target; can't enter impassable tile).
+                # Give up on this ore.
+                if ent in _ENEMY_IMPASSABLE_BUILDINGS:
+                    self.unreachable_tiles.add(self.goal)
+                    self._goal_is_ore = False
+                    self._recalc_goal = True
+                    return
+                # Enemy passable building (conveyor/splitter/bridge) — try to attack.
+                # NOTE: bot is cardinally adjacent, not on the tile, so can_fire
+                # returns False today. Proper fix would step onto the tile first.
                 if ent >= ENEMY_OFFSET and ent != E_MARKER + ENEMY_OFFSET:
                     if ct.can_fire(ore_pos):
                         ct.fire(ore_pos)
-                    return  # takes multiple rounds to destroy; retry next round
+                    return
                 # Destroy friendly road or barrier on ore so we can build harvester
                 # Don't destroy conveyors/bridges — they may be active chains
                 if ent == E_ROAD or ent == E_BARRIER:

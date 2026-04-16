@@ -9,6 +9,7 @@ from cambc import Controller, Position
 
 from constants import (
     _CARDINAL_DELTAS,
+    _ENEMY_IMPASSABLE_BUILDINGS,
     T_UNKNOWN, T_WALL, T_ORE_TI, T_ORE_AX,
     E_NONE, E_HARVESTER, E_BUILDER_BOT, E_BRIDGE, E_CONVEYOR, E_ROAD, E_MARKER, E_BARRIER,
     ENEMY_OFFSET,
@@ -67,6 +68,8 @@ class HarvesterAxMixin:
                 if ent == E_HARVESTER or ent == E_HARVESTER + ENEMY_OFFSET:
                     continue
                 if ent == E_BRIDGE or ent == E_CONVEYOR:
+                    continue
+                if ent in _ENEMY_IMPASSABLE_BUILDINGS:
                     continue
                 if self.temp_entity_map.get((tx, ty), E_NONE) == E_BUILDER_BOT:
                     continue
@@ -185,6 +188,12 @@ class HarvesterAxMixin:
             is_cardinal_adj = (dx == 0 or dy == 0) and (dx * dx + dy * dy == 1)
             if is_cardinal_adj:
                 ore_pos = Position(ore_x, ore_y)
+                # Enemy impassable building on ore — builder bots can't attack it.
+                if ent in _ENEMY_IMPASSABLE_BUILDINGS:
+                    self.unreachable_tiles.add(self.goal)
+                    self._ax_goal_is_ore = False
+                    self._recalc_goal = True
+                    return
                 if ent >= ENEMY_OFFSET and ent != E_MARKER + ENEMY_OFFSET:
                     if ct.can_fire(ore_pos):
                         ct.fire(ore_pos)

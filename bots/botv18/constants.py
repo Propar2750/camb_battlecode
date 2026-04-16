@@ -221,6 +221,22 @@ _ENEMY_TURRETS = frozenset((
     E_GUNNER + ENEMY_OFFSET, E_SENTINEL + ENEMY_OFFSET, E_BREACH + ENEMY_OFFSET,
 ))
 
+# Enemy buildings that are impassable *and* therefore cannot be attacked by
+# builder bots (attack requires standing ON the target; can't enter impassable).
+# Used to skip ore tiles blocked by one of these during goal selection, and to
+# give up on arrival if we discover one on our target ore. E_BUILDER_BOT is
+# excluded — mobile, tracked in temp_entity_map, and handled separately.
+_ENEMY_IMPASSABLE_BUILDINGS = frozenset((
+    E_CORE + ENEMY_OFFSET,
+    E_HARVESTER + ENEMY_OFFSET,
+    E_FOUNDRY + ENEMY_OFFSET,
+    E_BARRIER + ENEMY_OFFSET,
+    E_GUNNER + ENEMY_OFFSET,
+    E_SENTINEL + ENEMY_OFFSET,
+    E_BREACH + ENEMY_OFFSET,
+    E_LAUNCHER + ENEMY_OFFSET,
+))
+
 _ENEMY_PASSABLE = frozenset((
     E_CONVEYOR + ENEMY_OFFSET, E_SPLITTER + ENEMY_OFFSET,
     E_ARMOURED_CONVEYOR + ENEMY_OFFSET, E_BRIDGE + ENEMY_OFFSET,

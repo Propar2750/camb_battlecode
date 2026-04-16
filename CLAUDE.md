@@ -203,7 +203,7 @@ Key imports: `Controller, Direction, EntityType, Environment, Position`
 - **Starting resources**: 500 Ti, 0 Ax. Passive income: 10 Ti every 4 rounds.
 - **Conveyors are cardinal-only** (N/S/E/W). Accept input from 3 non-output sides. Resources move in stacks of 10. Resources CAN be sent to enemy buildings.
 - **Turrets need ammo** fed via conveyors. Only accept resources when completely empty. Raw axionite fed to turrets is destroyed. Refined axionite boosts gunner damage (10->30) and adds stun to sentinel hits.
-- **Builder bots can attack** for 2 damage costing 2 Ti per hit.
+- **Builder bots attack by standing *on* the target tile and firing.** `can_fire(target)` is only `True` when the bot is at `target` — there is no adjacent-tile attack. Since bots can't enter impassable tiles, **impassable enemy buildings (turrets, foundry, barrier, launcher, enemy harvester, enemy core) cannot be attacked by builder bots at all** — route around them or give up on that tile. Walkable enemy buildings (conveyor, splitter, armoured conveyor, bridge, road) *can* be attacked: move onto them, then fire on the next round from the bot's own position. 2 damage per shot, 2 Ti per shot.
 - **Maps are symmetric** -- enemy core position can be inferred by 180-degree rotation, vertical reflection, or horizontal reflection. Scouts determine which symmetry type.
 - **Launchers throw builder bots** up to distance^2=26, bypassing walls. No ammo needed.
 - **Breach has friendly fire** on splash (8 surrounding tiles).
@@ -276,7 +276,7 @@ else:
 
 ## Important: Step Off Before Building Non-Walkable Buildings
 
-Builder bots can only build non-walkable buildings (sentinels, gunners, harvesters, barriers, etc.) on tiles they are **not** standing on. Conveyors and roads are walkable and can be built under the bot, but everything else requires the bot to be on an **adjacent** tile (action radius r²≤2, dist²>0).
+Builder bots must **always step off a tile before building any non-walkable structure on it** (sentinels, gunners, harvesters, barriers, etc.). Conveyors and roads are walkable and can be built under the bot, but everything else requires the bot to be on an **adjacent** tile (action radius r²≤2, dist²>0).
 
 **Common bug**: A* paths the bot *onto* a passable target tile (empty tile, or a walkable conveyor). Then `can_build_sentinel(target_pos, dir)` returns `False` because the bot occupies the tile. The bot gets stuck retrying forever.
 

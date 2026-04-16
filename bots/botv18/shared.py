@@ -15,6 +15,7 @@ from constants import (
     GOAL_ARRIVAL_DIST_SQ,
     RESERVE_ROUND_THRESHOLD, RESERVE_MULTIPLIER,
     _CARDINAL_DELTAS, _ENEMY_TURRETS, _IMPASSABLE_ENTITIES,
+    _ENEMY_IMPASSABLE_BUILDINGS,
     _ENEMY_PASSABLE, _ENEMY_MARKER,
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
 )
@@ -111,6 +112,8 @@ class SharedBotMixin:
                 if ent == E_HARVESTER or ent == E_HARVESTER + ENEMY_OFFSET:
                     continue
                 if ent == E_BRIDGE or ent == E_CONVEYOR:
+                    continue
+                if ent in _ENEMY_IMPASSABLE_BUILDINGS:
                     continue
                 if self.temp_entity_map.get((tx, ty), E_NONE) == E_BUILDER_BOT:
                     continue
