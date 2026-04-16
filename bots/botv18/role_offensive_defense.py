@@ -21,6 +21,32 @@ _CONVEYOR_ETYPES = frozenset((
     EntityType.ARMOURED_CONVEYOR, EntityType.BRIDGE,
 ))
 
+_DIRECTIONAL_ETYPES = frozenset((
+    EntityType.CONVEYOR, EntityType.SPLITTER,
+    EntityType.ARMOURED_CONVEYOR,
+    EntityType.SENTINEL, EntityType.GUNNER, EntityType.BREACH,
+))
+
+_WALKABLE_RESTORE_ETYPES = frozenset((
+    EntityType.ROAD, EntityType.CONVEYOR, EntityType.SPLITTER,
+    EntityType.ARMOURED_CONVEYOR, EntityType.BRIDGE,
+))
+
+_RESTORE_COST_FNS = {
+    EntityType.BRIDGE:            "get_bridge_cost",
+    EntityType.SPLITTER:          "get_splitter_cost",
+    EntityType.ARMOURED_CONVEYOR: "get_armoured_conveyor_cost",
+    EntityType.CONVEYOR:          "get_conveyor_cost",
+    EntityType.ROAD:              "get_road_cost",
+    EntityType.BARRIER:           "get_barrier_cost",
+    EntityType.HARVESTER:         "get_harvester_cost",
+    EntityType.FOUNDRY:           "get_foundry_cost",
+    EntityType.SENTINEL:          "get_sentinel_cost",
+    EntityType.GUNNER:            "get_gunner_cost",
+    EntityType.BREACH:            "get_breach_cost",
+    EntityType.LAUNCHER:          "get_launcher_cost",
+}
+
 _ENEMY_TURRET_ETYPES = frozenset((
     EntityType.GUNNER, EntityType.SENTINEL, EntityType.BREACH,
 ))
@@ -568,8 +594,9 @@ class OffensiveDefenseMixin:
                 self._odef_phase = None
                 return None
 
-            # Store conveyor info before destroying — but only if we haven't
-            # already stored it (reorient reuses the same tile with our sentinel)
+            # Store building info before destroying — but only if we haven't
+            # already stored it (reorient reuses the same tile with our sentinel).
+            # Covers every friendly buildable type, not just conveyors.
             bid = ct.get_tile_building_id(target_pos)
             if bid is not None and self._odef_destroyed_info is None:
                 etype = ct.get_entity_type(bid)
@@ -579,11 +606,15 @@ class OffensiveDefenseMixin:
                         tx, ty, etype, None,
                         (bridge_target.x, bridge_target.y)
                     )
-                elif etype in _CONVEYOR_ETYPES:
-                    conv_dir = ct.get_direction(bid)
+                elif etype in _DIRECTIONAL_ETYPES:
                     self._odef_destroyed_info = (
-                        tx, ty, etype, conv_dir, None
+                        tx, ty, etype, ct.get_direction(bid), None
                     )
+                elif etype in _RESTORE_COST_FNS:
+                    self._odef_destroyed_info = (
+                        tx, ty, etype, None, None
+                    )
+                # Markers and unknown types fall through unstored (not rebuildable).
 
             # Rescan for best enemy in range of target tile
             best_enemy = self._rescan_best_enemy_for_tile(ct, tx, ty)
@@ -730,7 +761,7 @@ class OffensiveDefenseMixin:
                 self._odef_phase = None
                 return None
 
-            # Store conveyor info before destroying
+            # Store building info before destroying (any friendly buildable type).
             bid = ct.get_tile_building_id(target_pos)
             if bid is not None and self._odef_destroyed_info is None:
                 etype = ct.get_entity_type(bid)
@@ -740,10 +771,13 @@ class OffensiveDefenseMixin:
                         tx, ty, etype, None,
                         (bridge_target.x, bridge_target.y)
                     )
-                elif etype in _CONVEYOR_ETYPES:
-                    conv_dir = ct.get_direction(bid)
+                elif etype in _DIRECTIONAL_ETYPES:
                     self._odef_destroyed_info = (
-                        tx, ty, etype, conv_dir, None
+                        tx, ty, etype, ct.get_direction(bid), None
+                    )
+                elif etype in _RESTORE_COST_FNS:
+                    self._odef_destroyed_info = (
+                        tx, ty, etype, None, None
                     )
 
             # Rescan for best enemy in gunner range of target tile
@@ -869,14 +903,16 @@ class OffensiveDefenseMixin:
             return "inactive"
         return "idle"
 
-    def _restore_conveyor(self, ct: Controller) -> str:
-        """Rebuild the original conveyor/bridge from _odef_destroyed_info.
+    def _restore_building(self, ct: Controller) -> str:
+        """Rebuild the original friendly building from _odef_destroyed_info.
 
+        Supports every buildable entity type (conveyor family, bridge, road,
+        barrier, harvester, foundry, launcher, and directional turrets).
         Navigates to the tile, clears any building there (friendly=destroy,
-        enemy=stand on and fire), then rebuilds the original conveyor/bridge.
+        enemy=stand on and fire), then rebuilds the original.
 
         Returns:
-          "done"     — conveyor/bridge rebuilt
+          "done"     — building rebuilt
           "progress" — still working (navigating, clearing, waiting)
           "failed"   — no stored info or unrecoverable
         """
@@ -930,15 +966,13 @@ class OffensiveDefenseMixin:
                 # Tile is empty — ready to build
                 self._odef_phase = "restore_build"
             elif ct.get_team(bid) == ct.get_team():
-                # Don't destroy sentinel until we can afford the replacement
-                if etype == EntityType.BRIDGE:
-                    ti_cost, ax_cost = ct.get_bridge_cost()
-                elif etype == EntityType.SPLITTER:
-                    ti_cost, ax_cost = ct.get_splitter_cost()
-                elif etype == EntityType.ARMOURED_CONVEYOR:
-                    ti_cost, ax_cost = ct.get_armoured_conveyor_cost()
-                else:
-                    ti_cost, ax_cost = ct.get_conveyor_cost()
+                # Don't destroy the existing friendly building (our sentinel/
+                # gunner) until we can afford the replacement.
+                cost_fn_name = _RESTORE_COST_FNS.get(etype)
+                if cost_fn_name is None:
+                    # Unknown etype in stored info — shouldn't happen; bail.
+                    return "failed"
+                ti_cost, ax_cost = getattr(ct, cost_fn_name)()
                 ti, ax = ct.get_global_resources()
                 if ti < ti_cost or ax < ax_cost:
                     return "progress"  # wait for funds
@@ -968,8 +1002,17 @@ class OffensiveDefenseMixin:
                     self._odef_phase = "restore_build"
                 return "progress"
 
-        # --- Phase: build the original conveyor/bridge ---
+        # --- Phase: build the original building ---
         if self._odef_phase == "restore_build":
+            # Non-walkable buildings cannot be built on the tile the bot is
+            # standing on — step off first, then retry next round.
+            if etype not in _WALKABLE_RESTORE_ETYPES and px == tx and py == ty:
+                for d in DIRECTIONS:
+                    if ct.can_move(d):
+                        ct.move(d)
+                        break
+                return "progress"
+
             built = False
             if etype == EntityType.BRIDGE and bridge_target is not None:
                 bt_pos = Position(bridge_target[0], bridge_target[1])
@@ -987,6 +1030,38 @@ class OffensiveDefenseMixin:
             elif etype == EntityType.ARMOURED_CONVEYOR and conv_dir is not None:
                 if ct.can_build_armoured_conveyor(target_pos, conv_dir):
                     ct.build_armoured_conveyor(target_pos, conv_dir)
+                    built = True
+            elif etype == EntityType.SENTINEL and conv_dir is not None:
+                if ct.can_build_sentinel(target_pos, conv_dir):
+                    ct.build_sentinel(target_pos, conv_dir)
+                    built = True
+            elif etype == EntityType.GUNNER and conv_dir is not None:
+                if ct.can_build_gunner(target_pos, conv_dir):
+                    ct.build_gunner(target_pos, conv_dir)
+                    built = True
+            elif etype == EntityType.BREACH and conv_dir is not None:
+                if ct.can_build_breach(target_pos, conv_dir):
+                    ct.build_breach(target_pos, conv_dir)
+                    built = True
+            elif etype == EntityType.ROAD:
+                if ct.can_build_road(target_pos):
+                    ct.build_road(target_pos)
+                    built = True
+            elif etype == EntityType.BARRIER:
+                if ct.can_build_barrier(target_pos):
+                    ct.build_barrier(target_pos)
+                    built = True
+            elif etype == EntityType.HARVESTER:
+                if ct.can_build_harvester(target_pos):
+                    ct.build_harvester(target_pos)
+                    built = True
+            elif etype == EntityType.FOUNDRY:
+                if ct.can_build_foundry(target_pos):
+                    ct.build_foundry(target_pos)
+                    built = True
+            elif etype == EntityType.LAUNCHER:
+                if ct.can_build_launcher(target_pos):
+                    ct.build_launcher(target_pos)
                     built = True
 
             if built:
@@ -1100,9 +1175,9 @@ class OffensiveDefenseMixin:
         conveyor → monitor → reorient if needed → restore conveyor when done →
         repeat or idle roam.
         """
-        # --- RESTORING phase: rebuild the original conveyor ---
+        # --- RESTORING phase: rebuild the original friendly building ---
         if self._odef_phase in ("restore_navigate", "restore_clear", "restore_build"):
-            result = self._restore_conveyor(ct)
+            result = self._restore_building(ct)
             if result == "done" or result == "failed":
                 self._odef_phase = None
                 self._odef_target = None
