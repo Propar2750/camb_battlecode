@@ -129,6 +129,7 @@ class BulletinMixin:
         #print(f"BULLETIN [R{rnd}] READ: value={value} role={role} sym={sym}", file=sys.stderr)
         if sym != 0:
             self.known_symmetry = sym
+            self._ensure_enemy_core(ct)
         if role in VALID_ROLES:
             self.role = role
             return
