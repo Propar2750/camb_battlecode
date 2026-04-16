@@ -300,6 +300,16 @@ class RandomAttackMixin:
         """Find the closest valid cardinal tile to the bot for sentinel placement
         adjacent to enemy harvester. Uses can_fire_from for direction validation.
         Returns ((nx, ny), best_dir) or (None, None)."""
+        if self.terrain_map.get((hx, hy)) == T_ORE_AX:
+            return None, None
+
+        friendly_sentinel_count = 0
+        for dx, dy in _CARDINAL_DELTAS:
+            if self.entity_map.get((hx + dx, hy + dy), E_NONE) == E_SENTINEL:
+                friendly_sentinel_count += 1
+                if friendly_sentinel_count >= 2:
+                    return None, None
+
         pos = ct.get_position()
         px, py = pos.x, pos.y
 
