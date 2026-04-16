@@ -138,7 +138,6 @@ class Player(
         self._barrier_ore_pos = None      # (x, y) ore tile to protect
         self._barrier_conv_tile = None    # (x, y) cardinal neighbor reserved for conveyor chain
         self._barrier_remaining = []      # list of (x, y) cardinal neighbors still needing barriers
-        self._barrier_auto_merge = False  # True if conv tile already has friendly conveyor/bridge
 
         # --- Attack follower state ---
         self._afol_phase = 1               # 1 = detect leader, 2 = follow leader, 3 = attack
