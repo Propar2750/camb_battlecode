@@ -256,6 +256,13 @@ class Player(
         self._ob_explore_target = None     # (x, y) nearest unexplored enemy tile
         self.num_ore_blockers_spawned = 0  # core spawn counter
 
+        # --- Harvester interrupt (damage response) ---
+        self._harv_interrupt_active = False      # True when harvester is responding to conveyor damage
+        self._harv_interrupt_phase = None        # "navigate", "fight", "heal"
+        self._harv_interrupt_target = None       # (x, y) damaged building to respond to
+        self._harv_saved_state = None            # dict of saved harvester state for restoration
+        self._harv_interrupt_rounds = 0          # rounds spent in interrupt (for timeout)
+
         # --- Defender state ---
         self._def_phase = None         # None, "heal_walk", "heal", "chase"
         self._def_heal_target = None   # (x, y) position of damaged friendly to heal
