@@ -132,12 +132,6 @@ class Player(
         self._ca_heal_phase = None       # None, "heal_walk", or "heal"
         self._harvester_pos = None    # (x, y) harvester just built (for initial conveyor_astar)
         self._conv_start_tile = None  # (x, y) optimal first conveyor tile from harvester
-        # --- Barrier protection phase (before harvester placement) ---
-        # Sub-phases: False (inactive), "walk_to_ore", "place", "build"
-        self._barrier_phase = False
-        self._barrier_ore_pos = None      # (x, y) ore tile to protect
-        self._barrier_conv_tile = None    # (x, y) cardinal neighbor reserved for conveyor chain
-        self._barrier_remaining = []      # list of (x, y) cardinal neighbors still needing barriers
 
         # --- Attack follower state ---
         self._afol_phase = 1               # 1 = detect leader, 2 = follow leader, 3 = attack
