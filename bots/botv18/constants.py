@@ -61,7 +61,7 @@ MAX_HARVESTERS_AX = 1           # max axionite harvesters
 HARVESTER_AX_TI_THRESHOLD = 100   # Ti needed before spawning ax harvesters
 HARVESTER_AX_ROUND_THRESHOLD = 400  # min round before spawning ax harvesters
 
-RANDOM_ATTACK_TI_THRESHOLD = 50
+RANDOM_ATTACK_TI_THRESHOLD = 60
 RANDOM_ATTACK_ROUND_THRESHOLD = 51
 RANDOM_ATTACK_COOLDOWN = 200          # minimum rounds between two random attacker spawns
 
