@@ -5,7 +5,9 @@
       "Bash(python -c \"import py_compile; py_compile.compile\\('bots/botclaude/main.py', doraise=True\\); print\\('Syntax OK'\\)\")",
       "Bash(python -c \"import sys; sys.path.insert\\(0, 'bots/botv10'\\); import main; print\\('OK'\\)\")",
       "Bash(python -c \"import ast; ast.parse\\(open\\('bots/botv14/role_ore_blocker.py'\\).read\\(\\)\\); print\\('OK'\\)\")",
-      "Bash(python -c \"import ast; ast.parse\\(open\\('bots/botv14/main.py'\\).read\\(\\)\\); print\\('main OK'\\)\")"
+      "Bash(python -c \"import ast; ast.parse\\(open\\('bots/botv14/main.py'\\).read\\(\\)\\); print\\('main OK'\\)\")",
+      "Bash(bash run_all_maps.sh)",
+      "Bash(bash run_all_maps.sh 8)"
     ]
   }
 }

@@ -396,6 +396,24 @@ class RandomAttackMixin:
         self._ra_scan_and_cache(ct)
         self._ra_validate_symmetry(ct)
 
+        # --- Opportunistic heal: damaged friendlies within dist² ≤ 13 (non-combat phases only) ---
+        if self._ra_phase in ("travel_mid", "visit_targets", "random_walk"):
+            should_heal = False
+            if self._def_phase is not None:
+                should_heal = True
+            else:
+                target = self._find_damaged_friendly(ct)
+                if target is not None and target != (px, py):
+                    tx, ty = target
+                    hdist = (px - tx) ** 2 + (py - ty) ** 2
+                    if hdist <= 13:
+                        self._def_heal_target = target
+                        self._def_phase = "heal" if hdist <= 2 else "heal_walk"
+                        should_heal = True
+            if should_heal:
+                self._run_defender(ct)
+                return
+
         # --- Check for enemy harvesters at any point ---
         # (interrupts current phase if one is found)
         if self._ra_phase not in ("attack_harvester", "attack_conv", "placing_sentinel"):

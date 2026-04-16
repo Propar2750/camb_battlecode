@@ -121,11 +121,31 @@ class HarvesterAxMixin:
         Same pattern as _run_harvester but targets T_ORE_AX, with an extra foundry phase."""
         # --- Conveyor building mode ---
         if self._conveyor_mode:
+            if self._def_phase is not None:
+                self._def_phase = None
+                self._def_heal_target = None
             self._run_conveyor_build(ct)
             return
 
-        # --- Stuck detection ---
+        # --- Opportunistic heal: damaged friendlies within dist² ≤ 13 ---
         pos = ct.get_position()
+        should_heal = False
+        if self._def_phase is not None:
+            should_heal = True
+        else:
+            target = self._find_damaged_friendly(ct)
+            if target is not None and target != (pos.x, pos.y):
+                tx, ty = target
+                hdist = (pos.x - tx) ** 2 + (pos.y - ty) ** 2
+                if hdist <= 13:
+                    self._def_heal_target = target
+                    self._def_phase = "heal" if hdist <= 2 else "heal_walk"
+                    should_heal = True
+        if should_heal:
+            self._run_defender(ct)
+            return
+
+        # --- Stuck detection ---
         cur = (pos.x, pos.y)
         if cur == self._stuck_pos:
             self._stuck_count += 1
