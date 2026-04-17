@@ -1,6 +1,70 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false,reportArgumentType=false
 
-"""Bot v11 — Foundry builder mixin: splitter placement, foundry construction, conveyor connection."""
+"""Bot v18 — Foundry builder mixin: refine raw axionite via splitter+foundry setup.
+
+Raw axionite flowing through a conveyor toward our core is wasted (it drops at
+the core, doesn't refine). The foundry builder converts one ax-carrying chain
+into: upstream raw-ax conveyors → splitter (carves off flow onto a side branch)
+→ foundry (refines RAW_AXIONITE → REFINED_AXIONITE) → new conveyor chain to core.
+Refined axionite is the victory condition tiebreaker AND boosts turret damage.
+
+Triggered by the core spawning exactly one foundry builder (MAX=1) as soon as
+self._raw_ax_detected becomes True (core sees raw ax on a nearby conveyor).
+
+Four phases (self._fb_phase in 1..4):
+    Phase 1 — FIND & REPLACE CONVEYOR WITH SPLITTER:
+        Scan friendly conveyors for one carrying RAW_AXIONITE that isn't on an
+        already-processed chain. Walk to it, destroy the conveyor, place a
+        splitter oriented so its BACK (input side) faces the upstream feeder
+        and its primary direction points toward the foundry location we'll
+        pick next. Upstream direction is detected from the neighboring
+        conveyor that outputs INTO this tile.
+
+    Phase 2 — PLACE FOUNDRY:
+        Foundry goes on ONE of the splitter's 3 output tiles (primary + left/right
+        perpendicular). Prefers an empty/road tile, falls back to an existing
+        conveyor (destroys it first). Handles "step off target tile and build
+        same turn" dance because a bot can't build a non-walkable foundry on
+        its own tile.
+
+    Phase 3 — CONNECT FOUNDRY TO CORE:
+        Trace the incoming ax chain (BFS upstream from splitter). If the
+        foundry already has an adjacent conveyor that ISN'T part of that ax
+        chain, it's already connected → phase 4. Otherwise enter _conveyor_mode
+        (reusing HarvesterMixin._run_conveyor_build) with _my_chain_tiles
+        pre-populated by the ax chain so we don't route THROUGH it.
+
+    Phase 4 — DONE:
+        Marker; no further action. The core's periodic scan may trigger another
+        foundry builder spawn if another ax chain appears. Chains already
+        processed are tracked in self._fb_all_processed_chains.
+
+Public API (FoundryBuilderMixin):
+    _run_foundry_builder(ct)          — main dispatch from main.run().
+
+Phase entry points:
+    _run_fb_phase1(ct) / _run_fb_phase2(ct) / _run_fb_phase3(ct) / _run_fb_phase4(ct)
+
+Helpers:
+    _fb_find_raw_ax_conveyor(ct)      — scan vision for RAW_AXIONITE conveyor,
+                                         skipping already-processed chains.
+    _fb_find_upstream_dir(ct, tx, ty) — detect upstream feeder direction to
+                                         orient the splitter.
+    _get_splitter_output_tiles()       — 3 tiles the splitter will dump into.
+    _fb_trace_ax_chain(ct)            — BFS upstream via conveyor outputs.
+
+State on self:
+    _fb_target_pos (raw-ax conveyor being replaced), _fb_target_dir (Direction
+    the splitter should face), _fb_phase (1-4), _fb_foundry_target (chosen
+    foundry tile), _fb_stepped_off (flag for the step-off-and-build dance),
+    _fb_ax_chain (set of tiles in the current upstream chain),
+    _fb_all_processed_chains (union across all foundries this bot built).
+
+Interactions:
+    - Reuses HarvesterMixin._run_conveyor_build for phase 3's core connection.
+    - Calls SharedBotMixin._check_ti_reserve, _astar_harness.
+    - Spawned once by CoreMixin when _raw_ax_detected flips True.
+"""
 
 from __future__ import annotations
 
@@ -24,7 +88,14 @@ if TYPE_CHECKING:
 
 
 class FoundryBuilderMixin:
-    """Mixin for foundry builder role: find raw-ax conveyors, place splitters and foundries."""
+    """Mixin for foundry builder role.
+
+    Four-phase state machine (see module docstring): 1=find+splitter,
+    2=foundry, 3=connect, 4=done.
+
+    State: _fb_phase, _fb_target_pos, _fb_target_dir, _fb_foundry_target,
+        _fb_stepped_off, _fb_ax_chain, _fb_all_processed_chains.
+    """
 
     core_pos: Optional[Position]
     terrain_map: dict

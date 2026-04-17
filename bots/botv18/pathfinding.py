@@ -1,5 +1,59 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v11 — A* pathfinding (next-step) and conveyor A* (cardinal + bridge edges)."""
+"""Bot v18 — A* pathfinding primitives.
+
+Two pure functions implementing the low-level search; both are budget-limited
+and resumable across rounds (the per-unit 2ms CPU budget makes multi-round
+searches unavoidable on larger maps).
+
+Public functions:
+    astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h,
+          temp_entity_map=None, saved_state=None)
+        Next-step A* for builder bot movement. 8-directional. Chebyshev
+        distance heuristic. Treats T_WALL and all codes in _IMPASSABLE_ENTITIES
+        (barriers, harvesters, turrets, enemy cores, etc.) as impassable;
+        temp_entity_map blocks transient builder bots.
+        Returns:
+          (x, y) tuple                         — next step (one tile toward goal)
+          1                                    — already at goal
+          2                                    — goal tile is impassable
+          3                                    — total expansion cap reached
+          4                                    — goal unreachable (walled off)
+          (5, heap, g_score, came_from, counter, total_expansions)
+                                               — budget exhausted; resume next
+                                                 round by passing this back via
+                                                 saved_state
+          6                                    — goal blocked by temp entity
+                                                 but bot is already adjacent
+                                                 (dist²<=2) — caller should wait
+        Budgets: ASTAR_BUDGET_PER_ROUND (350) per call, ASTAR_TOTAL_EXPANSION_CAP
+        (2000) cumulative before giving up.
+
+    conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h,
+                   forbidden, cx=0, cy=0, merge_tiles=None, saved_state=None,
+                   bad_merge_edges=None)
+        Full-path A* for conveyor chain building. Cardinal movement + bridge
+        edges (dist²<=9 over walls/ore/harvesters). Weighted costs per tile
+        (empty=1, unknown=2, ore_ti=4, ore_ax=8, bridge=7, merge=30,
+        enemy_conv=12, enemy_armoured=30). Heuristic: manhattan to core centre
+        (cx, cy) — never overestimates.
+        Returns (path, is_merge):
+          path = list of steps (x, y, EDGE_CONVEYOR)
+                              or (x, y, EDGE_BRIDGE, target_x, target_y);
+                              path[0] is the first tile after start.
+          path can also be ("resume", ...) tuple when budget exhausted — caller
+            should save and retry next round.
+          (None, False) on failure.
+        Budgets: CONV_ASTAR_BUDGET_PER_ROUND (120), CONV_ASTAR_TOTAL_CAP (3000).
+
+    _get_core_adjacent_goals(cx, cy, ...) — helper returning tiles cardinally
+        adjacent to the 3x3 core box that can legally receive a conveyor.
+    _has_wall_between(x1,y1,x2,y2,...) — for bridge edge validity (must actually
+        skip over at least one wall/ore/harvester tile).
+
+    dbg(*args) — quick stderr print helper used across the codebase.
+
+See navigation.py for the higher-level harness that uses these.
+"""
 
 import heapq
 import sys

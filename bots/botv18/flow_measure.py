@@ -1,8 +1,53 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v11 — Conveyor flow rate measurement mixin.
+"""Bot v18 — Conveyor flow-rate measurement mixin (experimental diagnostic).
 
-TODO:
-- (none currently)
+Measures how many resource stacks per round arrive at a given conveyor tile.
+Useful for deciding which conveyor chains are worth attacking / which are
+bottlenecked / validating foundry throughput. Only accurate at steady state.
+
+Approach (state machine driven by self._flow_state):
+    0 — idle; `_measure_conveyor_flow(ct, x, y)` seeds state and moves to 1.
+    1 — pathfind to target tile (using _astar_harness) until in vision
+        (dist²<=20). If no_pathfind is set, bails out with code 100.
+    2 — walk upstream from target through conv_reverse, collect up to 4
+        consecutive single-input tiles. If <all 4 carry resources this round,
+        the answer is simply `res_count` (0-3 means "not saturated"). If all 4
+        are full, proceed to phase 3 to measure the inter-arrival gap.
+    3 — track the resource ID on the target tile across rounds:
+          * first ID change → start timer.
+          * second ID change → gap = rounds elapsed. If the tile went empty
+            between changes, gap<=4 returns gap directly; otherwise −(gap−1)
+            (negative means "gap exceeds 4 rounds, bottlenecked").
+        Times out after FLOW_TRACK_TIMEOUT rounds with -FLOW_TRACK_TIMEOUT.
+
+Return codes from `_measure_conveyor_flow`:
+    None        — still working, caller should call again next round.
+    0-3         — resource count on measurement tiles (not saturated).
+    4           — saturated & gap==1 (max throughput).
+    negative    — saturated & gap>1: value is −(gap−1).
+    100         — target out of vision and no_pathfind requested.
+    101         — no building on target tile.
+    102         — target is not a conveyor-type building.
+    103         — no tiles to measure or nothing visible.
+
+On a valid (<100) result, the measured flow_rate is propagated via
+`_flow_propagate` to every tile in the same linear conveyor segment (walking
+both directions, stopping at merges/forks) and cached in self.conv_flow_rates
+as (flow_rate, turn_no).
+
+Public API (FlowMeasureMixin):
+    _measure_conveyor_flow(ct, x, y, no_pathfind=False) — main entry.
+    _flow_reset() — force restart.
+
+State:
+    _flow_target, _flow_state, _flow_result, _flow_meas_tiles, _flow_track_id,
+    _flow_track_round, _flow_track_moves, _flow_went_empty, _flow_last_had_res.
+    self.conv_flow_rates (dict on Player, populated by _flow_propagate).
+
+Interactions:
+    - Reads conv_forward/conv_reverse maintained by local_map.py.
+    - Currently not called from any active role path — left in place for
+      opportunistic diagnostic use.
 """
 # Will lead accurate results in stable state of conveyor flow. 
 from __future__ import annotations
@@ -17,7 +62,12 @@ if TYPE_CHECKING:
 
 
 class FlowMeasureMixin:
-    """Mixin for measuring conveyor chain flow rate at a given tile."""
+    """Mixin for measuring conveyor chain flow rate at a given tile.
+
+    State: _flow_target, _flow_state (0-3), _flow_result, _flow_meas_tiles,
+        _flow_track_id, _flow_track_round, _flow_track_moves, _flow_went_empty.
+        Results cached into self.conv_flow_rates[(x,y)] = (flow_rate, turn).
+    """
 
     my_team: int
     terrain_map: dict

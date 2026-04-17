@@ -1,5 +1,39 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v11 — Bulletin-board tile selection and reading."""
+"""Bot v18 — Bulletin-board tile selection and marker decode.
+
+The "bulletin" is a single tile near our core where the core places a MARKER
+entity encoding the role and symmetry for each newly spawned bot. Since each
+Player instance has no shared memory, this is the only communication channel
+from core -> spawned bot, and from scout -> rest of the team.
+
+Public API:
+    _pick_bulletin_tile(core_pos, ct) — standalone function (NOT a mixin method)
+        called by both core (`_init_core`) and bots (`_init_bot`). Both pass the
+        same core_pos so they deterministically agree on which tile is the
+        bulletin. Prefers far-diagonal backside tiles (dist²=8, edge of core
+        action radius, away from enemy), with fallbacks through cardinal dist-2,
+        close diagonals, and knight-offset positions. When called by the core,
+        also validates `ct.can_place_marker()`; bots skip that check.
+
+    BulletinMixin — provides three methods used by bots:
+        _read_bulletin(ct)      — one-shot role+symmetry decode on spawn; falls
+                                  back to ROLE_HARVESTER if marker absent/invalid.
+        _refresh_symmetry(ct)   — called each round from main._run_bot until
+                                  known_symmetry != 0; picks up updates from scout.
+        _try_propagate_symmetry(ct) — if this bot knows symmetry but the marker
+                                  still has symmetry=0, rewrite the marker with
+                                  the symmetry bits ORed in (keeping the role
+                                  bits intact) so future spawns learn it too.
+
+Encoding (repeated here because it's load-bearing):
+    value = (symmetry << 4) | role
+    bits 0-3: role code 1-14 (VALID_ROLES) or 0 for scout symmetry report
+    bits 4-5: symmetry 0=unknown, 1=SYM_ROTATION, 2=SYM_VERTICAL, 3=SYM_HORIZONTAL
+
+State touched: self.bulletin_tile (set once in _init_bot), self.role,
+    self.known_symmetry, self.enemy_core_pos (set via _ensure_enemy_core from
+    SharedBotMixin when symmetry is first read).
+"""
 
 from __future__ import annotations
 
@@ -88,7 +122,20 @@ def _pick_bulletin_tile(core_pos: Position, ct: Controller) -> Position:
 
 
 class BulletinMixin:
-    """Mixin for reading the bulletin-board marker."""
+    """Mixin for reading/updating the bulletin-board marker.
+
+    State used:
+        self.bulletin_tile (Position | None) — set once in _init_bot/_init_core.
+        self.role (int | None) — written on first successful read.
+        self.known_symmetry (int) — written when symmetry bits are non-zero.
+        self.enemy_core_pos — set via _ensure_enemy_core() when symmetry is learned.
+
+    Interactions:
+        - Called from main.Player._init_bot (once) and main.Player._run_bot
+          (every round) to refresh symmetry and propagate it into the marker.
+        - Core (role_core.py) writes the marker via ct.place_marker() right
+          before spawning each bot.
+    """
 
     bulletin_tile: Optional[Position]
     known_symmetry: int

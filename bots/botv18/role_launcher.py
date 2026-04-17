@@ -1,27 +1,33 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v11 — Launcher mixin.
+"""Bot v18 — Launcher mixin: grab adjacent enemy builder bots and throw them away.
 
 Launcher properties:
-    - No facing direction (unlike other turrets)
-    - No ammo needed
-    - Picks up adjacent builder bots and throws them to dist² ≤ 26
-    - Target tile must be bot-passable
-    - Vision r² = 26, action r² = 2 (pickup)
-    - Base cost: 20 Ti, +10% scaling
-    - HP: 30, fire cooldown: 1
+    - No facing direction (unlike gunner/sentinel/breach).
+    - No ammo needed — free throws.
+    - Picks up adjacent builder bots (dist²<=2) and throws them to dist²<=26.
+    - Target tile must be bot-passable.
+    - Vision r² = 26, action r² = 2.
+    - Base cost: 20 Ti, +10% scaling. HP: 30. Fire cooldown: 1.
 
 Strategy:
-    - Only picks up ENEMY builder bots (never friendly)
-    - Throws them away from the nearest core (maximize distance)
-    - Prefers landing zones with fewer friendly bots
-    - Throws as far as possible
-    - If a friendly launcher is visible, far away, and has empty adjacent
-      tiles, throws toward it so the relay launcher can re-throw
+    - Only picks up ENEMY builder bots (never friendly — never throw teammates).
+    - Throws AWAY from the nearest core we've seen (maximize enemy displacement).
+    - Scoring weights: +10·dist_from_core², +3·throw_dist², −20·friendly_nearby
+      (≤dist²=8 around landing). Chooses highest-scoring legal tile.
 
-API:
-    ct.launch(bot_pos, target_pos)   — pick up bot at bot_pos, throw to target_pos
-    ct.can_launch(bot_pos, target_pos) — check if launch is legal
-    ct.get_attackable_tiles()        — tiles within throw range
+Public API (LauncherMixin):
+    _run_launcher(ct) — main dispatch from main.run() for EntityType.LAUNCHER.
+
+State:
+    self._launcher_core_pos — (x,y) of nearest core seen; used as "throw away
+                              from here" anchor. Persists across rounds once set.
+
+cambc APIs used:
+    ct.launch(bot_pos, target_pos), ct.can_launch(...), ct.get_attackable_tiles().
+
+Interactions:
+    - Does not read the local entity/terrain map (launchers don't need it).
+    - Called from main.Player._run_launcher dispatch.
 """
 
 from __future__ import annotations

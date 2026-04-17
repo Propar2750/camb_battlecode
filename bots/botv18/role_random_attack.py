@@ -1,5 +1,72 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v11 — Random attack role: roam map, hunt enemy harvesters & conveyors, place sentinels."""
+"""Bot v18 — Random attack role: roam enemy half, hunt harvesters & conveyors, place sentinels.
+
+Spawned on a cooldown (RANDOM_ATTACK_COOLDOWN=200 rounds) once Ti/round
+thresholds are met (RANDOM_ATTACK_TI_THRESHOLD=60, RANDOM_ATTACK_ROUND_THRESHOLD=51).
+A random attacker never picks a specific target — it mirrors friendly ore
+positions and friendly harvester positions via the (possibly assumed) symmetry,
+and visits the mirrored positions in order. Along the way it destroys enemy
+harvesters and enemy conveyors by placing sentinels next to them.
+
+Phases (self._ra_phase):
+    "travel_mid"       — move to the midpoint between own core and enemy core
+                         to get a first look at the enemy half.
+    "visit_targets"    — walk to mirrored Ti ore / friendly harvester positions.
+                         Validate symmetry along the way (terrain cross-check
+                         vs cached _ra_cached_ti tiles).
+    "attack_harvester" — enemy harvester spotted: find a cardinal neighbor,
+                         place sentinel facing the harvester.
+    "attack_conv"      — enemy conveyor spotted: walk onto it, destroy it,
+                         place sentinel on the vacated tile facing enemy core.
+    "placing_sentinel" — same-turn step-off + sentinel build (may span 2 rounds).
+    "random_walk"      — all mirrored targets exhausted; walk to least-explored
+                         tile in enemy half, keep validating symmetry.
+
+Symmetry handling:
+    Starts with _ra_assumed_sym=1 (SYM_ROTATION). Each round, if
+    _ra_sym_validated is False, cross-check visible terrain against the mirrored
+    tile (terrain_map entries only — robust against vision lag). On mismatch,
+    rotate to next candidate in _ra_sym_attempts and rebuild _ra_mirrored_targets.
+    Flips to True the instant self.known_symmetry becomes non-zero (which
+    happens when BulletinMixin._refresh_symmetry picks up a scout report).
+
+Sentinel direction picking (_ra_pick_sentinel_dir_validated, reused by
+HarvesterMixin's bridge-walk fallback):
+    1. If exactly 1 cardinal neighbor is a harvester (friendly or enemy),
+       EXCLUDE that direction (so the sentinel's back doesn't face it).
+    2. For remaining 7 dirs, use get_attackable_tiles_from to count enemies
+       in each attack cone. Score = (turrets, conveyors, roads, bots).
+    3. Tiebreak by facing enemy core.
+
+Public API (RandomAttackMixin):
+    _run_random_attack(ct)    — main dispatch from main.run() for ROLE_RANDOM_ATTACK.
+
+Helpers (major):
+    _ra_mirror(x, y, sym, w, h)                  — coord mirroring.
+    _ra_compute_midpoint(ct)                      — sets _ra_midpoint and
+                                                    enemy_core_pos.
+    _ra_validate_symmetry(ct) / _ra_invalidate_symmetry(ct)
+                                                  — drives symmetry elimination.
+    _ra_scan_and_cache(ct)                        — record Ti ores + friendly
+                                                    harvesters for mirroring.
+    _ra_rebuild_mirrored_targets(ct)              — re-mirror caches after
+                                                    a symmetry flip.
+    _ra_pick_nearest_target(px, py)               — next mirrored target.
+    _ra_pick_sentinel_dir_validated(ct, sx, sy)   — direction picker.
+    _ra_best_sentinel_spot(ct, hx, hy)            — cardinal neighbor of harvester.
+
+State on self (all prefixed _ra_*):
+    _ra_phase, _ra_assumed_sym, _ra_sym_validated, _ra_sym_attempts,
+    _ra_cached_ti, _ra_cached_harvesters, _ra_mirrored_targets,
+    _ra_current_target, _ra_midpoint, _ra_move_count, _ra_sentinel_dir,
+    _ra_conv_target, _ra_conv_output_dir, _ra_destroyed, _ra_stepoff_pos,
+    _ra_walk_target.
+
+Interactions:
+    - Calls _attacker_move_toward (role_attacker.py) and _execute_build.
+    - Reads bulletin-propagated symmetry via self.known_symmetry.
+    - Sets self.enemy_core_pos (consumed by attacker helpers).
+"""
 
 from __future__ import annotations
 
@@ -37,7 +104,15 @@ if TYPE_CHECKING:
 
 
 class RandomAttackMixin:
-    """Mixin for random attack role: roam map hunting enemy harvesters and conveyors."""
+    """Mixin for random attack role: mirror friendly positions, visit them on enemy side.
+
+    Phase machine: _ra_phase ∈ {"travel_mid","visit_targets","attack_harvester",
+        "attack_conv","placing_sentinel","random_walk"}.
+    State: _ra_assumed_sym/_sym_validated/_sym_attempts, _ra_cached_ti/_harvesters,
+        _ra_mirrored_targets, _ra_current_target, _ra_midpoint,
+        _ra_sentinel_dir, _ra_conv_target/_output_dir/_destroyed/_stepoff_pos,
+        _ra_walk_target, _ra_move_count.
+    """
 
     core_pos: Optional[PositionType]
     known_symmetry: int

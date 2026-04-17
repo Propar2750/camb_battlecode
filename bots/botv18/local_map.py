@@ -1,5 +1,49 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v11 — Local map caching mixin."""
+"""Bot v18 — Local map caching mixin: persistent terrain + per-turn entity layers.
+
+Maintains three map layers on self, updated once per round from vision data at
+the top of Player.run() (before any role logic executes). No mixin touches the
+cambc controller's tile queries again this round — everything reads from these
+dicts instead.
+
+Layers (dict[(x,y)] -> int):
+    self.terrain_map       — write-once; stores T_UNKNOWN/T_EMPTY/T_WALL/
+                             T_ORE_TI/T_ORE_AX. Never updated after first
+                             observation (terrain is immutable in this game).
+    self.entity_map        — rebuilt each round from get_nearby_buildings().
+                             Stores E_* codes; enemy codes add ENEMY_OFFSET (16).
+                             Cores are stored on all 9 of their 3x3 tiles so
+                             adjacency checks work seamlessly.
+    self.temp_entity_map   — fully cleared and rebuilt each round from
+                             get_nearby_units() — transient units (builder bots)
+                             only. Cores go in entity_map (persistent).
+
+Conveyor flow maps (also maintained here):
+    self.conv_forward      — (x,y) -> (out_x, out_y) where each friendly conveyor
+                             (incl. splitter, armoured, bridge) outputs.
+    self.conv_reverse      — (x,y) -> set of upstream feeder tiles.
+    self.missing_entities  — (x,y) -> (x,y,EntityType,direction,bridge_target)
+                             for conveyor-type tiles that were destroyed or
+                             replaced while visible (used for restoration).
+
+Side effects:
+    - On discovering a new T_ORE_TI tile while BUILDER_BOT and not currently
+      ore-hunting, sets self._recalc_goal=True so the harvester retargets.
+      If we already have an ore goal, only retargets when the new ore is closer.
+    - When entity_map[(x,y)] changes, unreachable_tiles.discard((x,y)) to let
+      A* re-try goals that became passable.
+    - When an enemy CORE is first seen, sets self.enemy_core_pos AND derives
+      self.known_symmetry / self._known_symmetry from the core-pair geometry
+      (the symmetry is whichever of rotation/vertical/horizontal matches).
+
+Public API:
+    LocalMapMixin._update_local_map(ct) — the one entry point; called by
+        main.Player.run() before role dispatch.
+
+Interactions: every role reads from these maps. Navigation.py pathfinding
+reads terrain_map/entity_map/temp_entity_map. flow_measure.py reads
+conv_forward/conv_reverse.
+"""
 
 from __future__ import annotations
 
@@ -24,7 +68,15 @@ if TYPE_CHECKING:
 
 
 class LocalMapMixin:
-    """Mixin for updating the local terrain/entity map from vision data."""
+    """Mixin that rebuilds the local terrain/entity map from vision each round.
+
+    State written:
+        terrain_map, entity_map, temp_entity_map,
+        conv_forward, conv_reverse, missing_entities, _visited_tiles,
+        enemy_core_pos, known_symmetry, _known_symmetry, _recalc_goal.
+
+    Single public method: `_update_local_map(ct)`.
+    """
 
     my_team: int
     terrain_map: dict

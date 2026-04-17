@@ -1,9 +1,36 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v11 — Gunner mixin: priority-based targeting, firing, and auto-rotation.
+"""Bot v18 — Gunner mixin: priority-based targeting, firing, and auto-rotation.
 
-Mirrors sentinel targeting: bots > core > turrets > conveyors > barriers.
-Avoids shooting friendly buildings and upstream conveyors feeding this gunner.
-Rotates toward visible enemies when no target is on the current firing ray.
+The gunner is a directional turret with vision r²=13 that fires along a cone
+in its facing direction. It needs ammo (resources fed via friendly conveyors);
+resources are auto-consumed on fire.
+
+Targeting priority (matches sentinel, tuned for gunner's shorter range):
+    1. Enemy builder bots   (closest fireable).
+    2. Enemy core            (try all 9 tiles of the 3x3).
+    3. Enemy turrets         (gunner/sentinel/breach).
+    4. Enemy conveyors       — SKIPS upstream tiles feeding THIS gunner to
+                                avoid cutting off its own ammo supply.
+    5. Enemy barriers.
+
+If nothing is fireable on the current ray but a priority candidate is visible
+somewhere else, rotate toward it (scan all 8 directions for a ray hit) and fire
+next round.
+
+Public API (GunnerMixin):
+    _run_gunner(ct)                    — main dispatch, called from main.run().
+    _gunner_find_upstream_tiles(ct)    — BFS upstream through friendly conveyors
+                                         and bridges; returns set of (x,y) tiles
+                                         we must NOT shoot (our own ammo chain).
+
+State:
+    self._gunner_target_id — locked-on target ID; kept across turns until the
+                             target disappears or stops being fireable.
+
+Interactions:
+    - Uses cambc controller directly; does NOT consult the local entity_map
+      (gunners don't build/move, so they don't need cached state).
+    - Called from main.Player._run_gunner dispatch (EntityType.GUNNER).
 """
 
 from cambc import Controller, Direction, EntityType, Position

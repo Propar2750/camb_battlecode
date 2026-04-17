@@ -1,22 +1,57 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v14 — Ore blocker role: rush to enemy side, place barriers on ore tiles.
+"""Bot v18 — Ore blocker role: rush enemy half, place barriers on enemy ore tiles.
 
-The map is divided into two halves based on symmetry:
-  - Rotation: diagonal split (closer to our core vs closer to enemy core)
-  - Vertical:  top vs bottom
-  - Horizontal: left vs right
+Denies the enemy early ore access by walking onto their side of the map and
+placing a BARRIER on each ore tile before they can build a harvester there.
+Feature-flagged off by default (MAX_ORE_BLOCKERS=0 in constants.py); enable
+by raising MAX_ORE_BLOCKERS and setting ORE_BLOCKER_SPAWN_AFTER to control the
+spawn timing (after N initial harvesters).
 
-The bot only targets ores in the ENEMY HALF. Never blocks in our half.
+Half-of-map definition (`_ob_in_enemy_half`): a tile is "enemy half" if it's
+strictly closer to the predicted enemy core than to our core. Works for all 3
+symmetry types without case-splitting.
 
-Flow:
-  1. Assume rotation symmetry → mirror ore → get predicted enemy ore.
-  2. Visit mirrored targets in enemy half, block them.
-  3. Validate symmetry each round. If wrong → switch, re-mirror, redirect.
-  4. When mirrored targets exhausted → travel to predicted enemy core.
-  5. If enemy core seen (any phase) → symmetry confirmed → block_all + explore enemy half.
-  6. After blocking all known ores, explore unexplored enemy half.
-     Terrain mirroring (confirmed sym) doubles coverage.
-  7. All enemy half explored → done.
+Phases (self._ob_phase):
+    "init"         — compute predicted enemy core from current symmetry
+                     assumption, mirror our observed ores, transition to
+                     "block_targets".
+    "block_targets"— walk through mirrored target list in distance order,
+                     placing barriers. Validate symmetry each round.
+    "block"        — on a specific target tile, firing/placing barrier.
+    "travel_core"  — mirrored targets exhausted but enemy core not yet seen;
+                     travel toward predicted enemy core to expand vision.
+    "block_all"    — enemy core confirmed; aggressive mode — block every
+                     known ore in enemy half, explore to find more.
+    "explore"      — visit unexplored enemy-half tiles to find hidden ores.
+                     Because symmetry is confirmed, each tile we observe also
+                     reveals its mirror (doubles coverage).
+    "done"         — every enemy-half tile known and blocked; idle.
+
+On confirmation (enemy core directly visible OR 2 of 3 symmetries eliminated),
+the scout-style symmetry-elimination flips _ob_sym_validated=True and the
+predicted enemy core becomes authoritative.
+
+Public API (OreBlockerMixin):
+    _run_ore_blocker(ct)      — main dispatch from main.run() for ROLE_ORE_BLOCKER.
+
+Helpers:
+    _ob_mirror / _ob_compute_enemy_core / _ob_in_enemy_half
+    _ob_check_enemy_core_visible(ct)         — direct confirmation.
+    _ob_validate_symmetry(ct) / _ob_invalidate_symmetry(ct)
+    _ob_scan_and_cache(ct)                    — record our-side ores for mirroring.
+    _ob_rebuild_mirrored_targets(ct)          — re-mirror after sym change.
+    _ob_pick_nearest_target(px, py)           — next unblocked enemy-half ore.
+
+State on self (all prefixed _ob_*):
+    _ob_phase, _ob_assumed_sym, _ob_sym_validated, _ob_sym_attempts,
+    _ob_cached_ores, _ob_mirrored_targets, _ob_blocked_tiles,
+    _ob_current_target, _ob_enemy_core, _ob_explore_target.
+
+Interactions:
+    - Reads self.known_symmetry (bulletin-propagated) to short-circuit validation.
+    - Uses _execute_build for barrier placement.
+    - Can self-transition to ROLE_RANDOM_ATTACK once all enemy-side ores are
+      blocked (frees the slot for more aggressive play).
 """
 
 from __future__ import annotations
@@ -39,7 +74,14 @@ if TYPE_CHECKING:
 
 
 class OreBlockerMixin:
-    """Mixin for ore blocker role: mirror our ore tiles via symmetry, block enemy ore."""
+    """Mixin for ore blocker role: mirror our ore tiles via symmetry, block enemy-side ore.
+
+    Phase machine: _ob_phase ∈ {"init","block_targets","block","travel_core",
+        "block_all","explore","done"}.
+    State: _ob_assumed_sym/_sym_validated/_sym_attempts, _ob_cached_ores,
+        _ob_mirrored_targets, _ob_blocked_tiles, _ob_current_target,
+        _ob_enemy_core, _ob_explore_target.
+    """
 
     core_pos: Optional[tuple]
     known_symmetry: int

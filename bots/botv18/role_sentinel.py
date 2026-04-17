@@ -1,8 +1,32 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v11 — Sentinel mixin: priority-based targeting and firing.
+"""Bot v18 — Sentinel mixin: priority-based targeting and firing (vision r²=32).
 
-Avoids shooting friendly conveyors that feed ammo into this sentinel (upstream chain).
-Uses BFS upstream walk via conveyor directions visible in sentinel's vision (r²=32).
+The sentinel is a long-range 360° turret with vision r²=32. It needs ammo fed
+via conveyors. Refined axionite ammo adds a stun on hit; raw axionite fed to
+turrets is destroyed (wasted).
+
+Differences from gunner (role_gunner.py):
+    - Vision r²=32 (gunner: 13).
+    - 360° firing (no rotation needed).
+    - Same target priority ordering.
+    - Skips tiles occupied by friendly builder bots (friendly fire prevention).
+    - BFS upstream tracking avoids shooting ENEMY conveyors that feed this
+      sentinel's OWN ammo. NOTE: unlike the gunner version, this walks ENEMY
+      conveyors because the sentinel was placed AFTER destroying an enemy chain
+      (it now receives ammo from the enemy's own conveyor network).
+
+Public API (SentinelMixin):
+    _run_sentinel(ct)                       — main dispatch from main.run().
+    _sentinel_find_upstream_tiles(ct)       — BFS upstream via enemy conveyor
+                                              output directions.
+
+State:
+    self._sentinel_target_id — locked-on target; cleared when no longer fireable
+                               or when a friendly bot steps onto the target tile.
+
+Interactions:
+    - Uses cambc controller directly; does NOT consult local entity_map.
+    - Called from main.Player._run_sentinel dispatch (EntityType.SENTINEL).
 """
 
 from cambc import Controller, EntityType, Position

@@ -1,6 +1,40 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
 
-"""Bot v11 — Main entry point. Player class with mixin-based role architecture."""
+"""Bot v18 — Main entry point. Player class with mixin-based role architecture.
+
+This is the single entry point the Battlecode engine instantiates per unit. Each
+unit (core, builder bot, gunner, sentinel, launcher) gets its own Player instance;
+there is NO shared state between units — inter-unit communication happens entirely
+through markers on the bulletin tile (see bulletin.py).
+
+Architecture:
+    Player composes ~22 mixins via MRO (see class definition below). Later mixins
+    win on method conflicts — DO NOT reorder lightly. Each role is implemented in
+    its own mixin file (role_*.py); a mixin provides the `_run_<role>(ct)` method
+    plus private helpers prefixed with a role-specific tag (`_atk_*`, `_afol_*`,
+    `_odef_*`, `_ra_*`, `_ob_*`, `_fb_*`, `_mg_*`, `_ca_*`, `_oatk_*`, etc.).
+
+Dispatch flow (run() method):
+    1. On first call, read entity type; route to `_init_core()` or `_init_bot()`.
+    2. Every call, refresh the local map (terrain/entity/temp_entity layers).
+    3. Route by EntityType to `_run_core`, `_run_bot`, `_run_gunner`,
+       `_run_sentinel`, or `_run_launcher`.
+    4. `_run_bot()` reads the bulletin marker once (in `_init_bot`) to learn its
+       role code, then branches to the corresponding `_run_<role>` method. It
+       also drives self-heal (HP<=18), symmetry refresh, and debug overlays.
+
+State layout in __init__:
+    The __init__ groups state fields by role owner. See the inline `# ---` section
+    comments for the per-role breakdown. Globally-read state (core_pos, my_team,
+    entity_map, bulletin_tile, role, known_symmetry, enemy_core_pos) is mutated
+    by multiple mixins; role-specific state is prefixed with the role tag and
+    only touched by that role's mixin.
+
+Debug:
+    - Per-role colored dot on bot position each round.
+    - Colored line from bot to self.goal (or self._debug_goal set by the role).
+    - Debug prints go to stderr via `from pathfinding import dbg`.
+"""
 
 from cambc import Controller, EntityType, Position
 

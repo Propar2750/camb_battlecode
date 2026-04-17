@@ -1,5 +1,57 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v11 — A* harness with intermediate waypoint and resumable state."""
+"""Bot v18 — A* navigation harness: intermediate waypoints + resumable state.
+
+Wraps the raw `astar()` implementation in pathfinding.py with higher-level
+features used by every movement-capable role: an intermediate-waypoint
+subdivision for very long paths, resumable state across rounds when the per-turn
+A* budget is exhausted, and an optional enemy-core staging-tile picker.
+
+Public API:
+    NavigationMixin._astar_harness(sx, sy, gx, gy, terrain_map, entity_map,
+                                   map_w, map_h, temp_entity_map=None,
+                                   strict_goal=False, target_is_e_core=False)
+        Returns one of three distinct values — callers MUST distinguish:
+            (x, y) tuple — next step toward the goal; build road + move.
+            False        — A* budget exhausted this round; will resume next
+                           round. Caller MUST `return` without fallback.
+            None         — A* truly failed (impassable/unreachable). Caller
+                           runs role-specific recovery (mark unreachable,
+                           invalidate cached path, pick new goal, etc.).
+
+        When target_is_e_core=True, (gx, gy) is ignored and the harness picks
+        the closest passable tile in the dist² ∈ (2, 25] band around
+        self.enemy_core_pos as the actual goal (ensures attacker stages just
+        outside the 3x3 core box).
+
+Helpers (internal):
+    _validate_goal(x, y, ...)         — rejects tiles in unreachable_tiles,
+                                        visited_tiles, impassable terrain, or
+                                        tiles with all 8 neighbors impassable.
+    _calc_intermediate(...)           — picks a waypoint INTERMEDIATE_STEP_TILES
+                                        toward the goal (~10 tiles).
+    _handle_astar_result(...)         — decodes astar()'s return value. On code 5
+                                        (budget exhausted) saves state and
+                                        returns False. On codes 1-4/6 returns
+                                        None. On tuple returns the tuple. DO
+                                        NOT add role-specific recovery here.
+    _pick_e_core_perimeter_tile(...)  — scan for the closest core-perimeter tile.
+
+State on self:
+    self._astar_saved          — (sx, sy, gx, gy, inner_state) or None. Keyed
+                                 on start position; discarded if start differs.
+    self._intermediate_goal    — (x, y) active waypoint, or None.
+    self.unreachable_tiles     — set of tiles A* cannot reach.
+    self._visited_tiles        — tiles the bot has stood on (used to prevent
+                                 intermediate oscillation; cleared by defender).
+    self.enemy_core_pos        — used when target_is_e_core=True.
+
+Gotcha:
+    `False` and `None` are both falsy — `if nxt:` incorrectly treats "budget
+    exhausted" as "failed" and can trigger random-walk fallbacks that discard
+    the saved A* state. Always distinguish explicitly: `if nxt is False: return`
+    before the `is not None` branch. See CLAUDE.md "Important: Handling
+    _astar_harness Return Values".
+"""
 
 from __future__ import annotations
 
@@ -15,7 +67,14 @@ if TYPE_CHECKING:
 
 
 class NavigationMixin:
-    """Mixin providing the A* harness (intermediate waypoints, resumable across rounds)."""
+    """Mixin providing the A* harness (intermediate waypoints, resumable across rounds).
+
+    State touched: _astar_saved, _intermediate_goal, unreachable_tiles,
+        _visited_tiles, enemy_core_pos.
+
+    Entry point: `_astar_harness()`. See module docstring for return contract
+    — three distinct values (tuple, False, None) that callers MUST distinguish.
+    """
 
     unreachable_tiles: set
     _visited_tiles: set

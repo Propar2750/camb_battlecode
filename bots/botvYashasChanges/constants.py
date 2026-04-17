@@ -1,0 +1,272 @@
+# pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
+"""Bot v11 — Constants, entity/terrain codes, direction maps, spawn config."""
+
+from cambc import Direction, EntityType, Environment
+
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+
+DIRECTIONS = [d for d in Direction if d != Direction.CENTRE]
+CARDINALS = [Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST]
+DIAGONALS = [
+    Direction.NORTHEAST,
+    Direction.SOUTHEAST,
+    Direction.SOUTHWEST,
+    Direction.NORTHWEST,
+]
+
+ASTAR_BUDGET_PER_ROUND = 350  # max expansions per round; tune as needed
+ASTAR_TOTAL_EXPANSION_CAP = 2000  # cumulative cap across rounds before giving up
+CONV_ASTAR_BUDGET_PER_ROUND = 120  # conveyor A* expansions per round
+CONV_ASTAR_TOTAL_CAP = 3000  # conveyor A* cumulative cap
+
+# Intermediate waypoint thresholds (navigation)
+INTERMEDIATE_TRIGGER_DIST_SQ = 400     # dist² above which A* uses an intermediate waypoint
+INTERMEDIATE_ARRIVAL_DIST_SQ = 16      # dist² at which we consider intermediate reached
+INTERMEDIATE_STEP_TILES = 10           # how many tiles toward goal the intermediate is placed
+CONV_INTERMEDIATE_MANHATTAN = 10       # manhattan distance above which conveyor A* uses an intermediate
+FLOW_TRACK_TIMEOUT = 10                # max rounds to wait for second resource cycle in flow measurement
+GOAL_ARRIVAL_DIST_SQ = 16             # dist² at which exploration goal is considered reached
+ATTACKER_CORE_ARRIVAL_DIST_SQ = 16    # dist² at which attacker transitions from travel to attack
+CONV_ATTACK_STOP_DIST_SQ = 32         # dist² from enemy core at which conveyor attack bot stops building
+
+# Titanium reserve for defense
+RESERVE_ROUND_THRESHOLD = 50   # reserve kicks in after round 50
+RESERVE_MULTIPLIER = 2       # 2x the cost of (builder bot + sentinel)
+
+# ---------------------------------------------------------------------------
+# Spawn configuration
+# ---------------------------------------------------------------------------
+
+INITIAL_HARVESTERS = 3          # harvesters spawned unconditionally at start
+INITIAL_HARVESTER_TI_THRESHOLD = 0  # no resource gate for initial harvesters
+
+MAX_SCOUTS = 1
+SCOUT_TI_THRESHOLD = 40
+SCOUT_ROUND_THRESHOLD = 50       # min round before spawning scouts
+
+MAX_HARVESTERS = 5              # total harvesters (including initial)
+HARVESTER_TI_THRESHOLD = 400
+HARVESTER_ROUND_THRESHOLD = 300   # min round before spawning extra harvesters
+
+MAX_DEFENDERS = 3                 # defenders spawned on-demand when core sees enemy
+MAX_OFFENSIVE_DEFENDERS = 2# offensive defenders spawned on-demand when core sees enemy
+
+MAX_ATTACKERS = 1
+ATTACKER_TI_THRESHOLD = 200
+ATTACKER_ROUND_THRESHOLD = 200    # min round before spawning attackers
+
+MAX_HARVESTERS_AX = 1           # max axionite harvesters
+HARVESTER_AX_TI_THRESHOLD = 100   # Ti needed before spawning ax harvesters
+HARVESTER_AX_ROUND_THRESHOLD = 400  # min round before spawning ax harvesters
+
+RANDOM_ATTACK_TI_THRESHOLD = 60
+RANDOM_ATTACK_ROUND_THRESHOLD = 51
+RANDOM_ATTACK_COOLDOWN = 200          # minimum rounds between two random attacker spawns
+
+MAX_ORE_BLOCKERS = 0               # ore blockers spawned early to deny enemy ore
+ORE_BLOCKER_SPAWN_AFTER = 3        # spawn ore blocker after this many harvesters
+
+MAX_ATTACK_AMBUSH = 2              # ambush/decoy bots — draw fire, break conveyors, place sentinels
+MAX_ATTACK_SUPPORT = 2             # support bots — heal leader, place launchers
+MAX_ATTACK_OUTER = 1               # outer attacker — breaks conveyors at 6-7 tiles, places sentinels
+MAX_ATTACK_FOLLOWERS = MAX_ATTACK_AMBUSH + MAX_ATTACK_SUPPORT + MAX_ATTACK_OUTER  # total followers before leader spawns
+
+ROLE_HARVESTER = 1
+ROLE_ATTACKER = 2
+ROLE_DEFENDER = 3
+ROLE_SCOUT = 4
+ROLE_HARVESTER_AX = 5
+ROLE_FOUNDRY_BUILDER = 6
+ROLE_MARKER_GUARD = 7
+ROLE_OFFENSIVE_DEFENSE = 8
+ROLE_RANDOM_ATTACK = 9
+ROLE_ATTACK_AMBUSH = 10
+ROLE_ATTACK_SUPPORT = 11
+ROLE_CONVEYOR_ATTACK = 12
+ROLE_ATTACK_OUTER = 13
+ROLE_ORE_BLOCKER = 14
+VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT, ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD, ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK, ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_CONVEYOR_ATTACK, ROLE_ATTACK_OUTER, ROLE_ORE_BLOCKER)
+
+# Symmetry types (stored in bits 4-5 of bulletin marker)
+SYM_ROTATION = 1    # 180° rotation: (W-1-x, H-1-y)
+SYM_VERTICAL = 2    # vertical (top-bottom) reflection: (x, H-1-y)
+SYM_HORIZONTAL = 3  # horizontal (left-right) reflection: (W-1-x, y)
+
+# Bulletin marker encoding:
+#   bits 0-3  : role (1-15), 0 = scout report (no role)
+#   bits 4-5  : symmetry (0 = unknown, 1-3 = see SYM_* above)
+#   bit  6    : foundry-builder task mode (0 = TASK_FOUNDRY, 1 = TASK_MERGE)
+#   bits 7-10 : foundry-builder target ring-tile index (0-15)
+# All role-specific bits above bit 5 are only meaningful when role == ROLE_FOUNDRY_BUILDER.
+
+TASK_FOUNDRY = 0   # split the "both flags" ring conveyor and build a foundry beside it
+TASK_MERGE = 1     # destroy the raw-ax-only ring conveyor and merge its feed into another
+
+# Ring tiles are the 16 tiles surrounding the 3x3 core. core_pos is the centre,
+# so ring offsets are all (dx, dy) with max(|dx|, |dy|) == 2 and dx,dy in [-2,2].
+# Ordered clockwise from the NW corner so core + bot agree on the index mapping.
+RING_TILE_OFFSETS = (
+    (-2, -2), (-1, -2), (0, -2), (1, -2), (2, -2),  # top row: NW → NE  (indices 0..4)
+    (2, -1), (2, 0), (2, 1),                        # right col: E      (indices 5..7)
+    (2, 2), (1, 2), (0, 2), (-1, 2), (-2, 2),       # bottom row: SE → SW (indices 8..12)
+    (-2, 1), (-2, 0), (-2, -1),                     # left col: W       (indices 13..15)
+)
+assert len(RING_TILE_OFFSETS) == 16
+
+# ---------------------------------------------------------------------------
+# Entity codes (for local map entity layer)
+# ---------------------------------------------------------------------------
+
+# Integer codes for entities stored in the local map's entity layer.
+# Enemy entities are stored as base_code + ENEMY_OFFSET (16).
+E_NONE = 0
+E_CORE = 1
+E_BUILDER_BOT = 2
+E_CONVEYOR = 3
+E_SPLITTER = 4
+E_ARMOURED_CONVEYOR = 5
+E_BRIDGE = 6
+E_HARVESTER = 7
+E_FOUNDRY = 8
+E_ROAD = 9
+E_BARRIER = 10
+E_GUNNER = 11
+E_SENTINEL = 12
+E_BREACH = 13
+E_LAUNCHER = 14
+E_MARKER = 15
+
+ENEMY_OFFSET = 16  # add to base code for enemy entities
+
+
+_ETYPE_TO_CODE = {
+    EntityType.CORE: E_CORE,
+    EntityType.BUILDER_BOT: E_BUILDER_BOT,
+    EntityType.CONVEYOR: E_CONVEYOR,
+    EntityType.SPLITTER: E_SPLITTER,
+    EntityType.ARMOURED_CONVEYOR: E_ARMOURED_CONVEYOR,
+    EntityType.BRIDGE: E_BRIDGE,
+    EntityType.HARVESTER: E_HARVESTER,
+    EntityType.FOUNDRY: E_FOUNDRY,
+    EntityType.ROAD: E_ROAD,
+    EntityType.BARRIER: E_BARRIER,
+    EntityType.GUNNER: E_GUNNER,
+    EntityType.SENTINEL: E_SENTINEL,
+    EntityType.BREACH: E_BREACH,
+    EntityType.LAUNCHER: E_LAUNCHER,
+    EntityType.MARKER: E_MARKER,
+}
+
+_CODE_TO_ETYPE_CONV = {
+    E_CONVEYOR:          EntityType.CONVEYOR,
+    E_SPLITTER:          EntityType.SPLITTER,
+    E_ARMOURED_CONVEYOR: EntityType.ARMOURED_CONVEYOR,
+    E_BRIDGE:            EntityType.BRIDGE,
+}
+
+# ---------------------------------------------------------------------------
+# Terrain codes (for local map terrain layer)
+# ---------------------------------------------------------------------------
+
+# Integer codes for terrain stored in the local map's terrain layer.
+# T_UNKNOWN = tile not yet observed (default for unseen tiles).
+T_UNKNOWN = 0
+T_EMPTY = 1
+T_WALL = 2
+T_ORE_TI = 3
+T_ORE_AX = 4
+
+_ENV_TO_TERRAIN = {
+    Environment.EMPTY: T_EMPTY,
+    Environment.WALL: T_WALL,
+    Environment.ORE_TITANIUM: T_ORE_TI,
+    Environment.ORE_AXIONITE: T_ORE_AX,
+}
+
+# ---------------------------------------------------------------------------
+# A* pathfinding (next-step only)
+# ---------------------------------------------------------------------------
+
+_DELTAS = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
+
+_IMPASSABLE_TERRAIN = frozenset((T_WALL,))
+
+_IMPASSABLE_ENTITIES = frozenset((
+    E_BARRIER, E_HARVESTER, E_FOUNDRY, E_MARKER,
+    E_BUILDER_BOT, E_BUILDER_BOT + ENEMY_OFFSET,
+    E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER,
+    E_BARRIER + ENEMY_OFFSET, E_HARVESTER + ENEMY_OFFSET,
+    E_FOUNDRY + ENEMY_OFFSET, E_CORE + ENEMY_OFFSET,
+    E_GUNNER + ENEMY_OFFSET, E_SENTINEL + ENEMY_OFFSET,
+    E_BREACH + ENEMY_OFFSET, E_LAUNCHER + ENEMY_OFFSET,
+))
+
+# ---------------------------------------------------------------------------
+# Conveyor pathfinding constants
+# ---------------------------------------------------------------------------
+
+_CARDINAL_DELTAS = ((1, 0), (-1, 0), (0, 1), (0, -1))
+
+_DELTA_TO_DIRECTION = {
+    (0, -1): Direction.NORTH,
+    (0, 1): Direction.SOUTH,
+    (1, 0): Direction.EAST,
+    (-1, 0): Direction.WEST,
+}
+_DIRECTION_TO_DELTA = {v: k for k, v in _DELTA_TO_DIRECTION.items()}
+
+# Edge types in conveyor A* path representation
+EDGE_CONVEYOR = 0  # normal cardinal conveyor step
+EDGE_BRIDGE = 1    # bridge hop over walls (dist² ≤ 9)
+
+# Costs for conveyor A* — tuned to prefer roads/empty > bridges > reusing conveyors
+CONV_COST_EMPTY = 1
+CONV_COST_UNKNOWN = 2       # slightly penalize unexplored tiles
+CONV_COST_ROAD = 1
+CONV_COST_ORE_TI = 4         # penalty for routing over titanium ore
+CONV_COST_ORE_AX = 8         # passable but expensive (higher than Ti ore)
+CONV_COST_BRIDGE = 7         # bridges are expensive but bypass walls
+CONV_COST_MERGE_PENALTY = 30  # extra cost when merging into existing chain
+CONV_COST_ENEMY_CONV = 12      # enemy conveyor/splitter: 20 HP / 2 dmg = 10 rounds
+CONV_COST_ENEMY_BRIDGE = 12    # enemy bridge: 20 HP / 2 dmg = 10 rounds
+CONV_COST_ENEMY_ARMOURED = 30  # enemy armoured conveyor: 50 HP / 2 dmg = 25 rounds
+
+_ENEMY_TURRETS = frozenset((
+    E_GUNNER + ENEMY_OFFSET, E_SENTINEL + ENEMY_OFFSET, E_BREACH + ENEMY_OFFSET,
+))
+
+# Enemy buildings that are impassable *and* therefore cannot be attacked by
+# builder bots (attack requires standing ON the target; can't enter impassable).
+# Used to skip ore tiles blocked by one of these during goal selection, and to
+# give up on arrival if we discover one on our target ore. E_BUILDER_BOT is
+# excluded — mobile, tracked in temp_entity_map, and handled separately.
+_ENEMY_IMPASSABLE_BUILDINGS = frozenset((
+    E_CORE + ENEMY_OFFSET,
+    E_HARVESTER + ENEMY_OFFSET,
+    E_FOUNDRY + ENEMY_OFFSET,
+    E_BARRIER + ENEMY_OFFSET,
+    E_GUNNER + ENEMY_OFFSET,
+    E_SENTINEL + ENEMY_OFFSET,
+    E_BREACH + ENEMY_OFFSET,
+    E_LAUNCHER + ENEMY_OFFSET,
+))
+
+_ENEMY_PASSABLE = frozenset((
+    E_CONVEYOR + ENEMY_OFFSET, E_SPLITTER + ENEMY_OFFSET,
+    E_ARMOURED_CONVEYOR + ENEMY_OFFSET, E_BRIDGE + ENEMY_OFFSET,
+    E_ROAD + ENEMY_OFFSET,
+))
+
+_ENEMY_MARKER = E_MARKER + ENEMY_OFFSET
+
+_CONV_IMPASSABLE = frozenset((
+    E_CORE, E_HARVESTER, E_FOUNDRY, E_BARRIER, E_MARKER,
+    E_CORE + ENEMY_OFFSET, E_HARVESTER + ENEMY_OFFSET,
+    E_FOUNDRY + ENEMY_OFFSET, E_BARRIER + ENEMY_OFFSET,
+    E_BRIDGE,
+    E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER,
+    E_GUNNER + ENEMY_OFFSET, E_SENTINEL + ENEMY_OFFSET,
+    E_BREACH + ENEMY_OFFSET, E_LAUNCHER + ENEMY_OFFSET,
+))

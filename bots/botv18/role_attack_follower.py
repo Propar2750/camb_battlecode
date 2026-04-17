@@ -1,14 +1,80 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v11 — Attack follower mixin: follows the attacker (leader) to enemy base.
+"""Bot v18 — Attack follower mixin: shared logic for ambush + support followers.
 
-Phases:
-    1. Detect leader — idle near core, poll bulletin, lock onto leader's unit ID.
-    2. Follow leader — follow leader, circle enemy base if lost.
-       Transition to phase 3 when leader starts attacking (conveyor HP drops or leader
-       stationary on conveyor for 5 turns).
-    3. Attack — role-specific:
-       - AMBUSH: place barriers on tiles adjacent to enemy core to block enemy inside.
-       - SUPPORT: heal leader (priority) and ambush bots, stay near leader.
+Attack followers are bots spawned BEFORE the attacker leader; they accumulate
+near the core, detect when the leader spawns via the bulletin marker, then
+march with it to the enemy base and play a role-specific support function
+during the attack. Both AMBUSH (ROLE_ATTACK_AMBUSH) and SUPPORT
+(ROLE_ATTACK_SUPPORT) roles route through _run_attack_follower; phase 3
+branches on self.role.
+
+Three phases (self._afol_phase ∈ {1, 2, 3}):
+    Phase 1 — DETECT LEADER:
+        Idle near core. Every round, snapshot all visible friendly builder
+        bots. When the bulletin flips to ROLE_ATTACKER, snapshot the known set
+        BEFORE adding this round's visible bots (since the leader may already
+        be in vision on the same round). Next round, diff core-adjacent bots
+        against the snapshot to find the NEW bot on a core tile — that's the
+        leader. Record its unit ID and advance to phase 2. Aborts back to
+        detection if the bulletin later shows a different role (e.g., core
+        swapped in a defender).
+
+    Phase 2 — FOLLOW LEADER:
+        If leader is visible: pick a tile adjacent to the leader (dist²<=2),
+        preferring "behind" the leader from our perspective, and move onto it.
+        SUPPORT bots also heal the most-damaged friendly they can reach.
+        If leader out of vision: walk to last known position, then circle the
+        enemy base via 8 waypoints at dist²=9-25 from enemy core.
+        Attack-begun detection (`_afol_check_attack_begun`): transition to
+        phase 3 if
+          (a) leader's conveyor HP dropped since last round (actively firing), OR
+          (b) leader stayed on the same enemy conveyor tile for
+              LEADER_STILL_THRESHOLD (5) consecutive turns.
+
+    Phase 3 — ATTACK (role-specific):
+        AMBUSH   (_afol_phase3_ambush):
+            Pick a tile in the 12-tile ring around the 3x3 enemy core. Prefer
+            empty > road > friendly-building > enemy-supply. Walk there and
+            place a LAUNCHER if allowed (no cardinally-adjacent launcher
+            exists and Ti available), else a BARRIER. Goal: seal the enemy
+            inside their base. `_afol_ambush_destroying` acts as a target-lock
+            until the build completes.
+        SUPPORT  (_afol_phase3_support):
+            Heal the most damaged friendly in range, prefer leader + ambushers
+            over generic bots. Stay within dist²<=8 of the leader. Also places
+            launchers on valid ambush-ring tiles when idle.
+
+Public API (AttackFollowerMixin):
+    _run_attack_follower(ct) — main entry, dispatches on _afol_phase; routes
+                                phase 3 to ambush or support.
+
+Helpers (internal):
+    _afol_scan_all_visible(ct)            — (core_bots, all_bots).
+    _afol_phase1_detect_leader(ct)        — bulletin-based leader ID detection.
+    _afol_check_attack_begun(ct)          — HP-decrease and stationary checks.
+    _afol_phase2_follow_leader(ct)        — follow or circle.
+    _afol_pick_behind_leader(...)         — adjacent-to-leader tile selection.
+    _afol_circle_enemy_base(...)          — rotate through 8 waypoints.
+    _afol_move_toward(ct, gx, gy)         — returns True/False/None matching
+                                              _astar_harness convention.
+    _afol_pick_ambush_target(ct, px, py, ecx, ecy) — ring-tile scoring.
+    _afol_ambush_pick_build_type(ct,...)  — "launcher" vs "barrier" decision.
+    _afol_find_heal_target(ct)            — prioritized heal target picker.
+
+State on self (all prefixed _afol_*):
+    _afol_phase, _afol_leader_id, _afol_leader_spawning, _afol_known_bots,
+    _afol_known_bots_snapshot, _afol_last_leader_pos, _afol_circle_idx,
+    _afol_leader_still_count, _afol_tracked_conv_id, _afol_tracked_conv_hp,
+    _afol_ambush_target, _afol_ambush_destroying, _afol_ambush_build_type,
+    _afol_leader_unseen, _afol_leader_dead, _afol_launcher_target,
+    _afol_launcher_locked, _afol_no_launcher_tiles.
+
+Interactions:
+    - Called from main._run_bot when self.role in {ROLE_ATTACK_AMBUSH,
+      ROLE_ATTACK_SUPPORT}.
+    - Uses _execute_build (shared.py) for launcher/barrier placement.
+    - Uses _astar_harness (navigation.py) for movement.
+    - Depends on core spawning the correct order: followers BEFORE leader.
 """
 
 from __future__ import annotations
@@ -53,7 +119,14 @@ _DELTAS_8 = ((-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1
 
 
 class AttackFollowerMixin:
-    """Mixin for attack follower bots that travel with the leader attacker."""
+    """Mixin for attack follower bots (AMBUSH + SUPPORT) that travel with the leader.
+
+    Phase machine: _afol_phase ∈ {1: detect leader, 2: follow, 3: attack}.
+    Phase 3 branches on self.role: AMBUSH → _afol_phase3_ambush; SUPPORT → _afol_phase3_support.
+    State: _afol_leader_id/_leader_spawning/_leader_still_count, _afol_known_bots,
+        _afol_last_leader_pos, _afol_circle_idx, _afol_tracked_conv_id/_hp,
+        _afol_ambush_target/_destroying/_build_type, _afol_launcher_target/_locked.
+    """
 
     def _run_attack_follower(self, ct: Controller):
         """Main entry point for attack follower each round."""

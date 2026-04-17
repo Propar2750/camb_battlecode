@@ -1,5 +1,42 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v11 — Defender mixin: heals damaged friendlies near core."""
+"""Bot v18 — Defender mixin: healer role spawned on-demand when core sees enemies.
+
+The defender is a builder bot whose job is to keep friendly entities alive near
+the core. It's spawned by CoreMixin._refresh_spawn_queue when the core detects
+enemy units; MAX_DEFENDERS=3, scaled to threat count.
+
+Also used OPPORTUNISTICALLY by harvester roles: harvester / harvester_ax see a
+damaged friendly within dist²<=13 → set self._def_phase and delegate to
+DefenderMixin._run_defender for that round. So this mixin's API is NOT
+role_defender-exclusive.
+
+Phases (self._def_phase):
+    None        — idle; scan for damaged or attacked friendly, transition to
+                  "heal" or "heal_walk".
+    "heal"      — in range (dist²<=2); heal + step adjacent so we don't sit still.
+    "heal_walk" — walking toward target; re-plan via A*. If target out of vision,
+                  keep walking toward last known position.
+    "chase"     — (reserved; unused in current code).
+
+Public API (DefenderMixin):
+    _run_defender(ct)                        — role dispatch entry.
+    _find_damaged_friendly(ct)               — closest building/unit with HP<max.
+    _find_attacked_friendly(ct)              — friendly building near any enemy.
+    _defender_walk_toward(ct, tx, ty)        — A* walk with road-building;
+                                               fallback to direction_to on None.
+                                               Clears _visited_tiles so goals
+                                               near visited tiles are reachable.
+    _defender_shuffle_step(ct, tx, ty)       — random adjacent step within
+                                               heal range, used while healing.
+
+State on self:
+    self._def_phase, self._def_heal_target.
+
+Interactions:
+    - Calls _astar_harness (navigation.py) for pathfinding.
+    - Called from main.run() when role==ROLE_DEFENDER, and inlined from
+      _run_harvester/_run_harvester_ax for opportunistic heals.
+"""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -14,7 +51,14 @@ from constants import DIRECTIONS
 
 class DefenderMixin:
     """Mixin for defender role — spawned on-demand when core detects enemies.
-    Roams near core and heals damaged friendly buildings/units."""
+
+    Responsibilities: walks to and heals the closest damaged friendly entity.
+    Also exposes helpers (`_find_damaged_friendly`, `_defender_walk_toward`,
+    `_defender_shuffle_step`) that other mixins (harvester, offensive defense,
+    conveyor attack guardian, marker guard) reuse for opportunistic healing.
+
+    State: _def_phase ("heal" | "heal_walk" | None), _def_heal_target (x,y).
+    """
 
     terrain_map: dict
     entity_map: dict

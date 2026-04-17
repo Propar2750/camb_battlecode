@@ -1,5 +1,62 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v11 — Shared bot methods used by multiple roles (harvester, harvester_ax)."""
+"""Bot v18 — Shared utilities used by multiple bot roles.
+
+Hosts helpers too general to belong to any single role mixin: goal calculation
+(ore-based targets + exploration fallback), direction picking, symmetry-based
+enemy-core derivation, titanium reserve gating, and the shared
+`_execute_build()` dispatch that handles the full "navigate → clear → step off
+→ build" sequence for non-walkable buildings (sentinel, gunner, breach,
+launcher, barrier, harvester, foundry, splitter).
+
+Public API (SharedBotMixin):
+    _ensure_enemy_core(ct)             — if symmetry is known but enemy_core_pos
+                                         is not yet set, compute it from the
+                                         active symmetry and our core_pos.
+    _check_ti_reserve(ct, cost_ti)     — return True if spending `cost_ti`
+                                         still leaves the defense reserve
+                                         intact (2× (builder-bot + sentinel)
+                                         cost, enforced after round 50). Used
+                                         before every non-defense build.
+    _calculate_goal(ct)                — pick nearest titanium ore tile (or
+                                         stealable enemy harvester), else an
+                                         exploration waypoint 10 tiles along
+                                         init_dir. Writes self.goal,
+                                         self._goal_is_ore, self._goal_is_steal.
+    _at_map_edge(ct)                   — True if moving in init_dir would leave
+                                         the map.
+    _least_explored_direction(ct)      — Direction with most unknown tiles on
+                                         a 15-tile ray.
+    _least_explored_dir(ct)            — same but returns (dx, dy) delta.
+    update_goal_check(ct)              — trigger _recalc_goal when near an
+                                         exploration goal; bump init_dir to
+                                         least-explored if at map edge.
+    _execute_build(ct, build_type, tx, ty, build_dir=None, is_defender=False)
+        The canonical "build a non-walkable structure" state machine. Handles:
+          • dist²>2: A* navigate + road-building while moving.
+          • dist²==0 (on target tile): fire if enemy, destroy if friendly, else
+            step off + build on the same turn (move and action cooldowns are
+            independent).
+          • 0<dist²<=2 (adjacent): destroy friendly, walk onto enemy passable,
+            give up on enemy impassable, build on empty tile.
+        Returns True=built, False=still working, None=A* unreachable.
+        `build_type` in {"harvester", "gunner", "sentinel", "breach", "launcher",
+        "barrier", "splitter", "foundry"}; dispatch table resolves can_build_*/
+        build_*/get_*_cost and whether a direction is required.
+    _random_walk(ct)                   — last-resort shuffle movement.
+
+State touched:
+    self.goal, self._goal_is_ore, self._goal_is_steal, self._ax_goal_is_ore,
+    self.init_dir, self._recalc_goal, self.enemy_core_pos, self.known_symmetry,
+    self.unreachable_tiles, self._visited_tiles.
+
+Interactions:
+    - _execute_build() calls _astar_harness from navigation.py for movement.
+    - _calculate_goal() and _execute_build() read entity_map / terrain_map /
+      temp_entity_map maintained by local_map.py.
+    - Harvester, harvester_ax, and many attack roles call _calculate_goal or
+      _execute_build. The ROLE_DEFENDER role sets is_defender=True to skip the
+      Ti reserve check (emergency defense bypasses reserve).
+"""
 
 from __future__ import annotations
 
@@ -37,7 +94,12 @@ if TYPE_CHECKING:
 
 
 class SharedBotMixin:
-    """Mixin for shared goal calculation, exploration, and utility methods."""
+    """Mixin for shared goal calculation, exploration, and utility methods.
+
+    State touched: goal, _goal_is_ore, _goal_is_steal, _ax_goal_is_ore, init_dir,
+        _recalc_goal, enemy_core_pos, known_symmetry, unreachable_tiles,
+        _visited_tiles.
+    """
 
     terrain_map: dict
     entity_map: dict

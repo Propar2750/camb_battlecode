@@ -1,15 +1,45 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
 
-"""Bot v11 — Outer attacker mixin.
+"""Bot v18 — Outer attacker mixin: break enemy conveyors 6-7 tiles out from core.
 
-Operates independently at ~6-7 tiles from enemy core.
-- Phase 0: wait near core until leader is spawned (polls bulletin like followers)
-- Phase 1: travel independently toward enemy core, stop at dist² ~49
-- Phase 2: break conveyors at dist² > 36 from core, place sentinels
+Complements the inner attacker (role_attacker.py): while the leader targets
+conveyors within dist²<=13 of the enemy core (gunner range), the outer
+attacker targets the 36 < dist² <= 64 band — cutting off the supply chain
+further out where one sentinel can lock down a larger area. Only 1 spawned
+per game (MAX_ATTACK_OUTER=1). Spawned BEFORE the leader so it can use the
+same bulletin-based leader detection as followers.
 
-Reuses AttackerMixin helpers (_attacker_move_toward, _attacker_destroy_conveyor,
-_attacker_circle_enemy_core, _trace_upstream_chain, _trace_downstream_chain)
-since each unit is its own Player instance (no state collision).
+Phase machine (uses TWO state vars because it reuses AttackerMixin):
+    self._oatk_phase:
+        "wait"       — idle near core, poll bulletin for ROLE_ATTACKER leader spawn.
+    self._atk_phase (inherited from AttackerMixin, driven after phase "wait"):
+        "travel"     — move toward enemy core, stop at dist²<=_OUTER_ARRIVAL_DIST_SQ (49).
+        "attack"     — find an active enemy conveyor in the 36-64 band and path to it.
+        "attacking"  — fire until destroyed, step off, build sentinel.
+
+"Active" conveyor detection (self._oatk_res_seen[(x,y)] = last round we saw a
+resource on that tile) ensures we don't waste time breaking empty/disconnected
+conveyors. A tile counts as active if it carried a resource within the last
+_RES_SEEN_RECENCY (3) rounds.
+
+Reuses AttackerMixin helpers freely (_attacker_move_toward,
+_attacker_destroy_conveyor, _attacker_circle_enemy_core, _trace_upstream_chain,
+_trace_downstream_chain) — each unit is its own Player instance, so there's no
+state collision with the leader.
+
+Public API (OuterAttackerMixin):
+    _run_outer_attacker(ct)  — main dispatch from main.run() for ROLE_ATTACK_OUTER.
+    _oatk_phase_wait(ct)     — phase 0 (leader detect).
+    _oatk_scan_all_visible(ct) — helper for bulletin-based leader detection.
+
+State on self:
+    _oatk_phase (starts "wait"), _oatk_leader_spawning, _oatk_known_bots,
+    _oatk_known_bots_snapshot, _oatk_upstream_dirs, _oatk_res_seen.
+
+Interactions:
+    - Mirrors AttackFollowerMixin's phase-1 leader-detection protocol.
+    - Flips self._atk_phase to "travel" on leader spawn to engage the inherited
+      AttackerMixin state machine.
 """
 
 from __future__ import annotations
@@ -44,7 +74,16 @@ _RES_SEEN_RECENCY = 3
 
 
 class OuterAttackerMixin:
-    """Mixin for outer attacker: break conveyors at 6-7 tiles from enemy core, place sentinels."""
+    """Mixin for outer attacker: break conveyors 6-7 tiles from enemy core, place sentinels.
+
+    Phase 0 (_oatk_phase=="wait"): bulletin-based leader detection.
+    After leader spawns, switches to AttackerMixin's phase machine
+    (_atk_phase: travel → attack → attacking) using inherited helpers.
+    Targets active conveyors in the 36 < dist² <= 64 band around enemy core.
+
+    State: _oatk_phase, _oatk_leader_spawning, _oatk_known_bots/_snapshot,
+        _oatk_upstream_dirs, _oatk_res_seen.
+    """
 
     _oatk_phase: str  # "wait", "travel", "attack", "attacking", "placing_sentinel"
     _oatk_leader_spawning: bool

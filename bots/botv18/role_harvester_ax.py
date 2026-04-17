@@ -1,5 +1,40 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v11 — Axionite harvester mixin."""
+"""Bot v18 — Axionite harvester mixin: target T_ORE_AX instead of T_ORE_TI.
+
+Near-copy of HarvesterMixin._run_harvester, but searches for axionite ore.
+Reuses the same conveyor-chain building machinery from HarvesterMixin
+(_run_conveyor_build + phase helpers) — the only real difference is goal
+selection (T_ORE_AX instead of T_ORE_TI) and that this role does NOT auto-switch
+to ROLE_CONVEYOR_ATTACK based on enemy-core proximity (raw ax is too valuable
+to donate).
+
+Scouts convert themselves to ROLE_HARVESTER_AX after reporting symmetry
+(_run_scout does `self.role = ROLE_HARVESTER_AX` on completion), so this role
+is entered both from initial core spawning (MAX_HARVESTERS_AX=1 after round
+HARVESTER_AX_ROUND_THRESHOLD) and from the scout's self-transition.
+
+Raw axionite delivered to a foundry is refined; raw axionite delivered into
+our core drops straight to the floor as waste. So this role's job is only
+half-done on its own — the paired foundry builder (role_foundry.py) is what
+actually converts raw ax into refined ax.
+
+Public API (HarvesterAxMixin):
+    _run_harvester_ax(ct)        — main dispatch from main.run() for ROLE_HARVESTER_AX.
+    _calculate_goal_ax(ct)       — nearest reachable axionite tile, else
+                                    exploration waypoint along init_dir.
+
+State on self:
+    goal, _ax_goal_is_ore (separate flag from _goal_is_ore), init_dir,
+    unreachable_tiles, _stuck_pos/_stuck_count, _recalc_goal, _visited_tiles,
+    _intermediate_goal, _astar_saved.
+    Plus all conveyor-chain state from HarvesterMixin (_conveyor_mode,
+    _conveyor_path, _my_chain_tiles, ...).
+
+Interactions:
+    - Delegates to DefenderMixin._run_defender for opportunistic heals.
+    - Delegates to HarvesterMixin._run_conveyor_build for chain building.
+    - Calls SharedBotMixin._check_ti_reserve, _astar_harness.
+"""
 
 from __future__ import annotations
 
@@ -20,7 +55,10 @@ if TYPE_CHECKING:
 
 
 class HarvesterAxMixin:
-    """Mixin for axionite harvester role: find ax ore, build harvester, chain to core."""
+    """Mixin for axionite harvester: same as HarvesterMixin but targets T_ORE_AX.
+
+    State: _ax_goal_is_ore plus all _conveyor_* / _walk_* fields from HarvesterMixin.
+    """
 
     terrain_map: dict
     entity_map: dict

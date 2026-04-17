@@ -1,6 +1,79 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
 
-"""Bot v11 — Attacker mixin: navigate to enemy core, destroy conveyors, place gunners."""
+"""Bot v18 — Attacker (leader) mixin: break enemy supply chains near their core.
+
+The attacker is the "leader" of the attack squad. Spawned after MAX_ATTACK_AMBUSH
++ MAX_ATTACK_SUPPORT + MAX_ATTACK_OUTER followers are already spawned, it travels
+to the enemy core, then systematically destroys enemy conveyors within
+gunner-strike range (dist²<=13 from enemy core, but outside the dist²<=8
+barrier ring that the core's immediate perimeter conveyors occupy), replacing
+each destroyed tile with a friendly gunner facing the enemy core.
+
+Phase machine (self._atk_phase):
+    "travel"        — move toward enemy core using A* with target_is_e_core=True
+                      (so the harness picks a staging tile in the dist²∈(2,25]
+                      band around enemy_core_pos). Pauses 2 turns every 5 steps
+                      so followers keep up. Transitions to "attack" at
+                      ATTACKER_CORE_ARRIVAL_DIST_SQ (16).
+    "attack"        — scan entity_map for enemy conveyors feeding the core,
+                      filter to upstream-useful targets (priorities: in gunner
+                      range & outside barrier ring → in vision → from memory),
+                      pathfind to one. On target reached, transition to
+                      "attacking". When no target exists, circle the enemy base
+                      via _attacker_circle_enemy_core and heal nearby friendlies.
+    "attacking"     — standing on target, fire until destroyed. Once destroyed
+                      AND can afford a gunner, step off and place a gunner
+                      facing the enemy core. On relocation/displacement bug
+                      handling: if displaced without destroying, go back to
+                      "attack"; if conveyor vanished but we didn't destroy,
+                      re-target.
+    "placing_gunner" — if the step-off-and-build couldn't happen in one turn,
+                       this phase uses _execute_build to retry. After placement,
+                       trace upstream/downstream chains to protect them from
+                       being re-targeted.
+
+Public API (AttackerMixin):
+    _run_attacker(ct)                — main entry from main.run() for ROLE_ATTACKER.
+
+Helpers:
+    _attacker_move_toward(ct, gx, gy, target_is_e_core=False)
+                                     — A* walk + road building + debug line.
+    _attacker_heal_nearby(ct)        — heal most-damaged friendly bot/gunner/
+                                       sentinel/launcher in range (used while
+                                       circling with no conveyor target).
+    _attacker_reach_conveyor(ct, ...)— target acquisition and pathfinding.
+                                       Tracks _atk_target_blocked_count — if a
+                                       temp entity sits on the target 5 turns,
+                                       permanently skip it.
+    _attacker_place_gunner(ct, ...)  — build gunner on _atk_stepoff_pos facing
+                                       enemy core.
+    _trace_upstream_chain(ct, gx, gy)/_trace_downstream_chain(...)
+                                     — BFS from destroyed tile following enemy
+                                       conveyor output directions; adds all
+                                       reached tiles to _atk_protected_tiles so
+                                       we don't re-attack what's already cut off.
+    _attacker_circle_enemy_core(ct,...)
+                                     — rotate through 8 waypoints at dist~4-5
+                                       to gain vision.
+    _attacker_destroy_conveyor(ct)   — fire at the enemy supply on own tile.
+
+State on self:
+    _atk_wait_turn (skip first round for follower identification), _atk_phase,
+    _atk_travel_goal, _atk_target, _atk_destroyed (set True once we've fired on
+    the targeted conveyor and it's gone), _atk_stepoff_pos (destroyed tile where
+    the gunner goes), _atk_protected_tiles (never re-target these), _atk_circle_idx,
+    _atk_target_blocked_count, _atk_travel_steps.
+
+Interactions:
+    - Used by attack followers (role_attack_follower.py) as "the leader":
+      followers track this bot by unit ID, walk behind it, heal it, and place
+      barriers/launchers to support its attacks.
+    - Outer attackers (role_outer_attacker.py) mirror the phase machine but
+      target conveyors further out (dist²>36).
+    - Random attackers (role_random_attack.py) share _ra_pick_sentinel_dir_validated
+      and other helpers.
+    - Calls SharedBotMixin._ensure_enemy_core, _execute_build, _check_ti_reserve.
+"""
 
 from __future__ import annotations
 
@@ -22,7 +95,13 @@ if TYPE_CHECKING:
 
 
 class AttackerMixin:
-    """Mixin for attacker role: travel to enemy core, destroy supply chains, place gunners."""
+    """Mixin for attacker (leader) role: travel to enemy core, destroy supply chains, place gunners.
+
+    Phase machine: _atk_phase ∈ {"travel","attack","attacking","placing_gunner"}.
+    State: _atk_wait_turn, _atk_travel_goal, _atk_target, _atk_destroyed,
+        _atk_stepoff_pos, _atk_protected_tiles, _atk_circle_idx,
+        _atk_target_blocked_count, _atk_travel_steps.
+    """
 
     core_pos: Optional[Position]
     known_symmetry: int

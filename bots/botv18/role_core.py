@@ -1,5 +1,65 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v11 — Core mixin: spawning, bulletin management, axionite detection."""
+"""Bot v18 — Core mixin: bot spawn scheduling, bulletin marker, defense triggers.
+
+The core is stationary and acts as the team's command center. It:
+  1. Chooses which role to spawn next based on current resources, round number,
+     visible enemies, and scout-reported symmetry.
+  2. Writes the role + symmetry into the bulletin-tile marker RIGHT BEFORE
+     spawning so the newborn bot can read it on its first run().
+  3. Skips the next 1-2 rounds after each spawn (self._wait_turns) so the bot
+     has time to see the marker before the core overwrites it for the next spawn.
+  4. Detects nearby enemies and schedules emergency defenders / offensive
+     defenders / marker guard on demand.
+  5. Detects raw axionite carried on friendly conveyors and queues a foundry
+     builder once.
+  6. Enforces the post-round-50 titanium reserve (2× builder-bot + sentinel
+     cost) for non-defense spawns.
+
+Dispatch entry point:
+    CoreMixin._run_core(ct) — called from main.run() once per round for the core.
+    One-time init:
+    CoreMixin._init_core(ct) — computes bulletin_tile and the initial spawn
+        direction order for the first 3 harvesters (opp of bulletin, then 135°
+        CW/CCW).
+
+Spawn order policy (_refresh_spawn_queue):
+    Priority top-to-bottom each round (rebuilt from scratch every call):
+      1. Initial harvesters (unconditional, INITIAL_HARVESTERS=3).
+      2. Ore blocker (if MAX_ORE_BLOCKERS>0, after INITIAL_HARVESTERS).
+      3. Offensive defense + marker guard + defenders (when enemy detected).
+      4. Scout (once symmetry still unknown, Ti+round thresholds met).
+      5. Additional harvesters (MAX_HARVESTERS=5 total).
+      6. Ax harvester (MAX_HARVESTERS_AX).
+      7. Foundry builder (only if _raw_ax_detected).
+      8. Attack squad (ambush → support → outer → leader, requires known symmetry).
+      9. Random attacker (cooldown-gated).
+
+State on self:
+    core_pos, bulletin_tile, my_team, spawn_order, spawn_queue, num_spawned,
+    num_*_spawned (per-role counters), _wait_turns (skip rounds after spawn),
+    _known_symmetry (core-local copy; bots use self.known_symmetry),
+    _bulletin_has_symmetry (True once a scout has reported),
+    _last_marker_value (for guard-triggered marker restoration),
+    _raw_ax_detected, _marker_guard_spawned, _detected_enemy_pos,
+    _last_random_attack_round.
+
+Key helpers:
+    _detect_nearby_enemy(ct)   — scan units for closest enemy pos (for defender
+                                 spawn direction and _detected_enemy_pos).
+    _count_nearby_threats(ct)  — enemy units + enemy turrets visible to core.
+    _pick_spawn_direction(ct)  — cycles through spawn_order (opp/135CW/135CCW)
+                                 then falls back to any available direction.
+    _pick_spawn_toward(ct,pos) — for directed spawns (defender toward enemy,
+                                 guard toward bulletin).
+    _detect_raw_axionite(ct)   — scan friendly conveyors for RAW_AXIONITE stack;
+                                 sets self._raw_ax_detected once.
+
+Interactions:
+    - Writes bulletin marker via ct.place_marker; decoded by BulletinMixin
+      in each bot's _init_bot.
+    - Sets self._known_symmetry from scout report on the bulletin (role=0,
+      symmetry bits set).
+"""
 
 from __future__ import annotations
 
@@ -32,7 +92,19 @@ if TYPE_CHECKING:
 
 
 class CoreMixin:
-    """Mixin for core entity logic: spawning bots, bulletin markers, axionite detection."""
+    """Mixin for core entity logic: spawning bots, bulletin markers, axionite detection.
+
+    Key state:
+        # --- spawn_queue: list[int] of role codes to spawn, rebuilt each turn
+        # --- spawn_order: list[Direction] preferred spawn directions
+        # --- num_*_spawned: per-role counters (for MAX_* gating)
+        # --- _wait_turns: idle rounds after spawning so the bot reads the marker
+        # --- _known_symmetry: core-local symmetry code from scout report
+        # --- _bulletin_has_symmetry: True once scout reports; unlocks attackers
+        # --- _raw_ax_detected: triggers foundry builder spawn
+        # --- _marker_guard_spawned: True after first guard spawn
+        # --- _detected_enemy_pos, _last_random_attack_round: defense scheduling
+    """
 
     core_pos: Optional[Position]
     my_team: int

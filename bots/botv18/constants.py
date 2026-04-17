@@ -1,5 +1,44 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v11 — Constants, entity/terrain codes, direction maps, spawn config."""
+"""Bot v18 — Shared constants, entity/terrain codes, direction maps, spawn config.
+
+This module is the single source of truth for every tunable threshold, numeric
+code, and lookup table used across the bot. Every other module imports from here
+rather than defining its own codes.
+
+Exports (by category):
+    Direction/delta: DIRECTIONS (8-way, CENTRE filtered), CARDINALS (N/E/S/W),
+        DIAGONALS (NE/SE/SW/NW), _DELTAS (8 (dx,dy) tuples), _CARDINAL_DELTAS,
+        _DIRECTION_TO_DELTA / _DELTA_TO_DIRECTION mappings.
+    A* budgets: ASTAR_BUDGET_PER_ROUND (350), ASTAR_TOTAL_EXPANSION_CAP (2000),
+        CONV_ASTAR_BUDGET_PER_ROUND (120), CONV_ASTAR_TOTAL_CAP (3000), and
+        intermediate-waypoint thresholds (INTERMEDIATE_TRIGGER_DIST_SQ etc.).
+    Role codes: ROLE_HARVESTER=1 ... ROLE_ORE_BLOCKER=14, plus VALID_ROLES tuple.
+    Symmetry codes: SYM_ROTATION=1, SYM_VERTICAL=2, SYM_HORIZONTAL=3.
+    Bulletin encoding: value = (symmetry << 4) | role. Bits 0-3 role (1-15),
+        bits 4-5 symmetry. role=0 means "scout symmetry report, no role".
+    Entity codes: E_NONE..E_MARKER (15 codes) for the local map's entity layer.
+        Enemy entities = base code + ENEMY_OFFSET (16). `_ETYPE_TO_CODE` maps
+        cambc EntityType to our codes.
+    Terrain codes: T_UNKNOWN=0, T_EMPTY, T_WALL, T_ORE_TI, T_ORE_AX.
+        `_ENV_TO_TERRAIN` maps cambc Environment to our codes.
+    A*/conveyor blockers: _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
+        _CONV_IMPASSABLE, _ENEMY_TURRETS, _ENEMY_IMPASSABLE_BUILDINGS,
+        _ENEMY_PASSABLE, _ENEMY_MARKER.
+    Conveyor edge types & costs: EDGE_CONVEYOR/EDGE_BRIDGE; CONV_COST_* values
+        for empty/unknown/road/ore/bridge/merge/enemy tiles.
+    Spawn configuration: thresholds per role (INITIAL_HARVESTERS, MAX_*, *_TI_THRESHOLD,
+        *_ROUND_THRESHOLD, RANDOM_ATTACK_COOLDOWN, MAX_ATTACK_FOLLOWERS). Treat
+        this file as the source of truth — CLAUDE.md's summary drifts when tuned.
+    Titanium reserve: RESERVE_ROUND_THRESHOLD (after round 50), RESERVE_MULTIPLIER
+        (2x cost of builder-bot + sentinel) — enforced by SharedBotMixin.
+
+Notes:
+    - Leading-underscore names (`_IMPASSABLE_*`, `_DELTAS` etc.) are "module-private
+      but imported everywhere" — the underscore only signals "not part of the
+      cambc public API."
+    - Enemy variants are added on demand; if you add a new enemy code check every
+      impassable/passable/turret frozen set below.
+"""
 
 from cambc import Direction, EntityType, Environment
 

@@ -1,5 +1,90 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v11 — Harvester mixin: ore exploration, harvester placement, conveyor chain building."""
+"""Bot v18 — Harvester mixin: the primary titanium economy loop.
+
+The harvester is the most complex role in the bot. Each harvester cycles through:
+    1. EXPLORATION        — A* outward from core along `init_dir` (rotated to
+                             least-explored direction when stuck) looking for
+                             titanium ore tiles, OR steal-worthy enemy harvesters.
+    2. APPROACH ORE       — once `self._goal_is_ore` is set (by
+                             SharedBotMixin._calculate_goal), path to a cardinal
+                             neighbor of the ore tile.
+    3. BUILD HARVESTER    — step onto the cardinal neighbor, fire/destroy any
+                             blocker on the ore, then `ct.build_harvester(ore_pos)`.
+                             Flips self._conveyor_mode=True.
+    4. CONVEYOR CHAIN     — `_run_conveyor_build()` runs conveyor A* (cardinal +
+                             bridge edges) from harvester back to any core-
+                             adjacent tile, OR merges into an existing friendly
+                             conveyor chain. Uses intermediate-waypoint
+                             sub-planning for long paths.
+    5. RESET              — `_reset_conveyor_state()` clears chain state and
+                             goes back to step 1.
+
+Opportunistic heals: at the top of each tick, if a damaged friendly is in
+dist²<=13, delegate this round to DefenderMixin._run_defender.
+
+Role-switching side effect: during conveyor chain building, if a planned
+conveyor tile is 4× closer to the enemy core than to our core, the harvester
+switches itself to ROLE_CONVEYOR_ATTACK and resets conveyor state — the chain
+is now attacking the enemy's resource flow, not supplying us.
+
+Public API (HarvesterMixin):
+    _run_harvester(ct)              — main dispatch from main.run() for ROLE_HARVESTER.
+    _run_conveyor_build(ct)         — sub-state-machine for chain building.
+
+Phase helpers (prefixed _conv_ or _walk_):
+    _conv_navigate_to_start(ct,...)        — walk to optimal first chain tile.
+    _conv_plan_from_harvester(ct,...)      — one-shot plan conveyor_astar from
+                                              the harvester tile to pick start.
+    _conv_walk_to_waypoint(ct,...)         — after building a bridge, walk onto
+                                              its target tile. If stuck,
+                                              "retreat" → "destroy" (bridge) →
+                                              "place_sentinel" (defensive
+                                              sentinel on the former bridge tile).
+    _advance_to_next(ct,pos,step,...)      — cardinal conveyor step execution.
+    _execute_bridge_step(ct,pos,step,...)  — bridge-edge step execution.
+
+Helpers:
+    _reset_conveyor_state()                — zero chain state; does NOT clear
+                                              _bad_merge_edges (see inline note;
+                                              clearing causes infinite loops).
+    _invalidate_path_cache(clear_astar)    — discard cached path after position
+                                              change or direction-conflict detection.
+    _is_foreign_conveyor(x,y)              — tile has conveyor/bridge not built
+                                              by this bot this chain.
+    _handle_auto_merge(px,py)              — detect standing on another bot's
+                                              chain → merge & finish.
+    _compute_intermediate_goals(...)       — generate waypoint set for long
+                                              conveyor paths (>CONV_INTERMEDIATE_MANHATTAN).
+
+State on self (per-harvester):
+    # --- Exploration
+    goal, _goal_is_ore, _goal_is_steal, init_dir, _stuck_pos, _stuck_count,
+    _visited_tiles, _recalc_goal, unreachable_tiles, forbidden_tiles.
+    # --- Conveyor chain
+    _conveyor_mode (True while in step 4), _conveyor_path (cached conveyor_astar
+    output), _conveyor_cache_pos (position when path was computed),
+    _is_merge_chain, _my_chain_tiles (tiles this bot built this chain),
+    _my_bridge_tiles, _bad_merge_edges (rejected merge attempts), _conv_stuck_count,
+    _harvester_pos (most recent build for initial conveyor_astar call),
+    _conv_start_tile (optimal first tile next to harvester).
+    # --- Bridge walk sub-state machine
+    _walk_phase ("walk"|"retreat"|"destroy"|"place_sentinel"|None),
+    _walk_waypoint, _bridge_retreat_pos, _walk_stuck_pos, _walk_stuck_count,
+    _walk_sentinel_stepoff.
+    # --- A* resume
+    _astar_saved, _conv_astar_saved, _intermediate_goal, _using_intermediate.
+
+Interactions:
+    - Calls _astar_harness (navigation.py) and conveyor_astar (pathfinding.py).
+    - Uses SharedBotMixin._calculate_goal, _execute_build, _check_ti_reserve.
+    - Delegates to DefenderMixin for opportunistic heals (self._def_phase drive).
+    - Ax-harvester role (role_harvester_ax.py) calls _run_conveyor_build and
+      the same phase helpers for its own conveyor chain.
+    - Conveyor-attack role (role_conveyor_attack.py) reuses _conv_walk_to_waypoint
+      and _compute_intermediate_goals.
+    - May flip self.role mid-run to ROLE_CONVEYOR_ATTACK when a planned
+      conveyor tile is much closer to enemy core than ours.
+"""
 
 from __future__ import annotations
 
@@ -25,7 +110,12 @@ if TYPE_CHECKING:
 
 
 class HarvesterMixin:
-    """Mixin for harvester role: explore, build harvesters, chain conveyors to core."""
+    """Mixin for harvester role: explore -> build harvester on ore -> conveyor back to core.
+
+    State layout: see module docstring.
+    Entry point: _run_harvester. Sub-state-machine entry: _run_conveyor_build
+    (active when self._conveyor_mode is True).
+    """
 
     core_pos: Optional[Position]
     terrain_map: dict

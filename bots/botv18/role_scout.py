@@ -1,14 +1,58 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v14 — Scout mixin: symmetry detection via terrain validation.
+"""Bot v18 — Scout mixin: determine map symmetry and report back via bulletin.
 
-Instead of visiting all 3 candidate core positions, the scout:
-  1. Assumes rotation symmetry, heads toward predicted enemy core.
-  2. Each round, cross-checks visible terrain (walls, ores) against their
-     mirrored positions to validate the assumed symmetry.
-  3. If mismatch found → switch to next symmetry assumption, redirect.
-  4. If 2 symmetries eliminated → 3rd confirmed by elimination.
-  5. If enemy core spotted at any point → symmetry confirmed directly.
-  6. Once symmetry known → return to core and report via bulletin marker.
+Map symmetry (rotation / vertical reflection / horizontal reflection) is needed
+by attackers, random attackers, ore blockers, and conveyor attackers to locate
+the enemy core. The scout's one job is to figure out which of the three symmetry
+types this map uses, then overwrite the bulletin marker with a scout-report
+(role bits=0, symmetry bits set) so the rest of the team learns it.
+
+Algorithm (no "visit 3 candidates" exhaustive search — cheaper):
+    1. Assume SYM_ROTATION. Head toward predicted enemy core.
+    2. Each round, cross-check every visible terrain tile against its
+       mirrored counterpart. If our tile=wall but mirror=non-wall (or vice
+       versa), or ore/empty mismatch → current symmetry is wrong.
+    3. On mismatch, remove from _scout_sym_attempts and switch to the next
+       candidate (vertical then horizontal).
+    4. Once 2 of 3 are eliminated → the remaining one is confirmed by elimination.
+    5. If an enemy core is spotted along the way → symmetry is directly
+       confirmed from the core-pair geometry (no elimination needed).
+    6. Once confirmed (_scout_found_symmetry), return to bulletin-adjacent tile
+       and place a marker with `value = symmetry << 4` (role bits=0 signals a
+       scout report, not a role assignment).
+    7. After reporting, the scout converts itself to ROLE_HARVESTER_AX and
+       continues from there.
+
+Public API (ScoutMixin):
+    _run_scout(ct) — main dispatch from main.run() for ROLE_SCOUT.
+
+Internal helpers:
+    _scout_mirror(x,y,sym,w,h)             — mirror a coord under a symmetry.
+    _scout_compute_enemy_core(ct)          — predict enemy core from current
+                                              assumption.
+    _scout_validate_symmetry(ct)           — cross-check visible terrain.
+    _scout_invalidate(ct)                  — remove current sym, move to next.
+    _scout_scan_for_enemy_core(ct)         — direct detection from vision.
+    _scout_find_travel_goal(ct,px,py)      — passable tile just outside 3x3
+                                              core (core_dist² in (2,25]).
+    _scout_move_toward(ct,pos,gx,gy,w,h)   — A* walk with road building.
+    _scout_return_and_report(ct,pos,w,h)   — navigate back + overwrite marker.
+    _scout_pick_return_goal(pos,w,h)       — passable tile adjacent to bulletin.
+    _scout_draw_debug(ct)                  — visualize assumption + goal.
+
+State on self:
+    _scout_assumed_sym        — current symmetry guess (starts at SYM_ROTATION).
+    _scout_sym_attempts       — remaining [SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL].
+    _scout_enemy_core         — (x,y) predicted enemy core.
+    _scout_travel_goal        — (x,y) passable tile near enemy core.
+    _scout_found_symmetry     — confirmed symmetry (set → transition to return phase).
+    _scout_reported           — True after marker placed (→ convert to HARVESTER_AX).
+    _scout_return_goal        — (x,y) passable tile adjacent to bulletin.
+
+Interactions:
+    - The core reads the bulletin in _run_core and sets self._known_symmetry
+      + self._bulletin_has_symmetry once the scout has reported.
+    - Other bots pick up symmetry via _refresh_symmetry in main._run_bot.
 """
 
 from __future__ import annotations
@@ -32,7 +76,12 @@ if TYPE_CHECKING:
 
 
 class ScoutMixin:
-    """Mixin for scout role: find symmetry via terrain validation, report via marker."""
+    """Mixin for scout role: find symmetry via terrain validation, report via marker.
+
+    State: _scout_assumed_sym, _scout_sym_attempts, _scout_enemy_core,
+        _scout_travel_goal, _scout_found_symmetry, _scout_reported,
+        _scout_return_goal.
+    """
 
     core_pos: Optional[Position]
     my_team: int

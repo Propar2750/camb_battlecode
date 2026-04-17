@@ -1,5 +1,40 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v11 — Marker guard mixin."""
+"""Bot v18 — Marker guard mixin: protect and restore the bulletin marker.
+
+The bulletin tile carries the role+symmetry marker that every new bot reads on
+spawn, and the scout uses it to report symmetry back. Losing it means every
+subsequent spawn falls back to ROLE_HARVESTER. The marker guard is spawned
+on-demand once, by CoreMixin, when the core detects enemies; it patrols around
+the bulletin tile and clears anything enemy that lands on it. The core (not
+the guard) restores the marker itself via its cached _last_marker_value.
+
+Phases (self._mg_phase):
+    None           — idle patrol around the bulletin tile (dist²<=2), or walk
+                     back toward it if further out.
+    "attack"       — standing ON the bulletin tile, firing at an enemy building
+                     that was placed there. Builder bots can't attack impassable
+                     enemies from adjacent tiles, so we walk onto the tile and
+                     fire from own position.
+    "retreat"      — after destroying/seeing the tile clear, step off in any
+                     available direction.
+    "heal_walk"    — walking to a damaged friendly. Interrupted if bulletin
+                     comes under threat.
+    "heal"         — in range (dist²<=2); heal the target.
+
+Public API (MarkerGuardMixin):
+    _run_marker_guard(ct)         — dispatch entry from main.run().
+    _find_damaged_friendly(ct)    — shared with DefenderMixin (overrides it;
+                                    returns closest damaged friendly in vision).
+
+State on self:
+    self.bulletin_tile (set once in _init_bot).
+    self._mg_phase, self._mg_heal_target.
+
+Interactions:
+    - The core re-places the marker (via CoreMixin._run_core) when the guard
+      clears the tile; the guard itself never writes a marker.
+    - Calls _astar_harness from navigation.py.
+"""
 
 from __future__ import annotations
 
@@ -14,8 +49,10 @@ if TYPE_CHECKING:
 
 
 class MarkerGuardMixin:
-    """Mixin for marker guard role: protects and restores the bulletin marker,
-    and heals nearby damaged friendly entities when idle."""
+    """Mixin for marker guard role: protect/restore the bulletin marker, heal when idle.
+
+    State: _mg_phase ("attack"|"retreat"|"heal"|"heal_walk"|None), _mg_heal_target.
+    """
 
     bulletin_tile: Optional[Position]
     terrain_map: dict

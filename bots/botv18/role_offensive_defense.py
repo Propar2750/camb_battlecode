@@ -1,5 +1,67 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v11 — Offensive Defense mixin: aggressive defense near core."""
+"""Bot v18 — Offensive Defense mixin: aggressively turret the area near our core.
+
+Spawned on-demand by CoreMixin when the core sees enemies. Higher priority than
+marker guard and ordinary defender — this role proactively turns our resource
+infrastructure into a turret forest: when it sees an enemy, it finds the
+ACTIVE friendly conveyor chain (the tile most downstream that's currently
+carrying ore), destroys one of those tiles, and replaces it with a sentinel
+(or gunner) facing the enemy. The sentinel inherits the conveyor's ammo
+supply for free.
+
+Key idea: only convert ACTIVE chains. Traces both downstream (via conv_forward)
+and upstream (via conv_reverse) from visible ore-carrying conveyors, plus
+empty tiles fed by active chains (potential sentinel spots that don't require
+destroying anything). Avoids building where it would block ALL ammo feeders
+(see `_find_non_blocking_dir_sentinel` / `_find_non_blocking_dir_gunner`).
+
+Phases (self._odef_phase):
+    None                    — idle; scan for enemy + pick best sentinel/gunner
+                              spot in vision. If found, capture turret type
+                              and go "navigate".
+    "navigate"              — walk to the target active tile via A*. Transition
+                              to "destroy_and_build" when adjacent.
+    "destroy_and_build"     — on arrival: fire enemy on target if any; destroy
+                              friendly conveyor on target; step off; place
+                              sentinel/gunner facing the best visible enemy.
+                              Stores _odef_destroyed_info so later logic can
+                              rebuild the conveyor if the sentinel/gunner
+                              becomes inactive.
+
+Post-placement maintenance:
+    _check_sentinel_status / _check_gunner_status reports "active" / "reorient"
+    / "idle" / "inactive" / "out_of_vision". On reorient the bot rebuilds with
+    a new direction; on inactive with idle>=5 rounds it can restore the
+    conveyor at that tile (using _odef_destroyed_info) and retarget.
+
+Idle roam (when no enemies visible):
+    _odef_roam_target + _odef_roam_stuck drive a simple patrol around the core
+    so the bot stays positioned near the action.
+
+Public API (OffensiveDefenseMixin):
+    _run_offensive_defense(ct) — main dispatch for ROLE_OFFENSIVE_DEFENSE.
+
+Major helpers:
+    _find_active_conveyor_tiles(ct)           — 4-phase scan (seed/downstream/
+                                                upstream/feed-targets).
+    _scan_visible_enemies(ct)                 — returns (bots, turrets,
+                                                conveyors, barriers).
+    _find_non_blocking_dir_sentinel/gunner    — can_fire_from validation +
+                                                ammo-feed-preserving direction pick.
+    _rescan_best_enemy_for_tile               — for on-arrival retargeting.
+    _check_sentinel_status / _check_gunner_status — placed-turret inspection.
+
+State on self (all prefixed _odef_*):
+    _odef_phase, _odef_target, _odef_destroyed_info (for restoration),
+    _odef_idle_turns, _odef_reorient_enemy, _odef_nav_stuck, _odef_roam_target/_stuck/_last_pos,
+    _odef_turret_type ("sentinel" | "gunner").
+
+Interactions:
+    - Reads conv_forward / conv_reverse from LocalMapMixin to trace chains.
+    - Uses _astar_harness for navigation.
+    - Calls _execute_build-style logic inline (this role has too much
+      bespoke build/restore logic to reuse shared.py cleanly).
+"""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -76,8 +138,13 @@ _UNBUILDABLE_ENTITIES = frozenset((
 
 
 class OffensiveDefenseMixin:
-    """Mixin for offensive defense role — spawned on-demand when core detects enemies.
-    Higher priority than marker guard and defender."""
+    """Mixin for offensive defense: destroy active conveyor tiles and replace with sentinels/gunners.
+
+    Phase machine: _odef_phase ∈ {None, "navigate", "destroy_and_build"}.
+    State: _odef_target, _odef_destroyed_info (for restoration), _odef_idle_turns,
+        _odef_reorient_enemy, _odef_nav_stuck, _odef_roam_target/_stuck/_last_pos,
+        _odef_turret_type.
+    """
 
     terrain_map: dict
     entity_map: dict

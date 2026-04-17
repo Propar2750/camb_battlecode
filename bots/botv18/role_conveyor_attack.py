@@ -1,5 +1,54 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v11 — Conveyor Attack mixin: build conveyor chain toward enemy core, stop at dist² ≤ 32."""
+"""Bot v18 — Conveyor Attack mixin: extend a conveyor chain into enemy territory.
+
+Triggered mid-run from HarvesterMixin when a planned conveyor tile sits 4× closer
+to the enemy core than to ours — the chain is crossing the map, so instead of
+completing it as a supply line, we flip self.role = ROLE_CONVEYOR_ATTACK and
+redirect it toward the enemy core. The bot keeps building cardinal conveyors +
+bridges toward the enemy, stops within CONV_ATTACK_STOP_DIST_SQ (32) of the
+enemy core, places a sentinel there (pointed at enemy core), and then enters
+"guardian" mode to heal friendly buildings in the area.
+
+Phases (driven by multiple flags, no single enum):
+    • Building chain — extend conveyor_astar path toward enemy core; stop when
+      the next tile would be within dist²<=32 of enemy core. Uses HarvesterMixin's
+      _conv_walk_to_waypoint for post-bridge walks.
+    • Pending sentinel (self._ca_sentinel_target set) — use _execute_build to
+      navigate to the step-off tile and place a sentinel facing the enemy core.
+      On success, flip self.role = ROLE_HARVESTER (goes back to normal harvesting)
+      and set self._ca_guardian=True via ... no, role change resets. In current
+      code, guardian mode is entered by setting _ca_guardian=True separately.
+    • Guardian (self._ca_guardian=True) — scan for damaged friendly buildings,
+      walk to them via DefenderMixin helpers, heal them, drives
+      _ca_heal_phase ∈ {None, "heal_walk", "heal"}.
+
+Public API (ConveyorAttackMixin):
+    _run_conveyor_attack(ct) — main dispatch from main.run() for ROLE_CONVEYOR_ATTACK.
+
+Helpers:
+    _ca_reset()                — clear conveyor chain state (path cache,
+                                  my_chain_tiles, walk waypoint) but keep
+                                  sentinel/guardian state intact.
+    _run_ca_guardian(ct)       — heal-patrol FSM.
+    _get_enemy_core_adjacent_goals(...)  — module-level function analogous to
+                                           _get_core_adjacent_goals, for
+                                           cardinal neighbors of the 3x3 enemy
+                                           core.
+
+State on self:
+    _ca_sentinel_target   — (x, y) pending sentinel placement.
+    _ca_guardian          — True once sentinel placed, enter heal patrol.
+    _ca_heal_target       — (x, y) current heal target.
+    _ca_heal_phase        — None | "heal_walk" | "heal".
+    (inherits HarvesterMixin conveyor state: _conveyor_path, _my_chain_tiles,
+     _walk_waypoint, _walk_phase, _conv_astar_saved, etc.)
+
+Interactions:
+    - Reuses HarvesterMixin._conv_walk_to_waypoint and _compute_intermediate_goals.
+    - Reuses DefenderMixin._defender_walk_toward, _find_damaged_friendly.
+    - Calls _execute_build (shared.py) for sentinel placement.
+    - Mid-run role transition from HarvesterMixin._run_conveyor_build.
+"""
 
 from __future__ import annotations
 
@@ -46,7 +95,11 @@ def _get_enemy_core_adjacent_goals(ex, ey, terrain_map, entity_map, map_w, map_h
 
 
 class ConveyorAttackMixin:
-    """Mixin for conveyor attack role: build conveyors toward enemy core, stop at dist² ≤ 32."""
+    """Mixin for conveyor attack role: extend conveyor chain toward enemy, sentinel, guardian-heal.
+
+    State: _ca_sentinel_target, _ca_guardian, _ca_heal_target, _ca_heal_phase;
+    plus inherited HarvesterMixin conveyor-build state.
+    """
 
     def _ca_reset(self):
         """Reset conveyor chain-building state. Preserves sentinel/guardian state."""
