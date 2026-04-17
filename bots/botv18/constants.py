@@ -12,7 +12,7 @@ Exports (by category):
     A* budgets: ASTAR_BUDGET_PER_ROUND (350), ASTAR_TOTAL_EXPANSION_CAP (2000),
         CONV_ASTAR_BUDGET_PER_ROUND (120), CONV_ASTAR_TOTAL_CAP (3000), and
         intermediate-waypoint thresholds (INTERMEDIATE_TRIGGER_DIST_SQ etc.).
-    Role codes: ROLE_HARVESTER=1 ... ROLE_ORE_BLOCKER=14, plus VALID_ROLES tuple.
+    Role codes: ROLE_HARVESTER=1 ... ROLE_AX_CONVEYOR=15, plus VALID_ROLES tuple.
     Symmetry codes: SYM_ROTATION=1, SYM_VERTICAL=2, SYM_HORIZONTAL=3.
     Bulletin encoding: value = (symmetry << 4) | role. Bits 0-3 role (1-15),
         bits 4-5 symmetry. role=0 means "scout symmetry report, no role".
@@ -107,6 +107,10 @@ RANDOM_ATTACK_COOLDOWN = 200          # minimum rounds between two random attack
 MAX_ORE_BLOCKERS = 0               # ore blockers spawned early to deny enemy ore
 ORE_BLOCKER_SPAWN_AFTER = 3        # spawn ore blocker after this many harvesters
 
+MAX_AX_CONVEYOR = 0                # ax conveyor builders — stub role, feature-flagged off
+AX_CONVEYOR_TI_THRESHOLD = 150     # Ti needed before spawning an ax conveyor builder
+AX_CONVEYOR_ROUND_THRESHOLD = 350  # min round before spawning ax conveyor builders
+
 MAX_ATTACK_AMBUSH = 2              # ambush/decoy bots — draw fire, break conveyors, place sentinels
 MAX_ATTACK_SUPPORT = 2             # support bots — heal leader, place launchers
 MAX_ATTACK_OUTER = 1               # outer attacker — breaks conveyors at 6-7 tiles, places sentinels
@@ -126,7 +130,8 @@ ROLE_ATTACK_SUPPORT = 11
 ROLE_CONVEYOR_ATTACK = 12
 ROLE_ATTACK_OUTER = 13
 ROLE_ORE_BLOCKER = 14
-VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT, ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD, ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK, ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_CONVEYOR_ATTACK, ROLE_ATTACK_OUTER, ROLE_ORE_BLOCKER)
+ROLE_AX_CONVEYOR = 15
+VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT, ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD, ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK, ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_CONVEYOR_ATTACK, ROLE_ATTACK_OUTER, ROLE_ORE_BLOCKER, ROLE_AX_CONVEYOR)
 
 # Symmetry types (stored in bits 4-5 of bulletin marker)
 SYM_ROTATION = 1    # 180° rotation: (W-1-x, H-1-y)

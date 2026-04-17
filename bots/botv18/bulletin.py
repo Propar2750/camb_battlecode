@@ -27,7 +27,7 @@ Public API:
 
 Encoding (repeated here because it's load-bearing):
     value = (symmetry << 4) | role
-    bits 0-3: role code 1-14 (VALID_ROLES) or 0 for scout symmetry report
+    bits 0-3: role code 1-15 (VALID_ROLES) or 0 for scout symmetry report
     bits 4-5: symmetry 0=unknown, 1=SYM_ROTATION, 2=SYM_VERTICAL, 3=SYM_HORIZONTAL
 
 State touched: self.bulletin_tile (set once in _init_bot), self.role,

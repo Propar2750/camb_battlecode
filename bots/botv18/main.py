@@ -43,7 +43,7 @@ from constants import (
     ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD,
     ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK,
     ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_CONVEYOR_ATTACK, ROLE_ATTACK_OUTER,
-    ROLE_ORE_BLOCKER,
+    ROLE_ORE_BLOCKER, ROLE_AX_CONVEYOR,
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
 )
 from bulletin import _pick_bulletin_tile, BulletinMixin
@@ -66,6 +66,7 @@ from role_attack_follower import AttackFollowerMixin
 from role_conveyor_attack import ConveyorAttackMixin
 from role_outer_attacker import OuterAttackerMixin
 from role_ore_blocker import OreBlockerMixin
+from role_ax_conveyor import AxConveyorMixin
 from role_launcher import LauncherMixin
 from flow_measure import FlowMeasureMixin
 
@@ -91,6 +92,7 @@ class Player(
     ConveyorAttackMixin,
     OuterAttackerMixin,
     OreBlockerMixin,
+    AxConveyorMixin,
     LauncherMixin,
     FlowMeasureMixin,
 ):
@@ -114,6 +116,7 @@ class Player(
         self.num_attack_ambush_spawned = 0
         self.num_attack_support_spawned = 0
         self.num_attack_outer_spawned = 0
+        self.num_ax_conveyor_spawned = 0
         self.enemy_core_pos = None    # (x, y) shared enemy core position (set by vision or symmetry)
         self._marker_guard_spawned = False
         self._detected_enemy_pos = None   # Position of enemy detected by core (for defender spawn direction)
@@ -386,6 +389,7 @@ class Player(
         ROLE_CONVEYOR_ATTACK:   (255, 0, 255),    # magenta
         ROLE_ATTACK_OUTER:      (200, 100, 0),    # dark orange
         ROLE_ORE_BLOCKER:       (0, 128, 0),      # dark green
+        ROLE_AX_CONVEYOR:       (255, 105, 180),  # pink
     }
 
     def _run_bot(self, ct: Controller):
@@ -438,6 +442,8 @@ class Player(
             self._run_outer_attacker(ct)
         elif self.role == ROLE_ORE_BLOCKER:
             self._run_ore_blocker(ct)
+        elif self.role == ROLE_AX_CONVEYOR:
+            self._run_ax_conveyor(ct)
 
         # Fallback: use self.goal if role didn't set _debug_goal explicitly
         if self._debug_goal is None and self.goal is not None:

@@ -73,7 +73,7 @@ from constants import (
     ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD,
     ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK,
     ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_ATTACK_OUTER,
-    ROLE_ORE_BLOCKER,
+    ROLE_ORE_BLOCKER, ROLE_AX_CONVEYOR,
     INITIAL_HARVESTERS,
     MAX_SCOUTS, SCOUT_TI_THRESHOLD, SCOUT_ROUND_THRESHOLD,
     MAX_HARVESTERS, HARVESTER_TI_THRESHOLD, HARVESTER_ROUND_THRESHOLD,
@@ -83,6 +83,7 @@ from constants import (
     RANDOM_ATTACK_TI_THRESHOLD, RANDOM_ATTACK_ROUND_THRESHOLD, RANDOM_ATTACK_COOLDOWN,
     MAX_ATTACK_AMBUSH, MAX_ATTACK_SUPPORT, MAX_ATTACK_OUTER, MAX_ATTACK_FOLLOWERS,
     MAX_ORE_BLOCKERS, ORE_BLOCKER_SPAWN_AFTER,
+    MAX_AX_CONVEYOR, AX_CONVEYOR_TI_THRESHOLD, AX_CONVEYOR_ROUND_THRESHOLD,
     RESERVE_MULTIPLIER, RESERVE_ROUND_THRESHOLD,
 )
 from bulletin import _pick_bulletin_tile
@@ -124,6 +125,7 @@ class CoreMixin:
     num_attack_ambush_spawned: int
     num_attack_support_spawned: int
     num_ore_blockers_spawned: int
+    num_ax_conveyor_spawned: int
     _marker_guard_spawned: bool
     _raw_ax_detected: bool
     _wait_turns: int
@@ -198,6 +200,13 @@ class CoreMixin:
         # Foundry builder (triggered when raw axionite detected on conveyors near core)
         if self._raw_ax_detected and self.num_foundry_builders_spawned < 1:
             self.spawn_queue.append(ROLE_FOUNDRY_BUILDER)
+
+        # Ax conveyor builder (stub role — feature-flagged off via MAX_AX_CONVEYOR=0)
+        if (ti > AX_CONVEYOR_TI_THRESHOLD * scale
+                and current_round > AX_CONVEYOR_ROUND_THRESHOLD
+                and self.num_ax_conveyor_spawned < MAX_AX_CONVEYOR):
+            needed = MAX_AX_CONVEYOR - self.num_ax_conveyor_spawned
+            self.spawn_queue.extend([ROLE_AX_CONVEYOR] * needed)
 
         # Attack squad (requires known symmetry) — ambush, support, outer, then leader
         if ti > ATTACKER_TI_THRESHOLD * scale and current_round > ATTACKER_ROUND_THRESHOLD and self._bulletin_has_symmetry:
@@ -395,4 +404,6 @@ class CoreMixin:
                 self.num_attack_outer_spawned += 1
             elif role == ROLE_ORE_BLOCKER:
                 self.num_ore_blockers_spawned += 1
+            elif role == ROLE_AX_CONVEYOR:
+                self.num_ax_conveyor_spawned += 1
             self.spawn_queue.pop(0)
