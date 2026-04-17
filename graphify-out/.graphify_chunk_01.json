@@ -1,0 +1,261 @@
+{
+  "nodes": [
+    {"id": "index_cambc_overview", "label": "Cambridge Battlecode Overview", "file_type": "document", "source_file": "documentation/index.md", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "index_quick_start", "label": "Quick Start Guide", "file_type": "document", "source_file": "documentation/index.md", "source_location": "lines 9-15", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "constants_game_constants", "label": "GameConstants Namespace", "file_type": "document", "source_file": "documentation/api/constants.md", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "constants_max_turns", "label": "MAX_TURNS=2000", "file_type": "document", "source_file": "documentation/api/constants.md", "source_location": "line 17", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "constants_max_team_units", "label": "MAX_TEAM_UNITS=50", "file_type": "document", "source_file": "documentation/api/constants.md", "source_location": "line 18", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "constants_stack_size", "label": "STACK_SIZE=10", "file_type": "document", "source_file": "documentation/api/constants.md", "source_location": "line 19", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "constants_starting_titanium", "label": "STARTING_TITANIUM=500", "file_type": "document", "source_file": "documentation/api/constants.md", "source_location": "line 20", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "constants_passive_ti_interval", "label": "Passive Titanium Income (10 per 4 rounds)", "file_type": "document", "source_file": "documentation/api/constants.md", "source_location": "lines 22-23", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "constants_radii_vision_action", "label": "Vision/Action Radii Table", "file_type": "document", "source_file": "documentation/api/constants.md", "source_location": "lines 28-40", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "constants_base_costs", "label": "Base Costs Table", "file_type": "document", "source_file": "documentation/api/constants.md", "source_location": "lines 44-58", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "constants_max_hp", "label": "Max HP Table", "file_type": "document", "source_file": "documentation/api/constants.md", "source_location": "lines 62-78", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "constants_combat", "label": "Combat Constants Table", "file_type": "document", "source_file": "documentation/api/constants.md", "source_location": "lines 82-103", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "controller_class", "label": "Controller API", "file_type": "document", "source_file": "documentation/api/controller.md", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "controller_queries", "label": "Controller Info Queries (unit/turret/building)", "file_type": "document", "source_file": "documentation/api/controller.md", "source_location": "lines 14-96", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "controller_building_methods", "label": "Controller Building Methods", "file_type": "document", "source_file": "documentation/api/controller.md", "source_location": "lines 124-171", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "controller_markers", "label": "Controller Marker Methods", "file_type": "document", "source_file": "documentation/api/controller.md", "source_location": "lines 187-193", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "controller_combat", "label": "Controller Combat Methods", "file_type": "document", "source_file": "documentation/api/controller.md", "source_location": "lines 195-209", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "controller_core_methods", "label": "Controller Core Methods (convert, spawn)", "file_type": "document", "source_file": "documentation/api/controller.md", "source_location": "lines 211-217", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "controller_debug_indicators", "label": "Controller Debug Indicators", "file_type": "document", "source_file": "documentation/api/controller.md", "source_location": "lines 219-223", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "types_team", "label": "Team Enum", "file_type": "document", "source_file": "documentation/api/types.md", "source_location": "lines 14-19", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "types_entity_type", "label": "EntityType Enum", "file_type": "document", "source_file": "documentation/api/types.md", "source_location": "lines 21-40", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "types_resource_type", "label": "ResourceType Enum", "file_type": "document", "source_file": "documentation/api/types.md", "source_location": "lines 42-49", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "types_environment", "label": "Environment Enum", "file_type": "document", "source_file": "documentation/api/types.md", "source_location": "lines 51-59", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "types_direction", "label": "Direction Enum", "file_type": "document", "source_file": "documentation/api/types.md", "source_location": "lines 61-84", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "types_position", "label": "Position NamedTuple", "file_type": "document", "source_file": "documentation/api/types.md", "source_location": "lines 86-111", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "types_game_error", "label": "GameError Exception", "file_type": "document", "source_file": "documentation/api/types.md", "source_location": "lines 113-120", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "cli_commands", "label": "cambc CLI Command Reference", "file_type": "document", "source_file": "documentation/getting-started/cli.md", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "cli_run", "label": "cambc run (local match)", "file_type": "document", "source_file": "documentation/getting-started/cli.md", "source_location": "lines 31-56", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "cli_test_run", "label": "cambc test-run (remote, enforces 2ms)", "file_type": "document", "source_file": "documentation/getting-started/cli.md", "source_location": "lines 116-128", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "cli_submit", "label": "cambc submit", "file_type": "document", "source_file": "documentation/getting-started/cli.md", "source_location": "lines 97-110", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "cli_watch", "label": "cambc watch (replay viewer)", "file_type": "document", "source_file": "documentation/getting-started/cli.md", "source_location": "lines 58-74", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "cli_toml_config", "label": "cambc.toml Configuration", "file_type": "document", "source_file": "documentation/getting-started/cli.md", "source_location": "lines 19-27", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "first_bot_player_class", "label": "Player Class Structure", "file_type": "document", "source_file": "documentation/getting-started/first-bot.md", "source_location": "lines 22-79", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "first_bot_one_player_per_unit", "label": "One Player Per Unit Concept", "file_type": "document", "source_file": "documentation/getting-started/first-bot.md", "source_location": "lines 83-84", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "first_bot_time_limit", "label": "2ms CPU Time Limit", "file_type": "document", "source_file": "documentation/getting-started/first-bot.md", "source_location": "lines 92-93", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "first_bot_stdlib_only_rationale", "label": "Stdlib-Only Rationale", "file_type": "document", "source_file": "documentation/getting-started/first-bot.md", "source_location": "lines 95-96", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "first_bot_markers_as_comms_rationale", "label": "Markers Are Only Inter-Unit Communication (rationale)", "file_type": "document", "source_file": "documentation/getting-started/first-bot.md", "source_location": "lines 82-84", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "install_requirements", "label": "Installation Requirements (Python 3.12/3.13)", "file_type": "document", "source_file": "documentation/getting-started/installation.md", "source_location": "lines 5-18", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "install_components_table", "label": "What's Included (CLI, module, titan_runner)", "file_type": "document", "source_file": "documentation/getting-started/installation.md", "source_location": "lines 34-41", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "matches_format", "label": "5-Game Match Format", "file_type": "document", "source_file": "documentation/getting-started/matches.md", "source_location": "lines 5-18", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "matches_ladder_elo", "label": "Ladder and Elo Scheduling", "file_type": "document", "source_file": "documentation/getting-started/matches.md", "source_location": "lines 20-37", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "matches_test_run_rationale", "label": "Test Runs Verify 2ms Limit (rationale)", "file_type": "document", "source_file": "documentation/getting-started/matches.md", "source_location": "lines 49-59", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "running_debugging_guide", "label": "Debugging Guide (stdout replay, stderr live, indicators)", "file_type": "document", "source_file": "documentation/getting-started/running-matches.md", "source_location": "lines 70-75", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "submit_requirements", "label": "Submission Requirements (zip size, no native ext.)", "file_type": "document", "source_file": "documentation/getting-started/submitting.md", "source_location": "lines 29-42", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "spec_builder_bot", "label": "Builder Bot Specification", "file_type": "document", "source_file": "documentation/spec/builder-bot.md", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_builder_bot_own_tile_attack_rationale", "label": "Builder Bot Own-Tile Attack (2 dmg/2 Ti) rationale", "file_type": "document", "source_file": "documentation/spec/builder-bot.md", "source_location": "lines 48-56", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "spec_conveyor", "label": "Conveyor Building", "file_type": "document", "source_file": "documentation/spec/conveyors.md", "source_location": "lines 9-26", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_splitter", "label": "Splitter Building", "file_type": "document", "source_file": "documentation/spec/conveyors.md", "source_location": "lines 28-36", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_bridge", "label": "Bridge Building", "file_type": "document", "source_file": "documentation/spec/conveyors.md", "source_location": "lines 38-51", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_armoured_conveyor", "label": "Armoured Conveyor", "file_type": "document", "source_file": "documentation/spec/conveyors.md", "source_location": "lines 53-61", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_resource_distribution_rules", "label": "Resource Distribution Rules (end of round)", "file_type": "document", "source_file": "documentation/spec/conveyors.md", "source_location": "lines 63-73", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "spec_core", "label": "Core Specification", "file_type": "document", "source_file": "documentation/spec/core.md", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_core_conversion", "label": "Core Ax->Ti Conversion (1:4)", "file_type": "document", "source_file": "documentation/spec/core.md", "source_location": "lines 35-45", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_raw_ax_destroyed_warning", "label": "Raw Axionite Destroyed by Core (rationale)", "file_type": "document", "source_file": "documentation/spec/core.md", "source_location": "line 33", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "spec_harvester", "label": "Harvester", "file_type": "document", "source_file": "documentation/spec/harvester-and-foundry.md", "source_location": "lines 5-23", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_foundry", "label": "Axionite Foundry", "file_type": "document", "source_file": "documentation/spec/harvester-and-foundry.md", "source_location": "lines 27-42", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_foundry_scaling_warning", "label": "Foundry 100% Scaling Warning (rationale)", "file_type": "document", "source_file": "documentation/spec/harvester-and-foundry.md", "source_location": "line 36", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "spec_road", "label": "Road (walkable)", "file_type": "document", "source_file": "documentation/spec/other-buildings.md", "source_location": "lines 5-13", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_barrier", "label": "Barrier (blocks space)", "file_type": "document", "source_file": "documentation/spec/other-buildings.md", "source_location": "lines 15-23", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_marker", "label": "Marker (u32 inter-unit comms)", "file_type": "document", "source_file": "documentation/spec/other-buildings.md", "source_location": "lines 25-59", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "spec_overview", "label": "Game Overview", "file_type": "document", "source_file": "documentation/spec/overview.md", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_win_conditions", "label": "Win Conditions (tiebreaker sequence)", "file_type": "document", "source_file": "documentation/spec/overview.md", "source_location": "lines 14-24", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_map_details", "label": "Map Details (symmetry guarantee)", "file_type": "document", "source_file": "documentation/spec/overview.md", "source_location": "lines 26-35", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_computational_constraints", "label": "Computational Constraints (2ms, 1GB, stdlib)", "file_type": "document", "source_file": "documentation/spec/overview.md", "source_location": "lines 65-69", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "spec_reference_tables", "label": "Entity Reference Tables", "file_type": "document", "source_file": "documentation/spec/reference.md", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_cost_scaling_formula", "label": "Cost Scaling Formula (additive, floor(scale*base))", "file_type": "document", "source_file": "documentation/spec/reference.md", "source_location": "lines 54-70", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "spec_resources_titanium", "label": "Titanium Resource", "file_type": "document", "source_file": "documentation/spec/resources.md", "source_location": "lines 5-10", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_resources_axionite", "label": "Axionite Resource (raw vs refined)", "file_type": "document", "source_file": "documentation/spec/resources.md", "source_location": "lines 12-29", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_resources_enemy_delivery_warning", "label": "Resources Can Be Delivered To Enemy (warning)", "file_type": "document", "source_file": "documentation/spec/resources.md", "source_location": "line 37", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "spec_turret_gunner", "label": "Gunner Turret", "file_type": "document", "source_file": "documentation/spec/turrets.md", "source_location": "lines 15-34", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_turret_sentinel", "label": "Sentinel Turret", "file_type": "document", "source_file": "documentation/spec/turrets.md", "source_location": "lines 36-53", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_turret_breach", "label": "Breach Turret (splash, friendly fire)", "file_type": "document", "source_file": "documentation/spec/turrets.md", "source_location": "lines 55-70", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_turret_launcher", "label": "Launcher Turret (throws bots)", "file_type": "document", "source_file": "documentation/spec/turrets.md", "source_location": "lines 72-92", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "spec_turret_ammo_rules", "label": "Turret Ammo Rules (accept only when empty)", "file_type": "document", "source_file": "documentation/spec/turrets.md", "source_location": "lines 5-13", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "botv18_main_player_class", "label": "botv18 Player Class (mixin composition)", "file_type": "code", "source_file": "bots/botv18/main.py", "source_location": "lines 74-98", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_main_run_dispatch", "label": "Player.run() dispatch by EntityType", "file_type": "code", "source_file": "bots/botv18/main.py", "source_location": "lines 369-389", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_main_run_bot_role_dispatch", "label": "_run_bot() role dispatch", "file_type": "code", "source_file": "bots/botv18/main.py", "source_location": "lines 414-465", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_main_init_bot", "label": "_init_bot (find core, read bulletin)", "file_type": "code", "source_file": "bots/botv18/main.py", "source_location": "lines 333-363", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_main_init_state", "label": "Player.__init__ state dictionary", "file_type": "code", "source_file": "bots/botv18/main.py", "source_location": "lines 99-327", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_main_role_colors", "label": "_ROLE_COLORS debug lookup table", "file_type": "code", "source_file": "bots/botv18/main.py", "source_location": "lines 396-412", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_main_self_heal_rationale", "label": "Self-Heal at HP<=18 Rationale", "file_type": "code", "source_file": "bots/botv18/main.py", "source_location": "lines 426-429", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "botv18_constants_roles", "label": "Role Codes (ROLE_HARVESTER..ROLE_AX_CONVEYOR)", "file_type": "code", "source_file": "bots/botv18/constants.py", "source_location": "lines 120-135", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_constants_symmetry", "label": "Symmetry Codes (SYM_ROTATION/VERTICAL/HORIZONTAL)", "file_type": "code", "source_file": "bots/botv18/constants.py", "source_location": "lines 137-145", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_constants_bulletin_encoding", "label": "Bulletin Marker Encoding (symmetry<<4 | role)", "file_type": "code", "source_file": "bots/botv18/constants.py", "source_location": "lines 142-145", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_constants_entity_codes", "label": "Entity Codes (E_NONE..E_MARKER, ENEMY_OFFSET)", "file_type": "code", "source_file": "bots/botv18/constants.py", "source_location": "lines 147-170", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_constants_terrain_codes", "label": "Terrain Codes (T_UNKNOWN..T_ORE_AX)", "file_type": "code", "source_file": "bots/botv18/constants.py", "source_location": "lines 198-215", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_constants_astar_budgets", "label": "A* Budgets (per round + total cap)", "file_type": "code", "source_file": "bots/botv18/constants.py", "source_location": "lines 58-61", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_constants_conv_costs", "label": "Conveyor A* Tile Cost Table", "file_type": "code", "source_file": "bots/botv18/constants.py", "source_location": "lines 253-264", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_constants_spawn_config", "label": "Spawn Configuration Thresholds", "file_type": "code", "source_file": "bots/botv18/constants.py", "source_location": "lines 81-118", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_constants_reserve", "label": "Titanium Reserve (RESERVE_ROUND_THRESHOLD)", "file_type": "code", "source_file": "bots/botv18/constants.py", "source_location": "lines 73-75", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_constants_impassable_sets", "label": "Impassable Sets (terrain/entities/enemies)", "file_type": "code", "source_file": "bots/botv18/constants.py", "source_location": "lines 221-302", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_constants_direction_maps", "label": "Direction/Delta Lookup Maps", "file_type": "code", "source_file": "bots/botv18/constants.py", "source_location": "lines 49-56, 239-247", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "botv18_pathfinding_astar", "label": "astar() next-step pathfinder", "file_type": "code", "source_file": "bots/botv18/pathfinding.py", "source_location": "lines 82-188", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_pathfinding_conveyor_astar", "label": "conveyor_astar() full-path conveyor builder", "file_type": "code", "source_file": "bots/botv18/pathfinding.py", "source_location": "lines 261-451", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_pathfinding_resumable_rationale", "label": "Resumable A* Rationale (2ms CPU budget)", "file_type": "code", "source_file": "bots/botv18/pathfinding.py", "source_location": "lines 2-56", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_pathfinding_return_codes", "label": "astar() return code enumeration (1-6)", "file_type": "code", "source_file": "bots/botv18/pathfinding.py", "source_location": "lines 84-92", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_pathfinding_get_core_adj_goals", "label": "_get_core_adjacent_goals helper", "file_type": "code", "source_file": "bots/botv18/pathfinding.py", "source_location": "lines 196-220", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_pathfinding_has_wall_between", "label": "_has_wall_between (bridge validity)", "file_type": "code", "source_file": "bots/botv18/pathfinding.py", "source_location": "lines 241-258", "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "botv18_pathfinding_dbg", "label": "dbg() stderr helper", "file_type": "code", "source_file": "bots/botv18/pathfinding.py", "source_location": "lines 78-79", "source_url": null, "captured_at": null, "author": null, "contributor": null}
+  ],
+
+  "edges": [
+    {"source": "index_cambc_overview", "target": "controller_class", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/index.md", "source_location": "line 39", "weight": 1.0},
+    {"source": "index_cambc_overview", "target": "types_entity_type", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/index.md", "source_location": "line 40", "weight": 1.0},
+    {"source": "index_cambc_overview", "target": "constants_game_constants", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/index.md", "source_location": "line 41", "weight": 1.0},
+    {"source": "index_cambc_overview", "target": "spec_overview", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/index.md", "source_location": "line 28", "weight": 1.0},
+    {"source": "index_cambc_overview", "target": "spec_builder_bot", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/index.md", "source_location": "line 29", "weight": 1.0},
+    {"source": "index_cambc_overview", "target": "cli_commands", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/index.md", "source_location": "line 25", "weight": 1.0},
+
+    {"source": "constants_game_constants", "target": "constants_max_turns", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/constants.md", "source_location": "line 17", "weight": 1.0},
+    {"source": "constants_game_constants", "target": "constants_max_team_units", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/constants.md", "source_location": "line 18", "weight": 1.0},
+    {"source": "constants_game_constants", "target": "constants_stack_size", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/constants.md", "source_location": "line 19", "weight": 1.0},
+    {"source": "constants_game_constants", "target": "constants_base_costs", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/constants.md", "source_location": "lines 44-58", "weight": 1.0},
+    {"source": "constants_game_constants", "target": "constants_radii_vision_action", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/constants.md", "source_location": "lines 28-40", "weight": 1.0},
+    {"source": "constants_game_constants", "target": "constants_combat", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/constants.md", "source_location": "lines 82-103", "weight": 1.0},
+    {"source": "constants_game_constants", "target": "constants_max_hp", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/constants.md", "source_location": "lines 62-78", "weight": 1.0},
+
+    {"source": "controller_class", "target": "controller_queries", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/controller.md", "source_location": "lines 14-96", "weight": 1.0},
+    {"source": "controller_class", "target": "controller_building_methods", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/controller.md", "source_location": "lines 124-171", "weight": 1.0},
+    {"source": "controller_class", "target": "controller_markers", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/controller.md", "source_location": "lines 187-193", "weight": 1.0},
+    {"source": "controller_class", "target": "controller_combat", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/controller.md", "source_location": "lines 195-209", "weight": 1.0},
+    {"source": "controller_class", "target": "controller_core_methods", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/controller.md", "source_location": "lines 211-217", "weight": 1.0},
+    {"source": "controller_class", "target": "controller_debug_indicators", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/controller.md", "source_location": "lines 219-223", "weight": 1.0},
+    {"source": "controller_queries", "target": "types_entity_type", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/controller.md", "source_location": "line 32", "weight": 1.0},
+    {"source": "controller_queries", "target": "types_position", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/controller.md", "source_location": "line 20", "weight": 1.0},
+    {"source": "controller_queries", "target": "types_environment", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/controller.md", "source_location": "line 60", "weight": 1.0},
+    {"source": "controller_queries", "target": "types_resource_type", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/controller.md", "source_location": "line 42", "weight": 1.0},
+    {"source": "controller_queries", "target": "types_team", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/controller.md", "source_location": "line 18", "weight": 1.0},
+    {"source": "controller_building_methods", "target": "types_direction", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/controller.md", "source_location": "lines 132-143", "weight": 1.0},
+    {"source": "controller_combat", "target": "spec_turret_launcher", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/api/controller.md", "source_location": "lines 207-209", "weight": 1.0},
+
+    {"source": "first_bot_player_class", "target": "controller_class", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/getting-started/first-bot.md", "source_location": "line 87", "weight": 1.0},
+    {"source": "first_bot_markers_as_comms_rationale", "target": "spec_marker", "relation": "rationale_for", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/getting-started/first-bot.md", "source_location": "line 84", "weight": 1.0},
+    {"source": "first_bot_time_limit", "target": "spec_computational_constraints", "relation": "rationale_for", "confidence": "INFERRED", "confidence_score": 0.85, "source_file": "documentation/getting-started/first-bot.md", "source_location": "lines 92-93", "weight": 1.0},
+    {"source": "first_bot_stdlib_only_rationale", "target": "spec_computational_constraints", "relation": "rationale_for", "confidence": "INFERRED", "confidence_score": 0.85, "source_file": "documentation/getting-started/first-bot.md", "source_location": "lines 95-96", "weight": 1.0},
+
+    {"source": "matches_test_run_rationale", "target": "cli_test_run", "relation": "rationale_for", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/getting-started/matches.md", "source_location": "lines 49-59", "weight": 1.0},
+    {"source": "matches_format", "target": "spec_win_conditions", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/getting-started/matches.md", "source_location": "lines 14-16", "weight": 1.0},
+    {"source": "cli_test_run", "target": "spec_computational_constraints", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/getting-started/cli.md", "source_location": "line 122", "weight": 1.0},
+
+    {"source": "spec_overview", "target": "spec_win_conditions", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/overview.md", "source_location": "lines 14-24", "weight": 1.0},
+    {"source": "spec_overview", "target": "spec_map_details", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/overview.md", "source_location": "lines 26-35", "weight": 1.0},
+    {"source": "spec_overview", "target": "spec_computational_constraints", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/overview.md", "source_location": "lines 65-69", "weight": 1.0},
+
+    {"source": "spec_builder_bot", "target": "spec_builder_bot_own_tile_attack_rationale", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/builder-bot.md", "source_location": "lines 48-56", "weight": 1.0},
+    {"source": "spec_builder_bot", "target": "spec_road", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/builder-bot.md", "source_location": "line 25", "weight": 1.0},
+    {"source": "spec_builder_bot", "target": "spec_conveyor", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/builder-bot.md", "source_location": "line 24", "weight": 1.0},
+    {"source": "spec_builder_bot", "target": "spec_core", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/builder-bot.md", "source_location": "line 26", "weight": 1.0},
+
+    {"source": "spec_conveyor", "target": "spec_resource_distribution_rules", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/conveyors.md", "source_location": "lines 63-73", "weight": 1.0},
+    {"source": "spec_splitter", "target": "spec_resource_distribution_rules", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/conveyors.md", "source_location": "line 71", "weight": 1.0},
+    {"source": "spec_bridge", "target": "spec_resource_distribution_rules", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/conveyors.md", "source_location": "lines 38-51", "weight": 1.0},
+
+    {"source": "spec_core", "target": "spec_raw_ax_destroyed_warning", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/core.md", "source_location": "line 33", "weight": 1.0},
+    {"source": "spec_raw_ax_destroyed_warning", "target": "spec_foundry", "relation": "rationale_for", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/core.md", "source_location": "line 33", "weight": 1.0},
+    {"source": "spec_core", "target": "spec_core_conversion", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/core.md", "source_location": "lines 35-45", "weight": 1.0},
+
+    {"source": "spec_foundry", "target": "spec_foundry_scaling_warning", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/harvester-and-foundry.md", "source_location": "line 36", "weight": 1.0},
+    {"source": "spec_foundry_scaling_warning", "target": "spec_cost_scaling_formula", "relation": "rationale_for", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/harvester-and-foundry.md", "source_location": "line 36", "weight": 1.0},
+
+    {"source": "spec_resources_axionite", "target": "spec_foundry", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/resources.md", "source_location": "line 19", "weight": 1.0},
+    {"source": "spec_resources_titanium", "target": "constants_passive_ti_interval", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/resources.md", "source_location": "line 7", "weight": 1.0},
+    {"source": "spec_resources_enemy_delivery_warning", "target": "spec_conveyor", "relation": "rationale_for", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/resources.md", "source_location": "line 37", "weight": 1.0},
+
+    {"source": "spec_turret_gunner", "target": "spec_turret_ammo_rules", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/turrets.md", "source_location": "lines 5-13", "weight": 1.0},
+    {"source": "spec_turret_sentinel", "target": "spec_turret_ammo_rules", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/turrets.md", "source_location": "lines 5-13", "weight": 1.0},
+    {"source": "spec_turret_breach", "target": "spec_turret_ammo_rules", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/turrets.md", "source_location": "lines 5-13", "weight": 1.0},
+    {"source": "spec_turret_launcher", "target": "spec_builder_bot", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "documentation/spec/turrets.md", "source_location": "lines 72-92", "weight": 1.0},
+
+    {"source": "botv18_main_player_class", "target": "botv18_main_init_state", "relation": "shares_data_with", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/main.py", "source_location": "lines 99-327", "weight": 1.0},
+    {"source": "botv18_main_run_dispatch", "target": "botv18_main_run_bot_role_dispatch", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/main.py", "source_location": "line 383", "weight": 1.0},
+    {"source": "botv18_main_run_dispatch", "target": "botv18_main_init_bot", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/main.py", "source_location": "line 375", "weight": 1.0},
+    {"source": "botv18_main_run_bot_role_dispatch", "target": "botv18_constants_roles", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/main.py", "source_location": "lines 436-465", "weight": 1.0},
+    {"source": "botv18_main_run_bot_role_dispatch", "target": "botv18_main_role_colors", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/main.py", "source_location": "lines 432-434", "weight": 1.0},
+    {"source": "botv18_main_role_colors", "target": "botv18_constants_roles", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/main.py", "source_location": "lines 396-412", "weight": 1.0},
+    {"source": "botv18_main_init_bot", "target": "botv18_constants_bulletin_encoding", "relation": "references", "confidence": "INFERRED", "confidence_score": 0.85, "source_file": "bots/botv18/main.py", "source_location": "line 362", "weight": 1.0},
+    {"source": "botv18_main_run_dispatch", "target": "types_entity_type", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/main.py", "source_location": "lines 380-389", "weight": 1.0},
+    {"source": "botv18_main_self_heal_rationale", "target": "botv18_main_run_bot_role_dispatch", "relation": "rationale_for", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/main.py", "source_location": "lines 426-429", "weight": 1.0},
+
+    {"source": "botv18_constants_roles", "target": "botv18_constants_bulletin_encoding", "relation": "shares_data_with", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/constants.py", "source_location": "lines 142-145", "weight": 1.0},
+    {"source": "botv18_constants_symmetry", "target": "botv18_constants_bulletin_encoding", "relation": "shares_data_with", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/constants.py", "source_location": "lines 142-145", "weight": 1.0},
+    {"source": "botv18_constants_entity_codes", "target": "types_entity_type", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/constants.py", "source_location": "lines 173-189", "weight": 1.0},
+    {"source": "botv18_constants_terrain_codes", "target": "types_environment", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/constants.py", "source_location": "lines 210-215", "weight": 1.0},
+    {"source": "botv18_constants_impassable_sets", "target": "botv18_constants_entity_codes", "relation": "shares_data_with", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/constants.py", "source_location": "lines 221-302", "weight": 1.0},
+    {"source": "botv18_constants_conv_costs", "target": "botv18_constants_terrain_codes", "relation": "shares_data_with", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/constants.py", "source_location": "lines 253-264", "weight": 1.0},
+    {"source": "botv18_constants_direction_maps", "target": "types_direction", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/constants.py", "source_location": "lines 49-56", "weight": 1.0},
+
+    {"source": "botv18_pathfinding_astar", "target": "botv18_constants_astar_budgets", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/pathfinding.py", "source_location": "lines 132-138", "weight": 1.0},
+    {"source": "botv18_pathfinding_astar", "target": "botv18_constants_impassable_sets", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/pathfinding.py", "source_location": "lines 99-101", "weight": 1.0},
+    {"source": "botv18_pathfinding_astar", "target": "botv18_constants_direction_maps", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/pathfinding.py", "source_location": "line 101", "weight": 1.0},
+    {"source": "botv18_pathfinding_astar", "target": "botv18_pathfinding_return_codes", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/pathfinding.py", "source_location": "lines 84-92", "weight": 1.0},
+    {"source": "botv18_pathfinding_conveyor_astar", "target": "botv18_constants_astar_budgets", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/pathfinding.py", "source_location": "lines 333-341", "weight": 1.0},
+    {"source": "botv18_pathfinding_conveyor_astar", "target": "botv18_constants_conv_costs", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/pathfinding.py", "source_location": "lines 285-311", "weight": 1.0},
+    {"source": "botv18_pathfinding_conveyor_astar", "target": "botv18_pathfinding_has_wall_between", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/pathfinding.py", "source_location": "line 438", "weight": 1.0},
+    {"source": "botv18_pathfinding_conveyor_astar", "target": "botv18_constants_entity_codes", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/pathfinding.py", "source_location": "lines 295-301", "weight": 1.0},
+    {"source": "botv18_pathfinding_resumable_rationale", "target": "botv18_pathfinding_astar", "relation": "rationale_for", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/pathfinding.py", "source_location": "lines 2-56", "weight": 1.0},
+    {"source": "botv18_pathfinding_resumable_rationale", "target": "botv18_pathfinding_conveyor_astar", "relation": "rationale_for", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/pathfinding.py", "source_location": "lines 2-56", "weight": 1.0},
+    {"source": "botv18_pathfinding_resumable_rationale", "target": "spec_computational_constraints", "relation": "rationale_for", "confidence": "INFERRED", "confidence_score": 0.8, "source_file": "bots/botv18/pathfinding.py", "source_location": "lines 4-7", "weight": 1.0},
+
+    {"source": "spec_marker", "target": "botv18_constants_bulletin_encoding", "relation": "semantically_similar_to", "confidence": "INFERRED", "confidence_score": 0.8, "source_file": "documentation/spec/other-buildings.md", "source_location": null, "weight": 1.0},
+    {"source": "spec_foundry", "target": "spec_core_conversion", "relation": "semantically_similar_to", "confidence": "INFERRED", "confidence_score": 0.65, "source_file": "documentation/spec/harvester-and-foundry.md", "source_location": null, "weight": 1.0},
+    {"source": "botv18_pathfinding_astar", "target": "botv18_pathfinding_conveyor_astar", "relation": "semantically_similar_to", "confidence": "INFERRED", "confidence_score": 0.75, "source_file": "bots/botv18/pathfinding.py", "source_location": null, "weight": 1.0},
+    {"source": "spec_cost_scaling_formula", "target": "constants_base_costs", "relation": "semantically_similar_to", "confidence": "INFERRED", "confidence_score": 0.7, "source_file": "documentation/spec/reference.md", "source_location": null, "weight": 1.0}
+  ],
+
+  "hyperedges": [
+    {
+      "id": "bulletin_marker_protocol",
+      "label": "Bulletin Marker Inter-Unit Communication Protocol",
+      "nodes": ["spec_marker", "botv18_constants_roles", "botv18_constants_symmetry", "botv18_constants_bulletin_encoding", "botv18_main_init_bot"],
+      "relation": "participate_in",
+      "confidence": "EXTRACTED",
+      "confidence_score": 0.9,
+      "source_file": "bots/botv18/constants.py"
+    },
+    {
+      "id": "astar_resumable_pipeline",
+      "label": "Resumable A* Pipeline (budget, saved state, CPU limit)",
+      "nodes": ["botv18_pathfinding_astar", "botv18_pathfinding_conveyor_astar", "botv18_constants_astar_budgets", "spec_computational_constraints"],
+      "relation": "participate_in",
+      "confidence": "EXTRACTED",
+      "confidence_score": 0.9,
+      "source_file": "bots/botv18/pathfinding.py"
+    },
+    {
+      "id": "role_dispatch_flow",
+      "label": "Role Dispatch Flow (Player -> _run_bot -> role handler)",
+      "nodes": ["botv18_main_player_class", "botv18_main_run_dispatch", "botv18_main_run_bot_role_dispatch", "botv18_constants_roles"],
+      "relation": "form",
+      "confidence": "EXTRACTED",
+      "confidence_score": 0.9,
+      "source_file": "bots/botv18/main.py"
+    }
+  ],
+
+  "input_tokens": 0,
+  "output_tokens": 0
+}

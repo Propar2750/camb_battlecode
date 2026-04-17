@@ -1,0 +1,238 @@
+{
+  "nodes": [
+    {"id": "bulletin_pick_bulletin_tile", "label": "_pick_bulletin_tile (standalone)", "file_type": "code", "source_file": "bots/botv18/bulletin.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "bulletin_BulletinMixin", "label": "BulletinMixin", "file_type": "code", "source_file": "bots/botv18/bulletin.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "bulletin_read_bulletin", "label": "BulletinMixin._read_bulletin", "file_type": "code", "source_file": "bots/botv18/bulletin.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "bulletin_refresh_symmetry", "label": "BulletinMixin._refresh_symmetry", "file_type": "code", "source_file": "bots/botv18/bulletin.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "bulletin_try_propagate_symmetry", "label": "BulletinMixin._try_propagate_symmetry", "file_type": "code", "source_file": "bots/botv18/bulletin.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "flow_FlowMeasureMixin", "label": "FlowMeasureMixin", "file_type": "code", "source_file": "bots/botv18/flow_measure.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "flow_measure_conveyor_flow", "label": "FlowMeasureMixin._measure_conveyor_flow", "file_type": "code", "source_file": "bots/botv18/flow_measure.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "flow_propagate", "label": "FlowMeasureMixin._flow_propagate", "file_type": "code", "source_file": "bots/botv18/flow_measure.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "flow_find_meas_tiles", "label": "FlowMeasureMixin._flow_find_meas_tiles", "file_type": "code", "source_file": "bots/botv18/flow_measure.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "local_map_LocalMapMixin", "label": "LocalMapMixin", "file_type": "code", "source_file": "bots/botv18/local_map.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "local_map_update_local_map", "label": "LocalMapMixin._update_local_map", "file_type": "code", "source_file": "bots/botv18/local_map.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "navigation_NavigationMixin", "label": "NavigationMixin", "file_type": "code", "source_file": "bots/botv18/navigation.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "navigation_astar_harness", "label": "NavigationMixin._astar_harness", "file_type": "code", "source_file": "bots/botv18/navigation.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "navigation_handle_astar_result", "label": "NavigationMixin._handle_astar_result", "file_type": "code", "source_file": "bots/botv18/navigation.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "navigation_validate_goal", "label": "NavigationMixin._validate_goal", "file_type": "code", "source_file": "bots/botv18/navigation.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "navigation_pick_e_core_perimeter_tile", "label": "NavigationMixin._pick_e_core_perimeter_tile", "file_type": "code", "source_file": "bots/botv18/navigation.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "shared_SharedBotMixin", "label": "SharedBotMixin", "file_type": "code", "source_file": "bots/botv18/shared.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "shared_mirror_pos", "label": "_mirror_pos (standalone)", "file_type": "code", "source_file": "bots/botv18/shared.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "shared_execute_build", "label": "SharedBotMixin._execute_build", "file_type": "code", "source_file": "bots/botv18/shared.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "shared_calculate_goal", "label": "SharedBotMixin._calculate_goal", "file_type": "code", "source_file": "bots/botv18/shared.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "shared_ensure_enemy_core", "label": "SharedBotMixin._ensure_enemy_core", "file_type": "code", "source_file": "bots/botv18/shared.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "shared_check_ti_reserve", "label": "SharedBotMixin._check_ti_reserve", "file_type": "code", "source_file": "bots/botv18/shared.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "shared_BUILD_DISPATCH", "label": "_BUILD_DISPATCH table", "file_type": "code", "source_file": "bots/botv18/shared.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "role_attacker_AttackerMixin", "label": "AttackerMixin", "file_type": "code", "source_file": "bots/botv18/role_attacker.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_attacker_run_attacker", "label": "AttackerMixin._run_attacker", "file_type": "code", "source_file": "bots/botv18/role_attacker.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_attacker_trace_upstream_chain", "label": "AttackerMixin._trace_upstream_chain", "file_type": "code", "source_file": "bots/botv18/role_attacker.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_attacker_trace_downstream_chain", "label": "AttackerMixin._trace_downstream_chain", "file_type": "code", "source_file": "bots/botv18/role_attacker.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_attacker_circle_enemy_core", "label": "AttackerMixin._attacker_circle_enemy_core", "file_type": "code", "source_file": "bots/botv18/role_attacker.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "role_attack_follower_AttackFollowerMixin", "label": "AttackFollowerMixin", "file_type": "code", "source_file": "bots/botv18/role_attack_follower.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_attack_follower_run", "label": "AttackFollowerMixin._run_attack_follower", "file_type": "code", "source_file": "bots/botv18/role_attack_follower.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_attack_follower_phase1_detect", "label": "AttackFollowerMixin._afol_phase1_detect_leader", "file_type": "code", "source_file": "bots/botv18/role_attack_follower.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_attack_follower_phase2_follow", "label": "AttackFollowerMixin._afol_phase2_follow_leader", "file_type": "code", "source_file": "bots/botv18/role_attack_follower.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_attack_follower_phase3_ambush", "label": "AttackFollowerMixin._afol_phase3_ambush", "file_type": "code", "source_file": "bots/botv18/role_attack_follower.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_attack_follower_phase3_support", "label": "AttackFollowerMixin._afol_phase3_support", "file_type": "code", "source_file": "bots/botv18/role_attack_follower.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_attack_follower_circle_enemy_base", "label": "AttackFollowerMixin._afol_circle_enemy_base", "file_type": "code", "source_file": "bots/botv18/role_attack_follower.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "role_ax_conveyor_AxConveyorMixin", "label": "AxConveyorMixin", "file_type": "code", "source_file": "bots/botv18/role_ax_conveyor.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_ax_conveyor_run", "label": "AxConveyorMixin._run_ax_conveyor", "file_type": "code", "source_file": "bots/botv18/role_ax_conveyor.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_ax_conveyor_sym_tick", "label": "AxConveyorMixin._axc_sym_tick", "file_type": "code", "source_file": "bots/botv18/role_ax_conveyor.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_ax_conveyor_find_closest_ore_pair", "label": "AxConveyorMixin._axc_find_closest_ore_pair", "file_type": "code", "source_file": "bots/botv18/role_ax_conveyor.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "role_conveyor_attack_ConveyorAttackMixin", "label": "ConveyorAttackMixin", "file_type": "code", "source_file": "bots/botv18/role_conveyor_attack.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_conveyor_attack_run", "label": "ConveyorAttackMixin._run_conveyor_attack", "file_type": "code", "source_file": "bots/botv18/role_conveyor_attack.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_conveyor_attack_guardian", "label": "ConveyorAttackMixin._run_ca_guardian", "file_type": "code", "source_file": "bots/botv18/role_conveyor_attack.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_conveyor_attack_get_enemy_core_adjacent_goals", "label": "_get_enemy_core_adjacent_goals", "file_type": "code", "source_file": "bots/botv18/role_conveyor_attack.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "role_core_CoreMixin", "label": "CoreMixin", "file_type": "code", "source_file": "bots/botv18/role_core.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_core_run_core", "label": "CoreMixin._run_core", "file_type": "code", "source_file": "bots/botv18/role_core.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_core_init_core", "label": "CoreMixin._init_core", "file_type": "code", "source_file": "bots/botv18/role_core.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_core_refresh_spawn_queue", "label": "CoreMixin._refresh_spawn_queue", "file_type": "code", "source_file": "bots/botv18/role_core.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_core_detect_raw_axionite", "label": "CoreMixin._detect_raw_axionite", "file_type": "code", "source_file": "bots/botv18/role_core.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "role_defender_DefenderMixin", "label": "DefenderMixin", "file_type": "code", "source_file": "bots/botv18/role_defender.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_defender_run", "label": "DefenderMixin._run_defender", "file_type": "code", "source_file": "bots/botv18/role_defender.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_defender_find_damaged_friendly", "label": "DefenderMixin._find_damaged_friendly", "file_type": "code", "source_file": "bots/botv18/role_defender.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_defender_walk_toward", "label": "DefenderMixin._defender_walk_toward", "file_type": "code", "source_file": "bots/botv18/role_defender.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "role_foundry_FoundryBuilderMixin", "label": "FoundryBuilderMixin", "file_type": "code", "source_file": "bots/botv18/role_foundry.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_foundry_run", "label": "FoundryBuilderMixin._run_foundry_builder", "file_type": "code", "source_file": "bots/botv18/role_foundry.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_foundry_phase1", "label": "FoundryBuilderMixin._run_fb_phase1", "file_type": "code", "source_file": "bots/botv18/role_foundry.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_foundry_phase3", "label": "FoundryBuilderMixin._run_fb_phase3", "file_type": "code", "source_file": "bots/botv18/role_foundry.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_foundry_trace_ax_chain", "label": "FoundryBuilderMixin._fb_trace_ax_chain", "file_type": "code", "source_file": "bots/botv18/role_foundry.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "role_guard_MarkerGuardMixin", "label": "MarkerGuardMixin", "file_type": "code", "source_file": "bots/botv18/role_guard.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_guard_run", "label": "MarkerGuardMixin._run_marker_guard", "file_type": "code", "source_file": "bots/botv18/role_guard.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_guard_find_damaged_friendly", "label": "MarkerGuardMixin._find_damaged_friendly", "file_type": "code", "source_file": "bots/botv18/role_guard.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "role_gunner_GunnerMixin", "label": "GunnerMixin", "file_type": "code", "source_file": "bots/botv18/role_gunner.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_gunner_run", "label": "GunnerMixin._run_gunner", "file_type": "code", "source_file": "bots/botv18/role_gunner.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_gunner_find_upstream_tiles", "label": "GunnerMixin._gunner_find_upstream_tiles", "file_type": "code", "source_file": "bots/botv18/role_gunner.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "role_harvester_HarvesterMixin", "label": "HarvesterMixin", "file_type": "code", "source_file": "bots/botv18/role_harvester.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_harvester_run_harvester", "label": "HarvesterMixin._run_harvester", "file_type": "code", "source_file": "bots/botv18/role_harvester.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_harvester_run_conveyor_build", "label": "HarvesterMixin._run_conveyor_build", "file_type": "code", "source_file": "bots/botv18/role_harvester.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_harvester_conv_walk_to_waypoint", "label": "HarvesterMixin._conv_walk_to_waypoint", "file_type": "code", "source_file": "bots/botv18/role_harvester.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_harvester_compute_intermediate_goals", "label": "HarvesterMixin._compute_intermediate_goals", "file_type": "code", "source_file": "bots/botv18/role_harvester.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "role_harvester_ax_HarvesterAxMixin", "label": "HarvesterAxMixin", "file_type": "code", "source_file": "bots/botv18/role_harvester_ax.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_harvester_ax_run", "label": "HarvesterAxMixin._run_harvester_ax", "file_type": "code", "source_file": "bots/botv18/role_harvester_ax.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_harvester_ax_calculate_goal", "label": "HarvesterAxMixin._calculate_goal_ax", "file_type": "code", "source_file": "bots/botv18/role_harvester_ax.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "role_launcher_LauncherMixin", "label": "LauncherMixin", "file_type": "code", "source_file": "bots/botv18/role_launcher.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_launcher_run", "label": "LauncherMixin._run_launcher", "file_type": "code", "source_file": "bots/botv18/role_launcher.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "role_offensive_defense_OffensiveDefenseMixin", "label": "OffensiveDefenseMixin", "file_type": "code", "source_file": "bots/botv18/role_offensive_defense.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "role_ore_blocker_OreBlockerMixin", "label": "OreBlockerMixin", "file_type": "code", "source_file": "bots/botv18/role_ore_blocker.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "role_outer_attacker_OuterAttackerMixin", "label": "OuterAttackerMixin", "file_type": "code", "source_file": "bots/botv18/role_outer_attacker.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "role_random_attack_RandomAttackMixin", "label": "RandomAttackMixin", "file_type": "code", "source_file": "bots/botv18/role_random_attack.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "role_scout_ScoutMixin", "label": "ScoutMixin", "file_type": "code", "source_file": "bots/botv18/role_scout.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_scout_run", "label": "ScoutMixin._run_scout", "file_type": "code", "source_file": "bots/botv18/role_scout.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_scout_validate_symmetry", "label": "ScoutMixin._scout_validate_symmetry", "file_type": "code", "source_file": "bots/botv18/role_scout.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_scout_return_and_report", "label": "ScoutMixin._scout_return_and_report", "file_type": "code", "source_file": "bots/botv18/role_scout.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+
+    {"id": "role_sentinel_SentinelMixin", "label": "SentinelMixin", "file_type": "code", "source_file": "bots/botv18/role_sentinel.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_sentinel_run", "label": "SentinelMixin._run_sentinel", "file_type": "code", "source_file": "bots/botv18/role_sentinel.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null},
+    {"id": "role_sentinel_find_upstream_tiles", "label": "SentinelMixin._sentinel_find_upstream_tiles", "file_type": "code", "source_file": "bots/botv18/role_sentinel.py", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null}
+  ],
+  "edges": [
+    {"source": "bulletin_read_bulletin", "target": "shared_ensure_enemy_core", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/bulletin.py", "source_location": null, "weight": 1.0},
+    {"source": "bulletin_refresh_symmetry", "target": "shared_ensure_enemy_core", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/bulletin.py", "source_location": null, "weight": 1.0},
+    {"source": "role_core_init_core", "target": "bulletin_pick_bulletin_tile", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_core.py", "source_location": null, "weight": 1.0},
+    {"source": "role_core_run_core", "target": "role_core_refresh_spawn_queue", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_core.py", "source_location": null, "weight": 1.0},
+    {"source": "role_core_run_core", "target": "role_core_detect_raw_axionite", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_core.py", "source_location": null, "weight": 1.0},
+
+    {"source": "local_map_update_local_map", "target": "shared_mirror_pos", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/local_map.py", "source_location": null, "weight": 1.0},
+    {"source": "flow_measure_conveyor_flow", "target": "local_map_update_local_map", "relation": "shares_data_with", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/flow_measure.py", "source_location": null, "weight": 1.0},
+    {"source": "flow_measure_conveyor_flow", "target": "navigation_astar_harness", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/flow_measure.py", "source_location": null, "weight": 1.0},
+    {"source": "flow_measure_conveyor_flow", "target": "flow_propagate", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/flow_measure.py", "source_location": null, "weight": 1.0},
+    {"source": "flow_measure_conveyor_flow", "target": "flow_find_meas_tiles", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/flow_measure.py", "source_location": null, "weight": 1.0},
+
+    {"source": "navigation_astar_harness", "target": "navigation_handle_astar_result", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/navigation.py", "source_location": null, "weight": 1.0},
+    {"source": "navigation_astar_harness", "target": "navigation_validate_goal", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/navigation.py", "source_location": null, "weight": 1.0},
+    {"source": "navigation_astar_harness", "target": "navigation_pick_e_core_perimeter_tile", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/navigation.py", "source_location": null, "weight": 1.0},
+
+    {"source": "shared_execute_build", "target": "navigation_astar_harness", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/shared.py", "source_location": null, "weight": 1.0},
+    {"source": "shared_execute_build", "target": "shared_check_ti_reserve", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/shared.py", "source_location": null, "weight": 1.0},
+    {"source": "shared_execute_build", "target": "shared_BUILD_DISPATCH", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/shared.py", "source_location": null, "weight": 1.0},
+    {"source": "shared_calculate_goal", "target": "local_map_update_local_map", "relation": "shares_data_with", "confidence": "INFERRED", "confidence_score": 0.85, "source_file": "bots/botv18/shared.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_attacker_run_attacker", "target": "shared_ensure_enemy_core", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_attacker.py", "source_location": null, "weight": 1.0},
+    {"source": "role_attacker_run_attacker", "target": "shared_execute_build", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_attacker.py", "source_location": null, "weight": 1.0},
+    {"source": "role_attacker_run_attacker", "target": "navigation_astar_harness", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_attacker.py", "source_location": null, "weight": 1.0},
+    {"source": "role_attacker_run_attacker", "target": "role_attacker_trace_upstream_chain", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_attacker.py", "source_location": null, "weight": 1.0},
+    {"source": "role_attacker_run_attacker", "target": "role_attacker_trace_downstream_chain", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_attacker.py", "source_location": null, "weight": 1.0},
+    {"source": "role_attacker_run_attacker", "target": "role_attacker_circle_enemy_core", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_attacker.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_attack_follower_run", "target": "role_attack_follower_phase1_detect", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_attack_follower.py", "source_location": null, "weight": 1.0},
+    {"source": "role_attack_follower_run", "target": "role_attack_follower_phase2_follow", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_attack_follower.py", "source_location": null, "weight": 1.0},
+    {"source": "role_attack_follower_run", "target": "role_attack_follower_phase3_ambush", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_attack_follower.py", "source_location": null, "weight": 1.0},
+    {"source": "role_attack_follower_run", "target": "role_attack_follower_phase3_support", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_attack_follower.py", "source_location": null, "weight": 1.0},
+    {"source": "role_attack_follower_phase1_detect", "target": "bulletin_BulletinMixin", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_attack_follower.py", "source_location": null, "weight": 1.0},
+    {"source": "role_attack_follower_phase3_ambush", "target": "shared_execute_build", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_attack_follower.py", "source_location": null, "weight": 1.0},
+    {"source": "role_attack_follower_phase3_support", "target": "shared_execute_build", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_attack_follower.py", "source_location": null, "weight": 1.0},
+    {"source": "role_attack_follower_phase2_follow", "target": "role_attack_follower_circle_enemy_base", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_attack_follower.py", "source_location": null, "weight": 1.0},
+    {"source": "role_attack_follower_phase2_follow", "target": "shared_ensure_enemy_core", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_attack_follower.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_ax_conveyor_run", "target": "role_ax_conveyor_sym_tick", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_ax_conveyor.py", "source_location": null, "weight": 1.0},
+    {"source": "role_ax_conveyor_run", "target": "shared_execute_build", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_ax_conveyor.py", "source_location": null, "weight": 1.0},
+    {"source": "role_ax_conveyor_run", "target": "role_harvester_run_conveyor_build", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_ax_conveyor.py", "source_location": null, "weight": 1.0},
+    {"source": "role_ax_conveyor_sym_tick", "target": "shared_mirror_pos", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_ax_conveyor.py", "source_location": null, "weight": 1.0},
+    {"source": "role_ax_conveyor_sym_tick", "target": "shared_ensure_enemy_core", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_ax_conveyor.py", "source_location": null, "weight": 1.0},
+    {"source": "role_ax_conveyor_run", "target": "navigation_astar_harness", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_ax_conveyor.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_conveyor_attack_run", "target": "shared_ensure_enemy_core", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_conveyor_attack.py", "source_location": null, "weight": 1.0},
+    {"source": "role_conveyor_attack_run", "target": "shared_execute_build", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_conveyor_attack.py", "source_location": null, "weight": 1.0},
+    {"source": "role_conveyor_attack_run", "target": "role_conveyor_attack_guardian", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_conveyor_attack.py", "source_location": null, "weight": 1.0},
+    {"source": "role_conveyor_attack_run", "target": "role_harvester_conv_walk_to_waypoint", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_conveyor_attack.py", "source_location": null, "weight": 1.0},
+    {"source": "role_conveyor_attack_run", "target": "role_harvester_compute_intermediate_goals", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_conveyor_attack.py", "source_location": null, "weight": 1.0},
+    {"source": "role_conveyor_attack_run", "target": "role_conveyor_attack_get_enemy_core_adjacent_goals", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_conveyor_attack.py", "source_location": null, "weight": 1.0},
+    {"source": "role_conveyor_attack_guardian", "target": "role_defender_walk_toward", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_conveyor_attack.py", "source_location": null, "weight": 1.0},
+    {"source": "role_conveyor_attack_guardian", "target": "role_defender_find_damaged_friendly", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_conveyor_attack.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_harvester_run_harvester", "target": "shared_calculate_goal", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_harvester.py", "source_location": null, "weight": 1.0},
+    {"source": "role_harvester_run_harvester", "target": "shared_execute_build", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_harvester.py", "source_location": null, "weight": 1.0},
+    {"source": "role_harvester_run_harvester", "target": "role_harvester_run_conveyor_build", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_harvester.py", "source_location": null, "weight": 1.0},
+    {"source": "role_harvester_run_harvester", "target": "role_defender_run", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_harvester.py", "source_location": null, "weight": 1.0},
+    {"source": "role_harvester_run_harvester", "target": "navigation_astar_harness", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_harvester.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_harvester_ax_run", "target": "role_harvester_ax_calculate_goal", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_harvester_ax.py", "source_location": null, "weight": 1.0},
+    {"source": "role_harvester_ax_run", "target": "role_harvester_run_conveyor_build", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_harvester_ax.py", "source_location": null, "weight": 1.0},
+    {"source": "role_harvester_ax_run", "target": "role_defender_run", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_harvester_ax.py", "source_location": null, "weight": 1.0},
+    {"source": "role_harvester_ax_run", "target": "navigation_astar_harness", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_harvester_ax.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_foundry_run", "target": "role_foundry_phase1", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_foundry.py", "source_location": null, "weight": 1.0},
+    {"source": "role_foundry_run", "target": "role_foundry_phase3", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_foundry.py", "source_location": null, "weight": 1.0},
+    {"source": "role_foundry_phase3", "target": "role_foundry_trace_ax_chain", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_foundry.py", "source_location": null, "weight": 1.0},
+    {"source": "role_foundry_phase3", "target": "role_harvester_run_conveyor_build", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_foundry.py", "source_location": null, "weight": 1.0},
+    {"source": "role_foundry_phase1", "target": "navigation_astar_harness", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_foundry.py", "source_location": null, "weight": 1.0},
+    {"source": "role_foundry_phase1", "target": "shared_check_ti_reserve", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_foundry.py", "source_location": null, "weight": 1.0},
+    {"source": "role_core_detect_raw_axionite", "target": "role_foundry_run", "relation": "rationale_for", "confidence": "INFERRED", "confidence_score": 0.85, "source_file": "bots/botv18/role_core.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_guard_run", "target": "navigation_astar_harness", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_guard.py", "source_location": null, "weight": 1.0},
+    {"source": "role_guard_run", "target": "role_guard_find_damaged_friendly", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_guard.py", "source_location": null, "weight": 1.0},
+    {"source": "role_guard_run", "target": "role_core_run_core", "relation": "shares_data_with", "confidence": "EXTRACTED", "confidence_score": 0.9, "source_file": "bots/botv18/role_guard.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_defender_run", "target": "role_defender_find_damaged_friendly", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_defender.py", "source_location": null, "weight": 1.0},
+    {"source": "role_defender_run", "target": "role_defender_walk_toward", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_defender.py", "source_location": null, "weight": 1.0},
+    {"source": "role_defender_walk_toward", "target": "navigation_astar_harness", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_defender.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_scout_run", "target": "role_scout_validate_symmetry", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_scout.py", "source_location": null, "weight": 1.0},
+    {"source": "role_scout_run", "target": "role_scout_return_and_report", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_scout.py", "source_location": null, "weight": 1.0},
+    {"source": "role_scout_run", "target": "role_harvester_ax_run", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_scout.py", "source_location": null, "weight": 1.0},
+    {"source": "role_scout_validate_symmetry", "target": "shared_mirror_pos", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_scout.py", "source_location": null, "weight": 1.0},
+    {"source": "role_scout_return_and_report", "target": "role_core_run_core", "relation": "shares_data_with", "confidence": "EXTRACTED", "confidence_score": 0.9, "source_file": "bots/botv18/role_scout.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_outer_attacker_OuterAttackerMixin", "target": "role_attacker_AttackerMixin", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_outer_attacker.py", "source_location": null, "weight": 1.0},
+    {"source": "role_outer_attacker_OuterAttackerMixin", "target": "role_attack_follower_phase1_detect", "relation": "semantically_similar_to", "confidence": "INFERRED", "confidence_score": 0.88, "source_file": "bots/botv18/role_outer_attacker.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_ore_blocker_OreBlockerMixin", "target": "shared_mirror_pos", "relation": "semantically_similar_to", "confidence": "INFERRED", "confidence_score": 0.7, "source_file": "bots/botv18/role_ore_blocker.py", "source_location": null, "weight": 1.0},
+    {"source": "role_ore_blocker_OreBlockerMixin", "target": "role_scout_validate_symmetry", "relation": "semantically_similar_to", "confidence": "INFERRED", "confidence_score": 0.85, "source_file": "bots/botv18/role_ore_blocker.py", "source_location": null, "weight": 1.0},
+    {"source": "role_random_attack_RandomAttackMixin", "target": "role_scout_validate_symmetry", "relation": "semantically_similar_to", "confidence": "INFERRED", "confidence_score": 0.85, "source_file": "bots/botv18/role_random_attack.py", "source_location": null, "weight": 1.0},
+    {"source": "role_ax_conveyor_sym_tick", "target": "role_scout_validate_symmetry", "relation": "semantically_similar_to", "confidence": "INFERRED", "confidence_score": 0.9, "source_file": "bots/botv18/role_ax_conveyor.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_sentinel_run", "target": "role_sentinel_find_upstream_tiles", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_sentinel.py", "source_location": null, "weight": 1.0},
+    {"source": "role_gunner_run", "target": "role_gunner_find_upstream_tiles", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_gunner.py", "source_location": null, "weight": 1.0},
+    {"source": "role_gunner_GunnerMixin", "target": "role_sentinel_SentinelMixin", "relation": "semantically_similar_to", "confidence": "INFERRED", "confidence_score": 0.9, "source_file": "bots/botv18/role_gunner.py", "source_location": null, "weight": 1.0},
+    {"source": "role_gunner_find_upstream_tiles", "target": "role_sentinel_find_upstream_tiles", "relation": "semantically_similar_to", "confidence": "INFERRED", "confidence_score": 0.92, "source_file": "bots/botv18/role_gunner.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_attacker_circle_enemy_core", "target": "role_attack_follower_circle_enemy_base", "relation": "semantically_similar_to", "confidence": "INFERRED", "confidence_score": 0.9, "source_file": "bots/botv18/role_attacker.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_harvester_HarvesterMixin", "target": "role_harvester_ax_HarvesterAxMixin", "relation": "semantically_similar_to", "confidence": "INFERRED", "confidence_score": 0.9, "source_file": "bots/botv18/role_harvester.py", "source_location": null, "weight": 1.0},
+    {"source": "role_ax_conveyor_AxConveyorMixin", "target": "role_harvester_HarvesterMixin", "relation": "semantically_similar_to", "confidence": "INFERRED", "confidence_score": 0.75, "source_file": "bots/botv18/role_ax_conveyor.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_defender_find_damaged_friendly", "target": "role_guard_find_damaged_friendly", "relation": "semantically_similar_to", "confidence": "INFERRED", "confidence_score": 0.95, "source_file": "bots/botv18/role_defender.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_core_run_core", "target": "bulletin_BulletinMixin", "relation": "shares_data_with", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_core.py", "source_location": null, "weight": 1.0},
+    {"source": "role_scout_run", "target": "bulletin_BulletinMixin", "relation": "shares_data_with", "confidence": "EXTRACTED", "confidence_score": 0.9, "source_file": "bots/botv18/role_scout.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_conveyor_attack_run", "target": "role_harvester_run_conveyor_build", "relation": "rationale_for", "confidence": "EXTRACTED", "confidence_score": 0.85, "source_file": "bots/botv18/role_conveyor_attack.py", "source_location": null, "weight": 1.0},
+    {"source": "role_harvester_run_conveyor_build", "target": "role_conveyor_attack_ConveyorAttackMixin", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 0.85, "source_file": "bots/botv18/role_harvester.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_offensive_defense_OffensiveDefenseMixin", "target": "local_map_LocalMapMixin", "relation": "shares_data_with", "confidence": "EXTRACTED", "confidence_score": 0.9, "source_file": "bots/botv18/role_offensive_defense.py", "source_location": null, "weight": 1.0},
+    {"source": "role_offensive_defense_OffensiveDefenseMixin", "target": "navigation_astar_harness", "relation": "calls", "confidence": "EXTRACTED", "confidence_score": 1.0, "source_file": "bots/botv18/role_offensive_defense.py", "source_location": null, "weight": 1.0},
+
+    {"source": "bulletin_try_propagate_symmetry", "target": "role_core_run_core", "relation": "shares_data_with", "confidence": "EXTRACTED", "confidence_score": 0.9, "source_file": "bots/botv18/bulletin.py", "source_location": null, "weight": 1.0},
+
+    {"source": "role_launcher_run", "target": "role_gunner_run", "relation": "semantically_similar_to", "confidence": "INFERRED", "confidence_score": 0.6, "source_file": "bots/botv18/role_launcher.py", "source_location": null, "weight": 1.0}
+  ],
+  "hyperedges": [
+    {"id": "harvester_class_roles", "label": "Harvester-class roles reusing conveyor build machinery", "nodes": ["role_harvester_run_conveyor_build", "role_harvester_ax_run", "role_ax_conveyor_run", "role_foundry_phase3", "role_conveyor_attack_run"], "relation": "participate_in", "confidence": "EXTRACTED", "confidence_score": 0.95, "source_file": "bots/botv18/role_harvester.py"},
+    {"id": "attack_squad_leader_follower", "label": "Attack squad leader/follower coordination via bulletin", "nodes": ["role_attacker_run_attacker", "role_attack_follower_run", "role_outer_attacker_OuterAttackerMixin", "bulletin_BulletinMixin"], "relation": "participate_in", "confidence": "EXTRACTED", "confidence_score": 0.9, "source_file": "bots/botv18/role_attack_follower.py"},
+    {"id": "symmetry_detection_elimination", "label": "Symmetry detection via terrain-mirror elimination (shared algorithm)", "nodes": ["role_scout_validate_symmetry", "role_ax_conveyor_sym_tick", "role_ore_blocker_OreBlockerMixin", "role_random_attack_RandomAttackMixin", "shared_mirror_pos"], "relation": "implement", "confidence": "INFERRED", "confidence_score": 0.9, "source_file": "bots/botv18/role_scout.py"}
+  ],
+  "input_tokens": 0,
+  "output_tokens": 0
+}
