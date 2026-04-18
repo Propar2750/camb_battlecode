@@ -185,6 +185,12 @@ class Player(
         self._axc_ax_pos = None       # (x, y) ax ore the foundry is attached to (excluded from goals)
         self._axc_phase = "select"    # "select"|"approach_ti"|"build_harvester"|"chain"|"done"
         self._axc_ti_chain_tiles = set()  # cumulative Ti-chain tiles across all pairs; forbidden as merge targets during chain_back
+        self._axc_conveyors_completed = 0  # count of chain_back conveyors completed; switches to ax_attack once >1
+
+        # --- Ax attack state ---
+        self._axa_turret_target = None   # (tx, ty, btype, bdir) — pending build target
+        self._axa_placed_turret = None   # (tx, ty, btype, bdir) — durable record of turret we built
+        self._axa_idle_turns = 0         # consecutive rounds placed turret had no reachable enemy
 
         # --- Attack follower state ---
         self._afol_phase = 1               # 1 = detect leader, 2 = follow leader, 3 = attack

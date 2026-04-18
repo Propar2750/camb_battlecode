@@ -48,6 +48,7 @@ class AxConveyorMixin:
     forbidden_tiles: set
     unreachable_tiles: set
     _axc_ti_chain_tiles: set
+    _axc_conveyors_completed: int
     _my_chain_tiles: set
     _my_bridge_tiles: set
 
@@ -101,6 +102,9 @@ class AxConveyorMixin:
           done               — unused; the machine now loops after chain_back.
         """
         self._axc_passive_symmetry(ct)
+        if self._axc_phase == "ax_attack":
+            self._run_ax_attack(ct)
+            return
         self._axc_drive(ct)
 
     def _axc_drive(self, ct: Controller):
@@ -196,6 +200,7 @@ class AxConveyorMixin:
             self._run_conveyor_build(ct, forbidden_merge_tiles=self._axc_ti_chain_tiles)
             if not self._conveyor_mode and self._axc_phase == "chain_back":
                 # Chain to core closed — go back to exploring for another pair.
+                self._axc_conveyors_completed += 1
                 self._axc_reset_selection()
                 self.goal = None
                 self._goal_is_ore = False
@@ -274,6 +279,21 @@ class AxConveyorMixin:
         if nxt is False:
             return
         if nxt is None:
+            # Bot is standing on the target tile itself — step off to a
+            # cardinal neighbour so the build can proceed next tick.
+            if px == ore_x and py == ore_y:
+                for ddx, ddy in _CARDINAL_DELTAS:
+                    nx, ny = px + ddx, py + ddy
+                    if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                        continue
+                    step_pos = Position(nx, ny)
+                    step_dir = pos.direction_to(step_pos)
+                    if ct.can_move(step_dir):
+                        print(f"[AXC] R{ct.get_current_round()} approach_ore({ore_pos}): on target, stepping off -> ({nx},{ny})")
+                        ct.move(step_dir)
+                        return
+                print(f"[AXC] R{ct.get_current_round()} approach_ore({ore_pos}): on target, no step-off available -> wait")
+                return
             print(f"[AXC] R{ct.get_current_round()} approach_ore({ore_pos}): A* unreachable -> abandon pair")
             self.unreachable_tiles.add((ore_x, ore_y))
             self._axc_reset_selection()
@@ -347,6 +367,11 @@ class AxConveyorMixin:
             cost_ti, _ = ct.get_foundry_cost()
             if self._check_ti_reserve(ct, cost_ti) and ct.can_build_foundry(target_position):
                 ct.build_foundry(target_position)
+                if self._axc_conveyors_completed > 1:
+                    self._axc_phase = "ax_attack"
+                    print(f"[AXC] R{ct.get_current_round()} built foundry at {target_pos}; conveyors_completed={self._axc_conveyors_completed} -> ax_attack")
+                    self._conveyor_mode = False
+                    return
                 if start_chain:
                     self._axc_init_chain_state((tx, ty))
                 self._axc_phase = next_phase
@@ -615,6 +640,8 @@ class AxConveyorMixin:
                 continue
             terr = self.terrain_map.get((nx, ny), T_UNKNOWN)
             if terr == T_WALL or terr == T_UNKNOWN:
+                continue
+            if terr == T_ORE_AX or terr == T_ORE_TI:
                 continue
             if self.entity_map.get((nx, ny), E_NONE) not in (E_NONE, E_ROAD):
                 continue
