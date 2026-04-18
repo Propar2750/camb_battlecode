@@ -1,0 +1,466 @@
+# pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
+"""Bot v18 — Shared utilities used by multiple bot roles.
+
+Hosts helpers too general to belong to any single role mixin: goal calculation
+(ore-based targets + exploration fallback), direction picking, symmetry-based
+enemy-core derivation, titanium reserve gating, and the shared
+`_execute_build()` dispatch that handles the full "navigate → clear → step off
+→ build" sequence for non-walkable buildings (sentinel, gunner, breach,
+launcher, barrier, harvester, foundry, splitter).
+
+Public API (SharedBotMixin):
+    _ensure_enemy_core(ct)             — if symmetry is known but enemy_core_pos
+                                         is not yet set, compute it from the
+                                         active symmetry and our core_pos.
+    _check_ti_reserve(ct, cost_ti)     — return True if spending `cost_ti`
+                                         still leaves the defense reserve
+                                         intact (2× (builder-bot + sentinel)
+                                         cost, enforced after round 50). Used
+                                         before every non-defense build.
+    _calculate_goal(ct)                — pick nearest titanium ore tile (or
+                                         stealable enemy harvester), else an
+                                         exploration waypoint 10 tiles along
+                                         init_dir. Writes self.goal,
+                                         self._goal_is_ore, self._goal_is_steal.
+    _at_map_edge(ct)                   — True if moving in init_dir would leave
+                                         the map.
+    _least_explored_direction(ct)      — Direction with most unknown tiles on
+                                         a 15-tile ray.
+    _least_explored_dir(ct)            — same but returns (dx, dy) delta.
+    update_goal_check(ct)              — trigger _recalc_goal when near an
+                                         exploration goal; bump init_dir to
+                                         least-explored if at map edge.
+    _execute_build(ct, build_type, tx, ty, build_dir=None, is_defender=False)
+        The canonical "build a non-walkable structure" state machine. Handles:
+          • dist²>2: A* navigate + road-building while moving.
+          • dist²==0 (on target tile): fire if enemy, destroy if friendly, else
+            step off + build on the same turn (move and action cooldowns are
+            independent).
+          • 0<dist²<=2 (adjacent): destroy friendly, walk onto enemy passable,
+            give up on enemy impassable, build on empty tile.
+        Returns True=built, False=still working, None=A* unreachable.
+        `build_type` in {"harvester", "gunner", "sentinel", "breach", "launcher",
+        "barrier", "splitter", "foundry"}; dispatch table resolves can_build_*/
+        build_*/get_*_cost and whether a direction is required.
+    _random_walk(ct)                   — last-resort shuffle movement.
+
+State touched:
+    self.goal, self._goal_is_ore, self._goal_is_steal, self._ax_goal_is_ore,
+    self.init_dir, self._recalc_goal, self.enemy_core_pos, self.known_symmetry,
+    self.unreachable_tiles, self._visited_tiles.
+
+Interactions:
+    - _execute_build() calls _astar_harness from navigation.py for movement.
+    - _calculate_goal() and _execute_build() read entity_map / terrain_map /
+      temp_entity_map maintained by local_map.py.
+    - Harvester, harvester_ax, and many attack roles call _calculate_goal or
+      _execute_build. The ROLE_DEFENDER role sets is_defender=True to skip the
+      Ti reserve check (emergency defense bypasses reserve).
+"""
+
+from __future__ import annotations
+
+import random
+from typing import TYPE_CHECKING
+
+from cambc import Controller, Position
+
+from pathfinding import dbg
+from constants import (
+    DIRECTIONS, T_ORE_TI, T_WALL, E_NONE, E_HARVESTER, E_BUILDER_BOT,
+    E_BRIDGE, E_CONVEYOR, ENEMY_OFFSET,
+    GOAL_ARRIVAL_DIST_SQ,
+    RESERVE_ROUND_THRESHOLD, RESERVE_MULTIPLIER,
+    _CARDINAL_DELTAS, _ENEMY_TURRETS, _IMPASSABLE_ENTITIES,
+    _ENEMY_IMPASSABLE_BUILDINGS,
+    _ENEMY_PASSABLE, _ENEMY_MARKER,
+    SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
+)
+
+# Dispatch table: build_type -> (can_build, build, get_cost, needs_direction)
+_BUILD_DISPATCH = {
+    "harvester": ("can_build_harvester", "build_harvester", "get_harvester_cost", False),
+    "gunner":    ("can_build_gunner",    "build_gunner",    "get_gunner_cost",    True),
+    "sentinel":  ("can_build_sentinel",  "build_sentinel",  "get_sentinel_cost",  True),
+    "breach":    ("can_build_breach",     "build_breach",    "get_breach_cost",    True),
+    "launcher":  ("can_build_launcher",   "build_launcher",  "get_launcher_cost",  False),
+    "barrier":   ("can_build_barrier",    "build_barrier",   "get_barrier_cost",   False),
+    "splitter":  ("can_build_splitter",   "build_splitter",  "get_splitter_cost",  True),
+    "foundry":   ("can_build_foundry",    "build_foundry",   "get_foundry_cost",   False),
+}
+
+if TYPE_CHECKING:
+    from typing import Optional
+
+
+class SharedBotMixin:
+    """Mixin for shared goal calculation, exploration, and utility methods.
+
+    State touched: goal, _goal_is_ore, _goal_is_steal, _ax_goal_is_ore, init_dir,
+        _recalc_goal, enemy_core_pos, known_symmetry, unreachable_tiles,
+        _visited_tiles.
+    """
+
+    terrain_map: dict
+    entity_map: dict
+    temp_entity_map: dict
+    unreachable_tiles: set
+    goal: Optional[tuple]
+    _goal_is_ore: bool
+    _goal_is_steal: bool
+    _ax_goal_is_ore: bool
+    init_dir: tuple
+    _visited_tiles: set
+    _recalc_goal: bool
+    core_pos: Optional[object]
+    enemy_core_pos: Optional[tuple]
+    known_symmetry: int
+
+    def _ensure_enemy_core(self, ct: Controller):
+        """Set enemy_core_pos from symmetry if not already known (e.g. from vision)."""
+        if self.enemy_core_pos is not None:
+            return
+        cx, cy = self.core_pos.x, self.core_pos.y
+        w, h = ct.get_map_width(), ct.get_map_height()
+        if self.known_symmetry == 0:
+            return
+        sym = self.known_symmetry
+        if sym == SYM_ROTATION:
+            self.enemy_core_pos = (w - 1 - cx, h - 1 - cy)
+        elif sym == SYM_VERTICAL:
+            self.enemy_core_pos = (cx, h - 1 - cy)
+        elif sym == SYM_HORIZONTAL:
+            self.enemy_core_pos = (w - 1 - cx, cy)
+        dbg(f"[R{ct.get_current_round()}] enemy_core_pos set via SYMMETRY (sym={sym}): {self.enemy_core_pos}")
+
+    def _check_ti_reserve(self, ct: Controller, cost_ti: int, discount: float = 0.0) -> bool:
+        """Return True if spending cost_ti still leaves the defense reserve intact."""
+        current_round = ct.get_current_round()
+        if current_round < RESERVE_ROUND_THRESHOLD:
+            return True
+        ti, _ = ct.get_global_resources()
+        bot_ti, _ = ct.get_builder_bot_cost()
+        sent_ti, _ = ct.get_sentinel_cost()
+        reserve = (RESERVE_MULTIPLIER - discount) * (bot_ti + sent_ti)
+        return (ti - cost_ti) >= reserve
+
+    def _calculate_goal(self, ct: Controller):
+        """Calculate goal: nearest titanium tile, or extend direction from core outward."""
+        pos = ct.get_position()
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+
+        # Core-adjacent exclusion zone (12 cardinal tiles around 3x3 core)
+        core_adj = set()
+        if self.core_pos is not None:
+            cx, cy = self.core_pos.x, self.core_pos.y
+            for dx in range(-1, 2):
+                core_adj.add((cx + dx, cy - 2))
+                core_adj.add((cx + dx, cy + 2))
+            for dy in range(-1, 2):
+                core_adj.add((cx - 2, cy + dy))
+                core_adj.add((cx + 2, cy + dy))
+
+        # Check terrain_map for nearest titanium tile
+        best = None
+        best_dist = float('inf')
+        for (tx, ty), t_code in self.terrain_map.items():
+            if t_code == T_ORE_TI:
+                if (tx, ty) in self.unreachable_tiles:
+                    continue
+                if (tx, ty) in core_adj:
+                    continue
+                ent = self.entity_map.get((tx, ty), E_NONE)
+                if ent == E_HARVESTER or ent == E_HARVESTER + ENEMY_OFFSET:
+                    continue
+                if ent == E_BRIDGE or ent == E_CONVEYOR:
+                    continue
+                if ent in _ENEMY_IMPASSABLE_BUILDINGS:
+                    continue
+                if self.temp_entity_map.get((tx, ty), E_NONE) == E_BUILDER_BOT:
+                    continue
+                dist = (tx - pos.x) ** 2 + (ty - pos.y) ** 2
+                if dist < best_dist:
+                    best_dist = dist
+                    best = (tx, ty)
+
+        # --- Scan for stealable enemy harvesters ---
+        steal_best = None
+        steal_best_dist = float('inf')
+        enemy_harv_code = E_HARVESTER + ENEMY_OFFSET
+        for (hx, hy), ent_code in self.entity_map.items():
+            if ent_code != enemy_harv_code:
+                continue
+            # Check cardinal neighbors for turrets and friendly conveyors
+            has_turret = False
+            has_friendly_conv = False
+            reachable = False
+            for ddx, ddy in _CARDINAL_DELTAS:
+                nx, ny = hx + ddx, hy + ddy
+                if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                    continue
+                adj_ent = self.entity_map.get((nx, ny), E_NONE)
+                if adj_ent in _ENEMY_TURRETS:
+                    has_turret = True
+                    break
+                if adj_ent == E_CONVEYOR:
+                    has_friendly_conv = True
+                # Check if at least one cardinal neighbor is passable
+                t = self.terrain_map.get((nx, ny), 0)
+                if t != T_WALL and (nx, ny) not in self.unreachable_tiles and adj_ent not in _IMPASSABLE_ENTITIES:
+                    reachable = True
+            if has_turret or has_friendly_conv or not reachable:
+                continue
+            dist = (hx - pos.x) ** 2 + (hy - pos.y) ** 2
+            if dist < steal_best_dist:
+                steal_best_dist = dist
+                steal_best = (hx, hy)
+
+        # Pick the closer target: ore or steal
+        if best is not None and steal_best is not None:
+            if steal_best_dist < best_dist:
+                self.goal = steal_best
+                self._goal_is_ore = True
+                self._goal_is_steal = True
+            else:
+                self.goal = best
+                self._goal_is_ore = True
+                self._goal_is_steal = False
+            return
+        if steal_best is not None:
+            self.goal = steal_best
+            self._goal_is_ore = True
+            self._goal_is_steal = True
+            return
+        if best is not None:
+            self.goal = best
+            self._goal_is_ore = True
+            self._goal_is_steal = False
+            return
+
+        # Fallback: extend init_dir from current position outward
+        dx, dy = self.init_dir
+        if dx == 0 and dy == 0:
+            dx, dy = 1, 0
+
+        gx, gy = pos.x, pos.y
+        n = 0
+        all_explored = True
+        while True:
+            nx, ny = gx + dx, gy + dy
+            if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                break
+            gx, gy = nx, ny
+            if (gx, gy) not in self.terrain_map:
+                all_explored = False
+            n += 1
+            if n > 10:
+                break
+
+        # Direction fully explored or no room — pick a new one
+        if all_explored or n == 0:
+            self.init_dir = self._least_explored_dir(ct)
+            dx, dy = self.init_dir
+            gx, gy = pos.x, pos.y
+            n = 0
+            while True:
+                nx, ny = gx + dx, gy + dy
+                if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                    break
+                gx, gy = nx, ny
+                n += 1
+                if n > 10:
+                    break
+
+        self.goal = (gx, gy)
+
+
+    def _at_map_edge(self, ct: Controller):
+        """Return True if current position is at the map edge in init_dir direction."""
+        pos = ct.get_position()
+        dx, dy = self.init_dir
+        nx, ny = pos.x + dx, pos.y + dy
+        return nx < 0 or nx >= ct.get_map_width() or ny < 0 or ny >= ct.get_map_height()
+
+    def _least_explored_direction(self, ct: Controller):
+        """Return the Direction with the most unexplored tiles along a 15-tile ray."""
+        pos = ct.get_position()
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        terrain_map = self.terrain_map
+        best_count = -1
+        best_dirs = []
+        for d in DIRECTIONS:
+            dx, dy = d.delta()
+            count = 0
+            x, y = pos.x, pos.y
+            for _ in range(15):
+                x += dx
+                y += dy
+                if x < 0 or x >= map_w or y < 0 or y >= map_h:
+                    break
+                if (x, y) not in terrain_map:
+                    count += 1
+            if count > best_count:
+                best_count = count
+                best_dirs = [d]
+            elif count == best_count:
+                best_dirs.append(d)
+        return random.choice(best_dirs)
+
+    def _least_explored_dir(self, ct: Controller):
+        """Return the direction delta with the most unexplored tiles along a 15-tile ray."""
+        return self._least_explored_direction(ct).delta()
+
+    def update_goal_check(self, ct: Controller):
+        # If we are in distance^2 16 of the goal and the goal is not ore, we recalculate the goal as in our exploring algorithm.
+        # TODO : Also checks if goal was ore and we are near ore. then we execute build ore and change state to
+        if self.goal is None:
+            return
+        pos = ct.get_position()
+        goal_x, goal_y = self.goal
+        dist_sq = (pos.x - goal_x) ** 2 + (pos.y - goal_y) ** 2
+        if dist_sq <= GOAL_ARRIVAL_DIST_SQ and not self._goal_is_ore and not self._ax_goal_is_ore:
+            if self._at_map_edge(ct):
+                # Hit the edge — pick least-explored direction
+                self.init_dir = self._least_explored_dir(ct)
+            # Otherwise keep init_dir, just recalculate next intermediate goal
+            self._recalc_goal = True
+
+
+        '''
+        if dist_sq >= 225:
+            # Then store the final goal . and calculate an intermediate goal at distance square 100 from us.
+            # TODO : Add logic to change goal optimally
+            self._recalc_goal = True
+        '''
+
+
+    def _execute_build(self, ct: Controller, build_type: str, tx: int, ty: int,
+                            build_dir=None, is_defender: bool = False):
+        """Navigate to (tx,ty), clear obstacles, and place a non-walkable building.
+
+        Returns:
+            True  — building placed successfully this round
+            False — still working (moving, firing, waiting), caller should return
+            None  — failed (A* unreachable)
+        """
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        dist_sq = (px - tx) ** 2 + (py - ty) ** 2
+        target_pos = Position(tx, ty)
+
+        # Resolve build functions from dispatch table
+        can_name, build_name, cost_name, needs_dir = _BUILD_DISPATCH[build_type]
+        cost_ti, cost_ax = getattr(ct, cost_name)()
+
+        def _can_afford():
+            if not is_defender and not self._check_ti_reserve(ct, cost_ti):
+                return False
+            ti, ax = ct.get_global_resources()
+            return ti >= cost_ti and ax >= cost_ax
+
+        def _try_build():
+            """Attempt the build action on target_pos. Returns True if built."""
+            if ct.get_action_cooldown() != 0:
+                return False
+            if not _can_afford():
+                return False
+            if needs_dir:
+                if getattr(ct, can_name)(target_pos, build_dir):
+                    getattr(ct, build_name)(target_pos, build_dir)
+                    return True
+            else:
+                if getattr(ct, can_name)(target_pos):
+                    getattr(ct, build_name)(target_pos)
+                    return True
+            return False
+
+        ent = self.entity_map.get((tx, ty), E_NONE)
+
+        # ── CASE 1: dist² > 2 — not adjacent, navigate toward target ──
+        if dist_sq > 2:
+            map_w = ct.get_map_width()
+            map_h = ct.get_map_height()
+            nxt = self._astar_harness(px, py, tx, ty,
+                                      self.terrain_map, self.entity_map,
+                                      map_w, map_h, self.temp_entity_map)
+            if nxt is False:
+                return False  # A* budget exhausted, resume next round
+            if nxt is None:
+                return None   # unreachable
+            move_pos = Position(nxt[0], nxt[1])
+            move_dir = pos.direction_to(move_pos)
+            road_ti, _ = ct.get_road_cost()
+            if (is_defender or self._check_ti_reserve(ct, road_ti)) and ct.can_build_road(move_pos):
+                ct.build_road(move_pos)
+            if ct.can_move(move_dir):
+                ct.move(move_dir)
+            return False
+
+        # ── CASE 2: dist² == 0 — standing ON the target tile ──
+        if dist_sq == 0:
+            # 2a: enemy building present (not enemy marker) → fire at it
+            if ent >= ENEMY_OFFSET and ent != _ENEMY_MARKER:
+                if ct.can_fire(target_pos):
+                    ct.fire(target_pos)
+                return False
+
+            # 2b: friendly building on tile we're standing on → destroy it first
+            if E_NONE < ent < ENEMY_OFFSET:
+                if ct.can_destroy(target_pos):
+                    ct.destroy(target_pos)
+                else:
+                    return False
+
+            # 2c: tile clear (or enemy marker) → step off + build same turn
+            if ct.get_action_cooldown() != 0 or not _can_afford():
+                return False  # wait for cooldown / funds
+            for d in DIRECTIONS:
+                if ct.can_move(d):
+                    ct.move(d)
+                    # Build on the tile we just left (same turn — independent cooldowns)
+                    if _try_build():
+                        return True
+                    return False  # moved off but can_build failed; adjacent next round
+            return False  # can't move anywhere, stuck
+
+        # ── CASE 3: 0 < dist² ≤ 2 — adjacent to target ──
+
+        # Enemy marker → can build over, treat as empty
+        if ent == _ENEMY_MARKER:
+            ent = E_NONE
+
+        # 3a: friendly building → destroy then build
+        if E_NONE < ent < ENEMY_OFFSET:
+            if ct.can_destroy(target_pos):
+                ct.destroy(target_pos)
+            if _try_build():
+                return True
+            return False
+
+        # 3b: enemy passable → walk onto it (fire from on top next round)
+        if ent in _ENEMY_PASSABLE:
+            move_dir = pos.direction_to(target_pos)
+            if ct.can_move(move_dir):
+                ct.move(move_dir)
+            return False
+
+        # 3c: enemy impassable → can't walk on, can't fire from adjacent
+        if ent >= ENEMY_OFFSET:
+            return None  # unreachable, caller should retarget
+
+        # 3d: empty tile → build
+        if _try_build():
+            return True
+        return False  # waiting for funds / cooldown
+
+    def _random_walk(self, ct: Controller):
+        """Simple random walk — placeholder for real role logic."""
+        move_dir = random.choice(DIRECTIONS)
+        move_pos = ct.get_position().add(move_dir)
+        road_ti, _ = ct.get_road_cost()
+        if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
+            ct.build_road(move_pos)
+        if ct.can_move(move_dir):
+            ct.move(move_dir)
