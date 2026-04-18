@@ -346,7 +346,7 @@ class CoreMixin:
         # Offensive defense & defenders spawn toward enemy; guard spawns toward bulletin tile
         if role in (ROLE_OFFENSIVE_DEFENSE, ROLE_DEFENDER) and self._detected_enemy_pos is not None:
             spawn_dir = self._pick_spawn_toward(ct, self._detected_enemy_pos)
-        elif role == ROLE_MARKER_GUARD:
+        elif role in (ROLE_MARKER_GUARD, ROLE_AX_CONVEYOR):
             spawn_dir = self._pick_spawn_toward(ct, self.bulletin_tile)
         else:
             spawn_dir = self._pick_spawn_direction(ct)
