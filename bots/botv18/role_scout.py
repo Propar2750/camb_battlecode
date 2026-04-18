@@ -36,8 +36,7 @@ Internal helpers:
     _scout_find_travel_goal(ct,px,py)      — passable tile just outside 3x3
                                               core (core_dist² in (2,25]).
     _scout_move_toward(ct,pos,gx,gy,w,h)   — A* walk with road building.
-    _scout_return_and_report(ct,pos,w,h)   — navigate back + overwrite marker.
-    _scout_pick_return_goal(pos,w,h)       — passable tile adjacent to bulletin.
+    _scout_return_and_report(ct,pos,w,h)   — A* to bulletin + overwrite marker.
     _scout_draw_debug(ct)                  — visualize assumption + goal.
 
 State on self:
@@ -47,7 +46,7 @@ State on self:
     _scout_travel_goal        — (x,y) passable tile near enemy core.
     _scout_found_symmetry     — confirmed symmetry (set → transition to return phase).
     _scout_reported           — True after marker placed (→ convert to HARVESTER_AX).
-    _scout_return_goal        — (x,y) passable tile adjacent to bulletin.
+    _scout_returning          — True once symmetry confirmed and heading back.
 
 Interactions:
     - The core reads the bulletin in _run_core and sets self._known_symmetry
@@ -80,7 +79,7 @@ class ScoutMixin:
 
     State: _scout_assumed_sym, _scout_sym_attempts, _scout_enemy_core,
         _scout_travel_goal, _scout_found_symmetry, _scout_reported,
-        _scout_return_goal.
+        _scout_returning.
     """
 
     core_pos: Optional[Position]
@@ -285,52 +284,7 @@ class ScoutMixin:
                 self._scout_reported = True
                 return
 
-        if self._scout_return_goal is None:
-            self._scout_return_goal = self._scout_pick_return_goal(pos, map_w, map_h)
-            if self._scout_return_goal is None:
-                return
-
-        goal_x, goal_y = self._scout_return_goal
-
-        goal_pos = Position(goal_x, goal_y)
-        if ct.is_in_vision(goal_pos):
-            blocked = (self.entity_map.get((goal_x, goal_y), 0) in _IMPASSABLE_ENTITIES
-                       or self.temp_entity_map.get((goal_x, goal_y), 0) != 0)
-            if blocked:
-                self._scout_return_goal = self._scout_pick_return_goal(pos, map_w, map_h)
-                # Goal changed — drop saved A* state (keyed only on start pos) and
-                # any intermediate aimed at the previous goal.
-                self._astar_saved = None
-                self._intermediate_goal = None
-                if self._scout_return_goal is None:
-                    return
-                goal_x, goal_y = self._scout_return_goal
-
-        self._scout_move_toward(ct, pos, goal_x, goal_y, map_w, map_h)
-
-    def _scout_pick_return_goal(self, pos, map_w, map_h):
-        """Pick a passable tile adjacent to bulletin, closest to scout."""
-        bx, by = self.bulletin_tile.x, self.bulletin_tile.y
-        candidates = []
-        for d in DIRECTIONS:
-            dx, dy = d.delta()
-            nx, ny = bx + dx, by + dy
-            if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
-                continue
-            if self.terrain_map.get((nx, ny), 0) in _IMPASSABLE_TERRAIN:
-                continue
-            if self.entity_map.get((nx, ny), 0) in _IMPASSABLE_ENTITIES:
-                continue
-            # The scout itself is in temp_entity_map at its own position — don't
-            # exclude a valid tile just because we're standing on it.
-            if (nx, ny) != (pos.x, pos.y) and self.temp_entity_map.get((nx, ny), 0) != 0:
-                continue
-            dist = (pos.x - nx) ** 2 + (pos.y - ny) ** 2
-            candidates.append((dist, nx, ny))
-        if not candidates:
-            return None
-        candidates.sort()
-        return (candidates[0][1], candidates[0][2])
+        self._scout_move_toward(ct, pos, self.bulletin_tile.x, self.bulletin_tile.y, map_w, map_h)
 
     # ------------------------------------------------------------------ #
     # Debug drawing
@@ -347,10 +301,9 @@ class ScoutMixin:
         if self._scout_travel_goal is not None:
             gx, gy = self._scout_travel_goal
             ct.draw_indicator_dot(Position(gx, gy), 0, 255, 0)
-        # Cyan line to return goal when heading back
-        if self._scout_found_symmetry is not None and self._scout_return_goal is not None:
-            rx, ry = self._scout_return_goal
-            ct.draw_indicator_line(pos, Position(rx, ry), 0, 255, 255)
+        # Cyan line to bulletin when heading back
+        if self._scout_found_symmetry is not None and self.bulletin_tile is not None:
+            ct.draw_indicator_line(pos, self.bulletin_tile, 0, 255, 255)
 
     # ------------------------------------------------------------------ #
     # Main run method
@@ -386,9 +339,10 @@ class ScoutMixin:
         if self._scout_found_symmetry is not None:
             # One-shot cleanup on outbound→return transition: drop any A* state
             # aimed at the enemy-core outbound goal so we don't path back toward it.
-            if self._scout_return_goal is None:
+            if not self._scout_returning:
                 self._astar_saved = None
                 self._intermediate_goal = None
+                self._scout_returning = True
             print(f"SCOUT: symmetry={self._scout_found_symmetry}, returning to report", file=sys.stderr)
             self._scout_return_and_report(ct, pos, map_w, map_h)
             return

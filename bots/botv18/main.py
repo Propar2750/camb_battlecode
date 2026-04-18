@@ -224,7 +224,7 @@ class Player(
         self._scout_travel_goal = None    # (x, y) passable tile near enemy core
         self._scout_found_symmetry = None # symmetry code once confirmed
         self._scout_reported = False      # True after marker placed
-        self._scout_return_goal = None    # (x, y) passable tile adjacent to bulletin
+        self._scout_returning = False     # True once symmetry found and returning to bulletin
 
         # --- Ax harvester state ---
         self._ax_goal_is_ore = False      # True when goal is an axionite tile
