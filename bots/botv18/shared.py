@@ -133,7 +133,7 @@ class SharedBotMixin:
             self.enemy_core_pos = (w - 1 - cx, cy)
         dbg(f"[R{ct.get_current_round()}] enemy_core_pos set via SYMMETRY (sym={sym}): {self.enemy_core_pos}")
 
-    def _check_ti_reserve(self, ct: Controller, cost_ti: int) -> bool:
+    def _check_ti_reserve(self, ct: Controller, cost_ti: int, discount: float = 0.0) -> bool:
         """Return True if spending cost_ti still leaves the defense reserve intact."""
         current_round = ct.get_current_round()
         if current_round < RESERVE_ROUND_THRESHOLD:
@@ -141,7 +141,7 @@ class SharedBotMixin:
         ti, _ = ct.get_global_resources()
         bot_ti, _ = ct.get_builder_bot_cost()
         sent_ti, _ = ct.get_sentinel_cost()
-        reserve = RESERVE_MULTIPLIER * (bot_ti + sent_ti)
+        reserve = (RESERVE_MULTIPLIER - discount) * (bot_ti + sent_ti)
         return (ti - cost_ti) >= reserve
 
     def _calculate_goal(self, ct: Controller):

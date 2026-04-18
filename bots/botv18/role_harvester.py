@@ -609,7 +609,7 @@ class HarvesterMixin:
                     else:
                         return
             conv_ti, _ = ct.get_conveyor_cost()
-            if self._check_ti_reserve(ct, conv_ti) and ct.can_build_conveyor(my_pos, conv_dir):
+            if self._check_ti_reserve(ct, conv_ti, discount=0.5) and ct.can_build_conveyor(my_pos, conv_dir):
                 ct.build_conveyor(my_pos, conv_dir)
                 self._my_chain_tiles.add((px, py))
                 self._invalidate_path_cache()
@@ -691,7 +691,7 @@ class HarvesterMixin:
         move_pos = Position(nxt[0], nxt[1])
         move_dir = pos.direction_to(move_pos)
         road_ti, _ = ct.get_road_cost()
-        if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
+        if self._check_ti_reserve(ct, road_ti, discount=0.5) and ct.can_build_road(move_pos):
             ct.build_road(move_pos)
         if ct.can_move(move_dir):
             ct.move(move_dir)
@@ -814,7 +814,7 @@ class HarvesterMixin:
             move_pos = Position(nxt[0], nxt[1])
             move_dir = pos.direction_to(move_pos)
             road_ti, _ = ct.get_road_cost()
-            if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
+            if self._check_ti_reserve(ct, road_ti, discount=0.5) and ct.can_build_road(move_pos):
                 ct.build_road(move_pos)
             if ct.can_move(move_dir):
                 ct.move(move_dir)
@@ -856,7 +856,7 @@ class HarvesterMixin:
             move_pos = Position(nxt[0], nxt[1])
             move_dir = pos.direction_to(move_pos)
             road_ti, _ = ct.get_road_cost()
-            if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
+            if self._check_ti_reserve(ct, road_ti, discount=0.5) and ct.can_build_road(move_pos):
                 ct.build_road(move_pos)
             if ct.can_move(move_dir):
                 ct.move(move_dir)
@@ -888,7 +888,7 @@ class HarvesterMixin:
                 self._reset_conveyor_state()
                 return True
             sentinel_ti, _ = ct.get_sentinel_cost()
-            if ct.get_action_cooldown() != 0 or not self._check_ti_reserve(ct, sentinel_ti):
+            if ct.get_action_cooldown() != 0 or not self._check_ti_reserve(ct, sentinel_ti, discount=0.5):
                 return True
             sx, sy = self._walk_sentinel_stepoff
             sentinel_pos = Position(sx, sy)
@@ -931,7 +931,7 @@ class HarvesterMixin:
                 move_pos = Position(nxt[0], nxt[1])
                 move_dir = pos.direction_to(move_pos)
                 road_ti, _ = ct.get_road_cost()
-                if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
+                if self._check_ti_reserve(ct, road_ti, discount=0.5) and ct.can_build_road(move_pos):
                     ct.build_road(move_pos)
                 if ct.can_move(move_dir):
                     ct.move(move_dir)
@@ -955,7 +955,7 @@ class HarvesterMixin:
         # Need a walkable surface to move onto
         if ent == E_NONE:
             road_ti, _ = ct.get_road_cost()
-            if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(target_pos):
+            if self._check_ti_reserve(ct, road_ti, discount=0.5) and ct.can_build_road(target_pos):
                 ct.build_road(target_pos)
             else:
                 # Check if resource shortage — wait for resources
@@ -991,7 +991,7 @@ class HarvesterMixin:
                 move_pos = Position(nxt[0], nxt[1])
                 move_dir = pos.direction_to(move_pos)
                 road_ti, _ = ct.get_road_cost()
-                if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
+                if self._check_ti_reserve(ct, road_ti, discount=0.5) and ct.can_build_road(move_pos):
                     ct.build_road(move_pos)
                 if ct.can_move(move_dir):
                     ct.move(move_dir)
@@ -1026,7 +1026,7 @@ class HarvesterMixin:
 
         # Build bridge
         bridge_ti, _ = ct.get_bridge_cost()
-        if self._check_ti_reserve(ct, bridge_ti) and ct.can_build_bridge(bridge_pos, target_pos):
+        if self._check_ti_reserve(ct, bridge_ti, discount=0.5) and ct.can_build_bridge(bridge_pos, target_pos):
             ct.build_bridge(bridge_pos, target_pos)
             self._my_bridge_tiles.add((bridge_x, bridge_y))
             # If bridge target is an existing friendly conveyor/bridge, chain is complete
