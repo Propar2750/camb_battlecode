@@ -30,7 +30,13 @@ _TURRET_TYPES = (
 
 
 class AxAttackMixin:
-    """Mixin for ax_attack role — stub, behavior TBD."""
+    """Mixin for ax_attack role — stub, behavior TBD.
+
+    Inherits (via Player MRO):
+        _find_damaged_friendly_buildings(ct) -> list[(x, y)]   from SharedBotMixin
+    """
+
+    def _find_damaged_friendly_buildings(self, ct: Controller) -> list: ...
 
     def _axa_scan_vision(self, ct: Controller) -> AxAttackVision:
         """Count enemy entities in the bot's vision (r²≤20).

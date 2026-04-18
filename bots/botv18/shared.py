@@ -469,6 +469,26 @@ class SharedBotMixin:
             return True
         return False  # waiting for funds / cooldown
 
+    def _find_damaged_friendly_buildings(self, ct: Controller):
+        """Scan vision for friendly buildings with HP below max.
+
+        Returns a list of (x, y) tuples for damaged friendly buildings within
+        the bot's vision radius, sorted nearest-first. Empty list if none.
+        """
+        my_team = ct.get_team()
+        pos = ct.get_position()
+        results = []
+        for bid in ct.get_nearby_buildings():
+            if ct.get_team(bid) != my_team:
+                continue
+            if ct.get_hp(bid) >= ct.get_max_hp(bid):
+                continue
+            bpos = ct.get_position(bid)
+            d = (bpos.x - pos.x) ** 2 + (bpos.y - pos.y) ** 2
+            results.append((d, bpos.x, bpos.y))
+        results.sort()
+        return [(x, y) for _d, x, y in results]
+
     def _random_walk(self, ct: Controller):
         """Simple random walk — placeholder for real role logic."""
         move_dir = random.choice(DIRECTIONS)
