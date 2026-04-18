@@ -131,6 +131,7 @@ class Player(
         self.entity_map = {}   # dict[(x,y)] -> entity code (E_* or E_*+ENEMY_OFFSET)
         self.temp_entity_map = {}  # transient units (builder bots etc.) — rebuilt each turn
         self.terrain_map = {}  # dict[(x,y)] -> terrain code (T_*)
+        self._terrain_mirrored = False  # True once terrain_map has been bulk-mirrored under definitive symmetry
         self.conv_forward = {}   # (x,y) -> (nx,ny) conveyor output tile
         self.conv_reverse = {}   # (x,y) -> {(sx,sy), ...} what feeds into each tile
         self.conv_flow_rates = {}  # (x,y) -> (flow_rate, turn_no)

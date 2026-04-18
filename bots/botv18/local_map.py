@@ -35,6 +35,12 @@ Side effects:
     - When an enemy CORE is first seen, sets self.enemy_core_pos AND derives
       self.known_symmetry / self._known_symmetry from the core-pair geometry
       (the symmetry is whichever of rotation/vertical/horizontal matches).
+    - Once symmetry is definitively known (self.known_symmetry or
+      self._known_symmetry non-zero — NOT scout/ra/ob *assumed* guesses), every
+      newly-discovered terrain tile is also written to its symmetric mirror,
+      and a one-time bulk pass mirrors all previously-observed tiles (guarded
+      by self._terrain_mirrored). Observed values always win over inferred
+      ones: the mirror write is skipped if the mirror key is already present.
 
 Public API:
     LocalMapMixin._update_local_map(ct) — the one entry point; called by
@@ -51,7 +57,6 @@ from typing import TYPE_CHECKING
 
 from cambc import EntityType
 
-from pathfinding import dbg
 from constants import (
     _ENV_TO_TERRAIN, _ETYPE_TO_CODE, _DIRECTION_TO_DELTA, _DELTA_TO_DIRECTION,
     _CODE_TO_ETYPE_CONV,
@@ -94,16 +99,58 @@ class LocalMapMixin:
     enemy_core_pos: Optional[tuple]
     known_symmetry: int
     _known_symmetry: int
+    _terrain_mirrored: bool
+
+    def _bulk_mirror_terrain(self, sym, mw, mh):
+        """One-shot pass: mirror every known tile onto its symmetric position.
+        Observed values win — skipped where the mirror key is already present."""
+        terrain_map = self.terrain_map
+        # snapshot keys/values so we don't mutate during iteration
+        items = list(terrain_map.items())
+        if sym == SYM_ROTATION:
+            for (x, y), t_code in items:
+                mkey = (mw - 1 - x, mh - 1 - y)
+                if mkey not in terrain_map:
+                    terrain_map[mkey] = t_code
+        elif sym == SYM_VERTICAL:
+            for (x, y), t_code in items:
+                mkey = (x, mh - 1 - y)
+                if mkey not in terrain_map:
+                    terrain_map[mkey] = t_code
+        elif sym == SYM_HORIZONTAL:
+            for (x, y), t_code in items:
+                mkey = (mw - 1 - x, y)
+                if mkey not in terrain_map:
+                    terrain_map[mkey] = t_code
+        self._terrain_mirrored = True
 
     def _update_local_map(self, ct):
         """Refresh local map from vision data. Terrain is write-once (only updates
         unknown tiles). Entities are rebuilt each turn from nearby buildings/units.
-        Triggers goal recalculation if new titanium ore is discovered."""
+        Triggers goal recalculation if new titanium ore is discovered.
+        When self.known_symmetry (or self._known_symmetry) is non-zero, mirrors
+        each newly-observed terrain tile onto its symmetric counterpart, and on
+        the first such call does a one-time bulk-mirror of the existing
+        terrain_map (guarded by self._terrain_mirrored)."""
         my_team = self.my_team
         terrain_map = self.terrain_map
         entity_map = self.entity_map
         env_to_terrain = _ENV_TO_TERRAIN
         etype_to_code = _ETYPE_TO_CODE
+
+        # Snapshot definitive symmetry at the top (either bot-side known_symmetry
+        # or core-side _known_symmetry; guesses never get written to either).
+        # If it becomes known later this round (enemy core vision below), we
+        # re-check at the end to catch it.
+        active_sym = self.known_symmetry or self._known_symmetry
+        if active_sym != 0:
+            mw = ct.get_map_width()
+            mh = ct.get_map_height()
+            if not self._terrain_mirrored:
+                self._bulk_mirror_terrain(active_sym, mw, mh)
+        else:
+            mw = 0
+            mh = 0
 
         # Track current position for intermediate oscillation prevention
         pos = ct.get_position()
@@ -121,12 +168,13 @@ class LocalMapMixin:
         old_conv_snapshot = {}  # key -> (old_code, old_out) for destruction detection
 
         # Single pass: update terrain (only unknown tiles) + clear entities + clear conv maps
+        is_builder = self.entity_type == EntityType.BUILDER_BOT
         for pos in ct.get_nearby_tiles():
             key = (pos.x, pos.y)
             if key not in terrain_map:
                 t_code = env_to_terrain[get_tile_env(pos)]
                 terrain_map[key] = t_code
-                if t_code == T_ORE_TI and self.entity_type == EntityType.BUILDER_BOT:
+                if t_code == T_ORE_TI and is_builder:
                     if not self._goal_is_ore:
                         self._recalc_goal = True
                     elif self.goal is not None:
@@ -135,6 +183,24 @@ class LocalMapMixin:
                         new_dist = (key[0] - bot_x) ** 2 + (key[1] - bot_y) ** 2
                         if new_dist < cur_dist:
                             self._recalc_goal = True
+                # Mirror to the symmetric tile when symmetry is definitively known.
+                if active_sym != 0:
+                    if active_sym == SYM_ROTATION:
+                        mkey = (mw - 1 - pos.x, mh - 1 - pos.y)
+                    elif active_sym == SYM_VERTICAL:
+                        mkey = (pos.x, mh - 1 - pos.y)
+                    else:
+                        mkey = (mw - 1 - pos.x, pos.y)
+                    if mkey not in terrain_map:
+                        terrain_map[mkey] = t_code
+                        if t_code == T_ORE_TI and is_builder:
+                            if not self._goal_is_ore:
+                                self._recalc_goal = True
+                            elif self.goal is not None:
+                                cur_dist = (self.goal[0] - bot_x) ** 2 + (self.goal[1] - bot_y) ** 2
+                                new_dist = (mkey[0] - bot_x) ** 2 + (mkey[1] - bot_y) ** 2
+                                if new_dist < cur_dist:
+                                    self._recalc_goal = True
             old_code = entity_map.pop(key, E_NONE)
             # Clear stale conveyor map entry
             old_out = conv_forward.pop(key, None)
@@ -211,7 +277,6 @@ class LocalMapMixin:
                 # Detect enemy core position and derive symmetry
                 if code == E_CORE + ENEMY_OFFSET and self.enemy_core_pos is None:
                     self.enemy_core_pos = (epos.x, epos.y)
-                    dbg(f"[R{ct.get_current_round()}] enemy_core_pos set via VISION: {self.enemy_core_pos}")
                     # Derive symmetry from positions (core uses _known_symmetry, bots use known_symmetry)
                     if self.core_pos is not None:
                         cx, cy = self.core_pos.x, self.core_pos.y
@@ -234,3 +299,13 @@ class LocalMapMixin:
                         entity_map[(epos.x + dx, epos.y + dy)] = code
             else:
                 temp_entity_map[(epos.x, epos.y)] = code
+
+        # If symmetry was learned this round (enemy-core vision above, or set
+        # externally between calls), bulk-mirror all known terrain now — the
+        # tile loop earlier in this call couldn't have done it because
+        # active_sym was still 0 at the top.
+        if not self._terrain_mirrored:
+            new_sym = self.known_symmetry or self._known_symmetry
+            if new_sym != 0:
+                self._bulk_mirror_terrain(new_sym, ct.get_map_width(), ct.get_map_height())
+
