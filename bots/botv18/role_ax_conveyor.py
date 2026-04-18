@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 
 from cambc import Controller, Position
 
-from constants import T_ORE_TI, T_ORE_AX, E_NONE, E_ROAD
+from constants import T_ORE_TI, T_ORE_AX, T_WALL, T_UNKNOWN, E_NONE, E_ROAD, E_BUILDER_BOT
 
 if TYPE_CHECKING:
     from typing import Optional, Tuple
@@ -45,6 +45,109 @@ class AxConveyorMixin:
     def _run_ax_conveyor(self, ct: Controller):
         """Ax conveyor builder entry point. Currently a no-op stub."""
         return
+
+    def _axc_pick_foundry_tile(self, ct: Controller, ax_pos: Position):
+        """Pick a cardinal neighbour of `ax_pos` to host the foundry.
+
+        Primary path: delegate to `_pick_conv_start_from_harvester` by
+        temporarily pointing `self._harvester_pos` at the ax ore so its
+        conveyor A* runs from there — the returned start tile doubles as a
+        foundry site (cardinal to the ax ore, validated reachable toward
+        core).
+
+        Fallback: any cardinal neighbour of the ax ore that is passable and
+        empty (or road) in the local map caches.
+
+        Returns:
+            (x, y) tuple — chosen foundry tile.
+            "resume"     — conveyor A* budget exhausted; saved state stored.
+            None         — no suitable tile.
+        """
+        if self.core_pos is None:
+            return None
+
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        cx, cy = self.core_pos.x, self.core_pos.y
+        ax_x, ax_y = ax_pos.x, ax_pos.y
+
+        saved_harv = self._harvester_pos
+        try:
+            self._harvester_pos = (ax_x, ax_y)
+            result = self._pick_conv_start_from_harvester(
+                px, py, map_w, map_h, cx, cy
+            )
+        finally:
+            self._harvester_pos = saved_harv
+
+        if result == "resume":
+            return "resume"
+        if result is not None:
+            return result
+
+        # Fallback: any passable cardinal neighbour of the ax ore.
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = ax_x + dx, ax_y + dy
+            if nx < 0 or ny < 0 or nx >= map_w or ny >= map_h:
+                continue
+            if (nx, ny) in self.forbidden_tiles:
+                continue
+            if (nx, ny) in self.unreachable_tiles:
+                continue
+            terr = self.terrain_map.get((nx, ny), T_UNKNOWN)
+            if terr == T_WALL or terr == T_UNKNOWN:
+                continue
+            if self.entity_map.get((nx, ny), E_NONE) not in (E_NONE, E_ROAD):
+                continue
+            if self.temp_entity_map.get((nx, ny), E_NONE) == E_BUILDER_BOT:
+                continue
+            if not self._axc_validate_foundry_pos(ct, (nx, ny)):
+                continue
+            return (nx, ny)
+
+        return None
+
+    def _axc_validate_foundry_pos(self, ct: Controller, foundry_pos) -> bool:
+        """Return True iff `foundry_pos` has at least one passable cardinal neighbour.
+
+        A cardinal neighbour counts as passable when:
+          - in bounds,
+          - not in forbidden_tiles or unreachable_tiles,
+          - terrain is not T_WALL and not T_UNKNOWN,
+          - entity_map holds nothing but E_NONE or E_ROAD,
+          - temp_entity_map has no builder bot on it.
+
+        Accepts either a Position or (x, y) tuple.
+        """
+        if foundry_pos is None:
+            return False
+        if isinstance(foundry_pos, Position):
+            fx, fy = foundry_pos.x, foundry_pos.y
+        else:
+            fx, fy = foundry_pos[0], foundry_pos[1]
+
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = fx + dx, fy + dy
+            if nx < 0 or ny < 0 or nx >= map_w or ny >= map_h:
+                continue
+            if (nx, ny) in self.forbidden_tiles:
+                continue
+            if (nx, ny) in self.unreachable_tiles:
+                continue
+            terr = self.terrain_map.get((nx, ny), T_UNKNOWN)
+            if terr == T_WALL or terr == T_UNKNOWN:
+                continue
+            if self.entity_map.get((nx, ny), E_NONE) not in (E_NONE, E_ROAD):
+                continue
+            if self.temp_entity_map.get((nx, ny), E_NONE) == E_BUILDER_BOT:
+                continue
+            return True
+        return False
 
     # ------------------------------------------------------------------
     # Helpers
