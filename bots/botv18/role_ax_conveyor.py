@@ -18,6 +18,7 @@ once behavior is implemented.
 
 from __future__ import annotations
 
+import heapq
 from typing import TYPE_CHECKING
 
 from cambc import Controller, Position
@@ -649,18 +650,21 @@ class AxConveyorMixin:
             return None
         cx, cy = self.core_pos.x, self.core_pos.y
 
+        forbidden = self.forbidden_tiles
+        unreachable = self.unreachable_tiles
+        entity_map = self.entity_map
+
         ti_tiles = []  # (x, y, dx, dy, dsq)
         ax_tiles = []
-        for (tx, ty), terr in self.terrain_map.items():
+        for key, terr in self.terrain_map.items():
             if terr != T_ORE_TI and terr != T_ORE_AX:
                 continue
-            if (tx, ty) in self.forbidden_tiles:
+            if key in forbidden or key in unreachable:
                 continue
-            if (tx, ty) in self.unreachable_tiles:
+            e = entity_map.get(key, E_NONE)
+            if e != E_NONE and e != E_ROAD:
                 continue
-            if self.entity_map.get((tx, ty), E_NONE) not in (E_NONE, E_ROAD):
-                continue
-    
+            tx, ty = key
             dx = tx - cx
             dy = ty - cy
             dsq = dx * dx + dy * dy
@@ -675,29 +679,39 @@ class AxConveyorMixin:
         if not ti_tiles or not ax_tiles:
             return None
 
-        scored = []
+        # Size-3 max-heap (negated pair_dsq). Skip pairs once we know they
+        # can't dislodge the current worst entry — distance check runs first
+        # because it's cheaper than the angle test.
+        best = []
+        worst = None  # current heap max (pair_dsq); None means heap not full.
         for tx, ty, tdx, tdy, tdsq in ti_tiles:
             for ax_x, ax_y, adx, ady, adsq in ax_tiles:
-                dot = tdx * adx + tdy * ady
-                # cos(angle) = dot / sqrt(tdsq * adsq) >= cos(135°) = -sqrt(0.5)
-                # If dot >= 0 the angle is ≤ 90° — always satisfies ≤ 135°.
-                # Else need dot² ≤ 0.5 * tdsq * adsq (squaring flips inequality
-                # because both sides are negative; the floor on dot becomes a
-                # ceiling on |dot|).
-                if dot < 0 and dot * dot > _COS_135_SQ * tdsq * adsq:
-                    continue
                 ddx = tx - ax_x
                 ddy = ty - ax_y
                 pair_dsq = ddx * ddx + ddy * ddy
-                scored.append((pair_dsq, tx, ty, ax_x, ax_y))
+                if worst is not None and pair_dsq >= worst:
+                    continue
+                dot = tdx * adx + tdy * ady
+                # cos(angle) = dot / sqrt(tdsq * adsq) >= cos(135°) = -sqrt(0.5).
+                # If dot >= 0 angle ≤ 90°; else need dot² ≤ 0.5·tdsq·adsq.
+                if dot < 0 and dot * dot > _COS_135_SQ * tdsq * adsq:
+                    continue
+                entry = (-pair_dsq, tx, ty, ax_x, ax_y)
+                if len(best) < 3:
+                    heapq.heappush(best, entry)
+                    if len(best) == 3:
+                        worst = -best[0][0]
+                else:
+                    heapq.heapreplace(best, entry)
+                    worst = -best[0][0]
 
-        if not scored:
+        if not best:
             return None
 
-        scored.sort(key=lambda e: e[0])
+        best.sort(reverse=True)  # ascending pair_dsq after un-negation
         return [
             (Position(tx, ty), Position(ax_x, ax_y))
-            for _, tx, ty, ax_x, ax_y in scored[:3]
+            for _, tx, ty, ax_x, ax_y in best
         ]
 
     def _axc_pick_pair_and_foundry(self, ct: Controller):
