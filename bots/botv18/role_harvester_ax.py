@@ -42,6 +42,8 @@ from typing import TYPE_CHECKING
 
 from cambc import Controller, Position
 
+from pathfinding import dbg
+
 from constants import (
     _CARDINAL_DELTAS,
     _ENEMY_IMPASSABLE_BUILDINGS,
@@ -242,6 +244,7 @@ class HarvesterAxMixin:
                 harv_ti, _ = ct.get_harvester_cost()
                 if self._check_ti_reserve(ct, harv_ti) and ct.can_build_harvester(ore_pos):
                     ct.build_harvester(ore_pos)
+                    dbg(f"[AX MINE SUCCESS] round={ct.get_current_round()} ore=({ore_x},{ore_y})")
                     self._conveyor_mode = True
                     self._harvester_pos = (ore_x, ore_y)
                     self._conv_start_tile = None

@@ -321,6 +321,22 @@ class CoreMixin:
         # --- Detect raw axionite on nearby conveyors ---
         self._detect_raw_axionite(ct)
 
+        # --- Emergency Ax -> Ti conversion when below reserve ---
+        if ct.get_current_round() > RESERVE_ROUND_THRESHOLD:
+            ti, ax = ct.get_global_resources()
+            if ax > 10:
+                bot_ti, _ = ct.get_builder_bot_cost()
+                sent_ti, _ = ct.get_sentinel_cost()
+                unit = bot_ti + sent_ti
+                reserve = RESERVE_MULTIPLIER * unit
+                if ti < reserve:
+                    target = (RESERVE_MULTIPLIER + 1) * unit
+                    needed_ti = target - ti
+                    ax_needed = (needed_ti + 3) // 4
+                    ax_to_convert = min(ax_needed, ax)
+                    if ax_to_convert > 0:
+                        ct.convert(ax_to_convert)
+
         # Re-place marker if tile is empty (guard clears threats, core restores)
         bid = ct.get_tile_building_id(self.bulletin_tile)
         if bid is None and self._last_marker_value is not None:

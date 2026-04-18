@@ -337,7 +337,7 @@ class AxConveyorMixin:
             if start_chain:
                 self._axc_init_chain_state((tx, ty))
             self._axc_phase = next_phase
-            print(f"[AXC] R{ct.get_current_round()} built harvester at {target_pos} (start_chain={start_chain}) -> {next_phase}")
+            print(f"[AXC] R{ct.get_current_round()} built harvester at {target_pos} -> {next_phase}")
             return
 
     def _axc_init_chain_state(self, start_pos):
