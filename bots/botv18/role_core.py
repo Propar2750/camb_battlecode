@@ -26,13 +26,14 @@ Spawn order policy (_refresh_spawn_queue):
     Priority top-to-bottom each round (rebuilt from scratch every call):
       1. Initial harvesters (unconditional, INITIAL_HARVESTERS=3).
       2. Ore blocker (if MAX_ORE_BLOCKERS>0, after INITIAL_HARVESTERS).
-      3. Offensive defense + marker guard + defenders (when enemy detected).
-      4. Scout (once symmetry still unknown, Ti+round thresholds met).
-      5. Additional harvesters (MAX_HARVESTERS=5 total).
-      6. Ax harvester (MAX_HARVESTERS_AX).
-      7. Foundry builder (only if _raw_ax_detected).
-      8. Attack squad (ambush → support → outer → leader, requires known symmetry).
-      9. Random attacker (cooldown-gated).
+      3. Ax conveyor builder (Ti-gated only — spawns as soon as Ti threshold met).
+      4. Offensive defense + marker guard + defenders (when enemy detected).
+      5. Scout (once symmetry still unknown, Ti+round thresholds met).
+      6. Additional harvesters (MAX_HARVESTERS=5 total).
+      7. Ax harvester (MAX_HARVESTERS_AX).
+      8. Foundry builder (only if _raw_ax_detected).
+      9. Attack squad (ambush → support → outer → leader, requires known symmetry).
+     10. Random attacker (cooldown-gated).
 
 State on self:
     core_pos, bulletin_tile, my_team, spawn_order, spawn_queue, num_spawned,
@@ -168,6 +169,12 @@ class CoreMixin:
             self.spawn_queue.append(ROLE_ORE_BLOCKER)
             return
 
+        # Ax conveyor builder — spawned early, only gated by Ti threshold.
+        # If Ti is short, this check just fails and re-runs next round until it passes.
+        if self.num_ax_conveyor_spawned < MAX_AX_CONVEYOR and ti > AX_CONVEYOR_TI_THRESHOLD * scale and current_round > AX_CONVEYOR_ROUND_THRESHOLD:
+            self.spawn_queue.append(ROLE_AX_CONVEYOR)
+            return
+
         # Offensive defense, marker guard & defenders — on-demand when enemy detected near core
         enemy_pos = self._detect_nearby_enemy(ct)
         if enemy_pos is not None:
@@ -200,13 +207,6 @@ class CoreMixin:
         # Foundry builder (triggered when raw axionite detected on conveyors near core)
         if self._raw_ax_detected and self.num_foundry_builders_spawned < 1:
             self.spawn_queue.append(ROLE_FOUNDRY_BUILDER)
-
-        # Ax conveyor builder (stub role — feature-flagged off via MAX_AX_CONVEYOR=0)
-        if (ti > AX_CONVEYOR_TI_THRESHOLD * scale
-                and current_round > AX_CONVEYOR_ROUND_THRESHOLD
-                and self.num_ax_conveyor_spawned < MAX_AX_CONVEYOR):
-            needed = MAX_AX_CONVEYOR - self.num_ax_conveyor_spawned
-            self.spawn_queue.extend([ROLE_AX_CONVEYOR] * needed)
 
         # Attack squad (requires known symmetry) — ambush, support, outer, then leader
         if ti > ATTACKER_TI_THRESHOLD * scale and current_round > ATTACKER_ROUND_THRESHOLD and self._bulletin_has_symmetry:

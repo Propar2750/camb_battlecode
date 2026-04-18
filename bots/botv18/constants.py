@@ -107,9 +107,9 @@ RANDOM_ATTACK_COOLDOWN = 200          # minimum rounds between two random attack
 MAX_ORE_BLOCKERS = 0               # ore blockers spawned early to deny enemy ore
 ORE_BLOCKER_SPAWN_AFTER = 3        # spawn ore blocker after this many harvesters
 
-MAX_AX_CONVEYOR = 0                # ax conveyor builders — stub role, feature-flagged off
+MAX_AX_CONVEYOR = 1                # ax conveyor builders — spawned early once Ti threshold is met
 AX_CONVEYOR_TI_THRESHOLD = 150     # Ti needed before spawning an ax conveyor builder
-AX_CONVEYOR_ROUND_THRESHOLD = 350  # min round before spawning ax conveyor builders
+AX_CONVEYOR_ROUND_THRESHOLD = 0    # no round gate — spawn as soon as Ti threshold is met
 
 MAX_ATTACK_AMBUSH = 2              # ambush/decoy bots — draw fire, break conveyors, place sentinels
 MAX_ATTACK_SUPPORT = 2             # support bots — heal leader, place launchers
