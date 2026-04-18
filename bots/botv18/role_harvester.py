@@ -701,6 +701,25 @@ class HarvesterMixin:
         """Plan conveyor path from harvester position. Returns True if this phase is active."""
         if self._harvester_pos is None:
             return False
+        start_tile = self._pick_conv_start_from_harvester(px, py, map_w, map_h, cx, cy)
+        if start_tile == "resume":
+            # A* still computing; keep _harvester_pos so we retry next round.
+            return True
+        if start_tile is not None:
+            self._conv_start_tile = start_tile
+            if px == start_tile[0] and py == start_tile[1]:
+                self._conv_start_tile = None
+        self._harvester_pos = None
+        return True
+
+    def _pick_conv_start_from_harvester(self, px, py, map_w, map_h, cx, cy):
+        """Heavy lifting for _conv_plan_from_harvester.
+
+        Runs conveyor_astar seeded at the harvester tile.
+        Returns:
+            (x, y) tuple — cardinal start tile next to the harvester.
+            "resume"     — conveyor A* budget exhausted; saved state stored.
+            None         — no plan possible (no goals, or first step is a bridge)."""
         hx, hy = self._harvester_pos
         goals = _get_core_adjacent_goals(cx, cy, self.terrain_map,
                                           self.entity_map, map_w, map_h,
@@ -712,45 +731,35 @@ class HarvesterMixin:
         merge_tiles.discard((px, py))
 
         if not goals and not merge_tiles:
-            self._harvester_pos = None
             self._conv_astar_saved = None
-        else:
-            int_goals, _ = self._compute_intermediate_goals(
-                hx, hy, cx, cy, map_w, map_h, 10, 10)
-            if int_goals:
-                use_goals = int_goals
+            return None
+
+        int_goals, _ = self._compute_intermediate_goals(
+            hx, hy, cx, cy, map_w, map_h, 10, 10)
+        use_goals = int_goals if int_goals else goals
+
+        conv_saved = None
+        if self._conv_astar_saved is not None:
+            if self._conv_astar_saved[0] == (hx, hy):
+                conv_saved = self._conv_astar_saved[1]
             else:
-                use_goals = goals
+                self._conv_astar_saved = None
 
-            conv_saved = None
-            if self._conv_astar_saved is not None:
-                if self._conv_astar_saved[0] == (hx, hy):
-                    conv_saved = self._conv_astar_saved[1]
-                else:
-                    self._conv_astar_saved = None
+        path, is_merge = conveyor_astar(hx, hy, use_goals, self.terrain_map,
+                                        self.entity_map, map_w, map_h,
+                                        self.forbidden_tiles, cx, cy,
+                                        merge_tiles=merge_tiles,
+                                        saved_state=conv_saved,
+                                        bad_merge_edges=self._bad_merge_edges)
 
-            path, is_merge = conveyor_astar(hx, hy, use_goals, self.terrain_map,
-                                            self.entity_map, map_w, map_h,
-                                            self.forbidden_tiles, cx, cy,
-                                            merge_tiles=merge_tiles,
-                                            saved_state=conv_saved,
-                                            bad_merge_edges=self._bad_merge_edges)
+        if isinstance(path, tuple) and len(path) > 0 and path[0] == "resume":
+            self._conv_astar_saved = ((hx, hy), path)
+            return "resume"
+        self._conv_astar_saved = None
 
-            if isinstance(path, tuple) and len(path) > 0 and path[0] == "resume":
-                self._conv_astar_saved = ((hx, hy), path)
-                return True
-            self._conv_astar_saved = None
-
-            if path and len(path) > 0 and path[0][2] == EDGE_CONVEYOR:
-                # First step must be cardinal to harvester (not a bridge)
-                self._conv_start_tile = (path[0][0], path[0][1])
-                self._harvester_pos = None
-                if px == self._conv_start_tile[0] and py == self._conv_start_tile[1]:
-                    self._conv_start_tile = None
-            else:
-                # No path, or first step is a bridge — fall back to normal
-                self._harvester_pos = None
-        return True
+        if path and len(path) > 0 and path[0][2] == EDGE_CONVEYOR:
+            return (path[0][0], path[0][1])
+        return None
 
     def _conv_walk_to_waypoint(self, ct, pos, px, py, map_w, map_h):
         """Walk to bridge target waypoint, with retreat+sentinel fallback on failure.
