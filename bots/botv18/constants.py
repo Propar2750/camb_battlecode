@@ -78,32 +78,32 @@ RESERVE_MULTIPLIER = 2       # 2x the cost of (builder bot + sentinel)
 # Spawn configuration
 # ---------------------------------------------------------------------------
 
-INITIAL_HARVESTERS = 3          # harvesters spawned unconditionally at start
+INITIAL_HARVESTERS = 0          # harvesters spawned unconditionally at start
 INITIAL_HARVESTER_TI_THRESHOLD = 0  # no resource gate for initial harvesters
 
-MAX_SCOUTS = 1
+MAX_SCOUTS = 0
 SCOUT_TI_THRESHOLD = 40
 SCOUT_ROUND_THRESHOLD = 50       # min round before spawning scouts
 
-MAX_HARVESTERS = 5              # total harvesters (including initial)
+MAX_HARVESTERS = 0              # total harvesters (including initial)
 HARVESTER_TI_THRESHOLD = 400
 HARVESTER_ROUND_THRESHOLD = 300   # min round before spawning extra harvesters
 
-MAX_DEFENDERS = 3                 # defenders spawned on-demand when core sees enemy
+MAX_DEFENDERS = 0                # defenders spawned on-demand when core sees enemy
 DEFENDER_MAX_CORE_DIST_SQ = 100   # max dist² from friendly core a defender may patrol to
-MAX_OFFENSIVE_DEFENDERS = 2# offensive defenders spawned on-demand when core sees enemy
+MAX_OFFENSIVE_DEFENDERS = 0# offensive defenders spawned on-demand when core sees enemy
 
-MAX_ATTACKERS = 1
+MAX_ATTACKERS = 0
 ATTACKER_TI_THRESHOLD = 200
 ATTACKER_ROUND_THRESHOLD = 200    # min round before spawning attackers
 
-MAX_HARVESTERS_AX = 1           # max axionite harvesters
+MAX_HARVESTERS_AX = 0           # max axionite harvesters
 HARVESTER_AX_TI_THRESHOLD = 100   # Ti needed before spawning ax harvesters
 HARVESTER_AX_ROUND_THRESHOLD = 400  # min round before spawning ax harvesters
 
 RANDOM_ATTACK_TI_THRESHOLD = 60
 RANDOM_ATTACK_ROUND_THRESHOLD = 51
-RANDOM_ATTACK_COOLDOWN = 200          # minimum rounds between two random attacker spawns
+RANDOM_ATTACK_COOLDOWN = 20000         # minimum rounds between two random attacker spawns
 
 MAX_ORE_BLOCKERS = 0               # ore blockers spawned early to deny enemy ore
 ORE_BLOCKER_SPAWN_AFTER = 3        # spawn ore blocker after this many harvesters
@@ -112,9 +112,9 @@ MAX_AX_CONVEYOR = 1                # ax conveyor builders — spawned early once
 AX_CONVEYOR_TI_THRESHOLD = 150     # Ti needed before spawning an ax conveyor builder
 AX_CONVEYOR_ROUND_THRESHOLD = 0    # no round gate — spawn as soon as Ti threshold is met
 
-MAX_ATTACK_AMBUSH = 2              # ambush/decoy bots — draw fire, break conveyors, place sentinels
-MAX_ATTACK_SUPPORT = 2             # support bots — heal leader, place launchers
-MAX_ATTACK_OUTER = 1               # outer attacker — breaks conveyors at 6-7 tiles, places sentinels
+MAX_ATTACK_AMBUSH = 0              # ambush/decoy bots — draw fire, break conveyors, place sentinels
+MAX_ATTACK_SUPPORT = 0             # support bots — heal leader, place launchers
+MAX_ATTACK_OUTER = 0              # outer attacker — breaks conveyors at 6-7 tiles, places sentinels
 MAX_ATTACK_FOLLOWERS = MAX_ATTACK_AMBUSH + MAX_ATTACK_SUPPORT + MAX_ATTACK_OUTER  # total followers before leader spawns
 
 ROLE_HARVESTER = 1
