@@ -155,8 +155,8 @@ class AxConveyorMixin:
 
     def _axc_find_closest_ti_ax_pair(
         self, ct: Controller
-    ) -> Optional[Tuple[Position, Position]]:
-        """Return the closest (Ti ore, Ax ore) tile pair, or None.
+    ) -> Optional[list]:
+        """Return up to the top 3 closest (Ti ore, Ax ore) tile pairs, or None.
 
         Filters applied to each candidate ore tile:
           - Tile terrain is T_ORE_TI / T_ORE_AX in the cached terrain_map.
@@ -200,8 +200,7 @@ class AxConveyorMixin:
         if not ti_tiles or not ax_tiles:
             return None
 
-        best_sum = None
-        best_pair = None
+        scored = []
         for tx, ty, tdx, tdy, tdsq in ti_tiles:
             for ax_x, ax_y, adx, ady, adsq in ax_tiles:
                 dot = tdx * adx + tdy * ady
@@ -215,8 +214,13 @@ class AxConveyorMixin:
                 ddx = tx - ax_x
                 ddy = ty - ax_y
                 pair_dsq = ddx * ddx + ddy * ddy
-                if best_sum is None or pair_dsq < best_sum:
-                    best_sum = pair_dsq
-                    best_pair = (Position(tx, ty), Position(ax_x, ax_y))
+                scored.append((pair_dsq, tx, ty, ax_x, ax_y))
 
-        return best_pair
+        if not scored:
+            return None
+
+        scored.sort(key=lambda e: e[0])
+        return [
+            (Position(tx, ty), Position(ax_x, ax_y))
+            for _, tx, ty, ax_x, ax_y in scored[:3]
+        ]
