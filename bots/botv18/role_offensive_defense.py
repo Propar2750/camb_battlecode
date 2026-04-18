@@ -127,6 +127,7 @@ _SENTINEL_RANGE_SQ = 32
 _GUNNER_RANGE_SQ = 13
 _ODEF_IDLE_THRESHOLD = 5  # consecutive turns with no enemy before sentinel considered inactive
 _ODEF_NAV_TIMEOUT = 20    # max rounds in navigate phase before aborting
+_HEAL_LEASH_SQ = 9        # heal damaged friendlies within this dist² of turret
 
 # Tiles where we can't place a sentinel (entity codes)
 _UNBUILDABLE_ENTITIES = frozenset((
@@ -1265,6 +1266,58 @@ class OffensiveDefenseMixin:
             if ct.can_move(move_dir):
                 ct.move(move_dir)
 
+    def _odef_find_damaged_near_turret(self, ct: Controller):
+        """Closest damaged friendly building or unit within dist²≤_HEAL_LEASH_SQ
+        of the placed turret (_odef_target). Returns (x, y) or None."""
+        if self._odef_target is None:
+            return None
+        tx, ty = self._odef_target
+        my_team = ct.get_team()
+        bot_pos = ct.get_position()
+        best = None
+        best_dist = float('inf')
+
+        for eid in ct.get_nearby_buildings():
+            if ct.get_team(eid) != my_team:
+                continue
+            if ct.get_hp(eid) >= ct.get_max_hp(eid):
+                continue
+            epos = ct.get_position(eid)
+            if (epos.x - tx) ** 2 + (epos.y - ty) ** 2 > _HEAL_LEASH_SQ:
+                continue
+            d = bot_pos.distance_squared(epos)
+            if d < best_dist:
+                best_dist = d
+                best = (epos.x, epos.y)
+
+        for eid in ct.get_nearby_units():
+            if ct.get_team(eid) != my_team:
+                continue
+            if ct.get_hp(eid) >= ct.get_max_hp(eid):
+                continue
+            epos = ct.get_position(eid)
+            if (epos.x - tx) ** 2 + (epos.y - ty) ** 2 > _HEAL_LEASH_SQ:
+                continue
+            d = bot_pos.distance_squared(epos)
+            if d < best_dist:
+                best_dist = d
+                best = (epos.x, epos.y)
+
+        return best
+
+    def _odef_heal_step(self, ct: Controller, target: tuple):
+        """Heal target if in range; otherwise walk toward it. Stateless."""
+        pos = ct.get_position()
+        tx, ty = target
+        target_pos = Position(tx, ty)
+        hdist = (pos.x - tx) ** 2 + (pos.y - ty) ** 2
+        if hdist <= 2:
+            if ct.can_heal(target_pos):
+                ct.heal(target_pos)
+            self._defender_shuffle_step(ct, tx, ty)
+            return
+        self._defender_walk_toward(ct, tx, ty)
+
     def _run_offensive_defense(self, ct: Controller):
         """Offensive defense main loop.
 
@@ -1328,8 +1381,12 @@ class OffensiveDefenseMixin:
                     if ct.can_move(move_dir):
                         ct.move(move_dir)
             elif status == "active" or status == "idle":
-                # Turret is working or waiting — roam near it
-                self._idle_roam(ct, anchor=self._odef_target)
+                # Defender layer: heal damaged friendlies within dist²≤9 of turret first.
+                damaged = self._odef_find_damaged_near_turret(ct)
+                if damaged is not None:
+                    self._odef_heal_step(ct, damaged)
+                else:
+                    self._idle_roam(ct, anchor=self._odef_target)
             elif status == "reorient":
                 if self._odef_turret_type == "gunner":
                     # Gunner can self-rotate cheaply (10 Ti) in _run_gunner —
