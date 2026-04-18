@@ -335,11 +335,90 @@ class AxConveyorMixin:
         self._bad_merge_edges = set()
 
     def _axc_explore(self, ct: Controller):
-        """STUB — exploration logic not implemented. Called from the `select`
-        phase when `_axc_pick_pair_and_foundry` returns None. Fill in a real
-        exploration strategy here; for now the bot idles when no pair is found.
+        """Push the vision frontier outward when no Ti/Ax pair is visible.
+
+        Mirrors the harvester's exploration branch (role_harvester.py pre-ore
+        block): opportunistic heal, stuck detection with init_dir rotation,
+        goal picking along init_dir via `_calculate_exploration_goal`, A*-walk
+        with road building. Ore discovery stays in `_axc_pick_pair_and_foundry`
+        — this method never targets Ti/Ax tiles directly.
         """
-        return
+        # --- Opportunistic heal: damaged friendlies within dist² ≤ 13 ---
+        pos = ct.get_position()
+        should_heal = False
+        if self._def_phase is not None:
+            should_heal = True
+        else:
+            target = self._find_damaged_friendly(ct)
+            if target is not None and target != (pos.x, pos.y):
+                tx, ty = target
+                hdist = (pos.x - tx) ** 2 + (pos.y - ty) ** 2
+                if hdist <= 13:
+                    self._def_heal_target = target
+                    self._def_phase = "heal" if hdist <= 2 else "heal_walk"
+                    should_heal = True
+        if should_heal:
+            self._run_defender(ct)
+            return
+
+        # --- Stuck detection ---
+        cur = (pos.x, pos.y)
+        if cur == self._stuck_pos:
+            self._stuck_count += 1
+        else:
+            self._stuck_pos = cur
+            self._stuck_count = 0
+        if self._stuck_count >= 8:
+            self.init_dir = self._least_explored_dir(ct)
+            self._recalc_goal = True
+            self._stuck_count = 0
+
+        # --- Goal (re)calc ---
+        if self.goal is None or self._recalc_goal:
+            self._calculate_exploration_goal(ct)
+            self._recalc_goal = False
+            self._goal_is_ore = False
+            self._goal_is_steal = False
+            self._visited_tiles.clear()
+            self._intermediate_goal = None
+            self._astar_saved = None
+
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        goal_x, goal_y = self.goal
+
+        # --- Reached goal ---
+        if pos.x == goal_x and pos.y == goal_y:
+            self.update_goal_check(ct)
+            return
+
+        nxt = self._astar_harness(pos.x, pos.y, goal_x, goal_y,
+                                  self.terrain_map, self.entity_map,
+                                  map_w, map_h, self.temp_entity_map)
+        if nxt is False:
+            return
+        if nxt is None:
+            self.unreachable_tiles.add(self.goal)
+            self.init_dir = self._least_explored_dir(ct)
+            self._recalc_goal = True
+            return
+
+        move_pos = Position(nxt[0], nxt[1])
+        move_dir = pos.direction_to(move_pos)
+        self.update_goal_check(ct)
+
+        road_ti, _ = ct.get_road_cost()
+        if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
+            ct.build_road(move_pos)
+        elif not ct.can_move(move_dir):
+            ti, _ax = ct.get_global_resources()
+            road_ti, road_ax = ct.get_road_cost()
+            if ti < road_ti or _ax < road_ax:
+                if self._stuck_count > 0:
+                    self._stuck_count -= 1
+            return
+        if ct.can_move(move_dir):
+            ct.move(move_dir)
 
     def _axc_reset_selection(self):
         """Drop the current Ti/Ax/foundry selection and return to select phase."""

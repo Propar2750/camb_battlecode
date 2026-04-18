@@ -239,6 +239,20 @@ class SharedBotMixin:
             return
 
         # Fallback: extend init_dir from current position outward
+        self._calculate_exploration_goal(ct)
+
+    def _calculate_exploration_goal(self, ct: Controller):
+        """Pick an exploration waypoint ~10 tiles along init_dir.
+
+        If init_dir is fully-explored or would walk off-map, rotate to the
+        least-explored direction first. Writes self.goal only — does NOT
+        touch _goal_is_ore / _goal_is_steal, so callers that don't want ore
+        targeting (e.g. ax conveyor) can use this safely.
+        """
+        pos = ct.get_position()
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+
         dx, dy = self.init_dir
         if dx == 0 and dy == 0:
             dx, dy = 1, 0
