@@ -101,7 +101,7 @@ from constants import (
     E_NONE, E_BUILDER_BOT, E_CONVEYOR, E_ARMOURED_CONVEYOR, E_BRIDGE, E_ROAD, E_HARVESTER, E_MARKER, E_BARRIER,
     ENEMY_OFFSET,
     CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES,
-    ROLE_CONVEYOR_ATTACK, ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER,
+    ROLE_CONVEYOR_ATTACK, ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_AX_CONVEYOR,
 )
 from pathfinding import conveyor_astar, _get_core_adjacent_goals
 
@@ -441,20 +441,41 @@ class HarvesterMixin:
     # Conveyor chain building (RETURN_TO_CORE)
     # ------------------------------------------------------------------
 
-    def _run_conveyor_build(self, ct: Controller):
+    def _run_conveyor_build(self, ct: Controller, *,
+                            dest_cx=None, dest_cy=None,
+                            dest_goals=None, dest_tiles=None,
+                            disable_merge=False):
         """Build a conveyor chain from the harvester tile back to the core.
         Uses conveyor A* to plan an optimal path (cardinal conveyors + bridges).
         For long distances, uses intermediate waypoints to stay within the A*
-        expansion limit (800 nodes). Can merge into existing friendly conveyor chains."""
+        expansion limit (800 nodes). Can merge into existing friendly conveyor chains.
+
+        Optional kwargs (all default to harvester behaviour):
+            dest_cx, dest_cy  — heuristic centre for conveyor_astar / intermediate
+                                goals. Default: self.core_pos.
+            dest_goals        — terminal goal tile set. Default: core-adjacent tiles.
+            dest_tiles        — tiles that count as "the destination block" for
+                                the terminal conveyor pointer. Default: the 3x3
+                                core block around (cx, cy).
+            disable_merge     — if True, skip merge-tile gathering so the chain
+                                does not absorb into an existing network.
+        """
         pos = ct.get_position()
         px, py = pos.x, pos.y
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
         cx, cy = self.core_pos.x, self.core_pos.y
+        if dest_cx is None:
+            dest_cx = cx
+        if dest_cy is None:
+            dest_cy = cy
 
         if self._conv_navigate_to_start(ct, pos, px, py, map_w, map_h):
             return
-        if self._conv_plan_from_harvester(ct, px, py, map_w, map_h, cx, cy):
+        if self._conv_plan_from_harvester(ct, px, py, map_w, map_h, cx, cy,
+                                          dest_cx=dest_cx, dest_cy=dest_cy,
+                                          dest_goals=dest_goals,
+                                          disable_merge=disable_merge):
             return
         if self._conv_walk_to_waypoint(ct, pos, px, py, map_w, map_h):
             return
@@ -463,14 +484,17 @@ class HarvesterMixin:
         if self._handle_auto_merge(px, py):
             return
 
-        # --- Compute core-adjacent goal tiles ---
-        goals = _get_core_adjacent_goals(cx, cy, self.terrain_map,
-                                          self.entity_map, map_w, map_h,
-                                          self.forbidden_tiles)
+        # --- Goal tiles (override for ax conveyor, core-adjacent for harvester) ---
+        if dest_goals is not None:
+            goals = dest_goals
+        else:
+            goals = _get_core_adjacent_goals(dest_cx, dest_cy, self.terrain_map,
+                                              self.entity_map, map_w, map_h,
+                                              self.forbidden_tiles)
 
         # --- Intermediate targets for long distances ---
         int_goals, using_intermediate = self._compute_intermediate_goals(
-            px, py, cx, cy, map_w, map_h, CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES)
+            px, py, dest_cx, dest_cy, map_w, map_h, CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES)
         if int_goals:
             use_goals = int_goals
         else:
@@ -478,16 +502,19 @@ class HarvesterMixin:
             using_intermediate = False
         self._using_intermediate = using_intermediate
 
-        # --- Build merge_tiles: known friendly conveyors/bridges ---
-        merge_tiles = set()
-        for tile_pos, ent in self.entity_map.items():
-            if ent in (E_CONVEYOR, E_BRIDGE):
-                merge_tiles.add(tile_pos)
-        # Don't merge into a tile we're standing on
-        merge_tiles.discard((px, py))
-        # Don't merge into conveyors/bridges this bot built in the current chain
-        merge_tiles -= self._my_chain_tiles
-        merge_tiles -= self._my_bridge_tiles
+        # --- Build merge_tiles (skipped when caller disables merging) ---
+        if disable_merge:
+            merge_tiles = set()
+        else:
+            merge_tiles = set()
+            for tile_pos, ent in self.entity_map.items():
+                if ent in (E_CONVEYOR, E_BRIDGE):
+                    merge_tiles.add(tile_pos)
+            # Don't merge into a tile we're standing on
+            merge_tiles.discard((px, py))
+            # Don't merge into conveyors/bridges this bot built in the current chain
+            merge_tiles -= self._my_chain_tiles
+            merge_tiles -= self._my_bridge_tiles
 
         if not use_goals and not merge_tiles:
             return
@@ -507,7 +534,7 @@ class HarvesterMixin:
 
             path, is_merge = conveyor_astar(px, py, use_goals, self.terrain_map,
                                    self.entity_map, map_w, map_h,
-                                   self.forbidden_tiles, cx, cy,
+                                   self.forbidden_tiles, dest_cx, dest_cy,
                                    merge_tiles=merge_tiles,
                                    saved_state=conv_saved,
                                    bad_merge_edges=self._bad_merge_edges)
@@ -530,7 +557,9 @@ class HarvesterMixin:
         self._conv_stuck_count = 0
 
         # --- Determine direction for conveyor at current tile ---
-        # path[0] is the next tile toward core; if at goal, point at core/merge tile
+        # path[0] is the next tile toward destination; if at goal, point at
+        # destination block (core 3x3 by default, foundry tile for ax conveyor)
+        # or at the merge conveyor/bridge.
         if len(path) > 0:
             next_x, next_y = path[0][0], path[0][1]
         else:
@@ -550,11 +579,15 @@ class HarvesterMixin:
                         next_x, next_y = mx, my
                         break
             else:
-                # At goal tile — find adjacent core tile to point at
+                # At goal tile — find adjacent tile inside the destination block
+                # to point at. Default: 3x3 core block. Ax conveyor: {(fx, fy)}.
+                if dest_tiles is None:
+                    dest_tiles = {(dest_cx + d1, dest_cy + d2)
+                                  for d1 in (-1, 0, 1) for d2 in (-1, 0, 1)}
                 next_x, next_y = px, py
                 for ddx, ddy in _CARDINAL_DELTAS:
                     ct_x, ct_y = px + ddx, py + ddy
-                    if cx - 1 <= ct_x <= cx + 1 and cy - 1 <= ct_y <= cy + 1:
+                    if (ct_x, ct_y) in dest_tiles:
                         next_x, next_y = ct_x, ct_y
                         break
 
@@ -563,7 +596,7 @@ class HarvesterMixin:
         conv_dir = _DELTA_TO_DIRECTION.get((ddx, ddy))
 
         # --- Check if next conveyor tile is closer to enemy core → switch role ---
-        if conv_dir is not None and self.role not in (ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER):
+        if conv_dir is not None and self.role not in (ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_AX_CONVEYOR):
             self._ensure_enemy_core(ct)
             if self.enemy_core_pos is not None:
                 ex, ey = self.enemy_core_pos
@@ -697,11 +730,19 @@ class HarvesterMixin:
             ct.move(move_dir)
         return True
 
-    def _conv_plan_from_harvester(self, ct, px, py, map_w, map_h, cx, cy):
-        """Plan conveyor path from harvester position. Returns True if this phase is active."""
+    def _conv_plan_from_harvester(self, ct, px, py, map_w, map_h, cx, cy, *,
+                                   dest_cx=None, dest_cy=None,
+                                   dest_goals=None, disable_merge=False):
+        """Plan conveyor path from harvester position. Returns True if this phase is active.
+
+        Destination kwargs pass through to `_pick_conv_start_from_harvester`;
+        see that docstring and `_run_conveyor_build` for semantics."""
         if self._harvester_pos is None:
             return False
-        start_tile = self._pick_conv_start_from_harvester(px, py, map_w, map_h, cx, cy)
+        start_tile = self._pick_conv_start_from_harvester(
+            px, py, map_w, map_h, cx, cy,
+            dest_cx=dest_cx, dest_cy=dest_cy,
+            dest_goals=dest_goals, disable_merge=disable_merge)
         if start_tile == "resume":
             # A* still computing; keep _harvester_pos so we retry next round.
             return True
@@ -712,30 +753,46 @@ class HarvesterMixin:
         self._harvester_pos = None
         return True
 
-    def _pick_conv_start_from_harvester(self, px, py, map_w, map_h, cx, cy):
+    def _pick_conv_start_from_harvester(self, px, py, map_w, map_h, cx, cy, *,
+                                         dest_cx=None, dest_cy=None,
+                                         dest_goals=None, disable_merge=False):
         """Heavy lifting for _conv_plan_from_harvester.
 
         Runs conveyor_astar seeded at the harvester tile.
         Returns:
             (x, y) tuple — cardinal start tile next to the harvester.
             "resume"     — conveyor A* budget exhausted; saved state stored.
-            None         — no plan possible (no goals, or first step is a bridge)."""
+            None         — no plan possible (no goals, or first step is a bridge).
+
+        See `_run_conveyor_build` for destination kwargs semantics."""
+        if dest_cx is None:
+            dest_cx = cx
+        if dest_cy is None:
+            dest_cy = cy
         hx, hy = self._harvester_pos
-        goals = _get_core_adjacent_goals(cx, cy, self.terrain_map,
-                                          self.entity_map, map_w, map_h,
-                                          self.forbidden_tiles)
-        merge_tiles = set()
-        for tile_pos, ent in self.entity_map.items():
-            if ent in (E_CONVEYOR, E_BRIDGE):
-                merge_tiles.add(tile_pos)
-        merge_tiles.discard((px, py))
+
+        if dest_goals is not None:
+            goals = dest_goals
+        else:
+            goals = _get_core_adjacent_goals(dest_cx, dest_cy, self.terrain_map,
+                                              self.entity_map, map_w, map_h,
+                                              self.forbidden_tiles)
+
+        if disable_merge:
+            merge_tiles = set()
+        else:
+            merge_tiles = set()
+            for tile_pos, ent in self.entity_map.items():
+                if ent in (E_CONVEYOR, E_BRIDGE):
+                    merge_tiles.add(tile_pos)
+            merge_tiles.discard((px, py))
 
         if not goals and not merge_tiles:
             self._conv_astar_saved = None
             return None
 
         int_goals, _ = self._compute_intermediate_goals(
-            hx, hy, cx, cy, map_w, map_h, 10, 10)
+            hx, hy, dest_cx, dest_cy, map_w, map_h, 10, 10)
         use_goals = int_goals if int_goals else goals
 
         conv_saved = None
@@ -747,7 +804,7 @@ class HarvesterMixin:
 
         path, is_merge = conveyor_astar(hx, hy, use_goals, self.terrain_map,
                                         self.entity_map, map_w, map_h,
-                                        self.forbidden_tiles, cx, cy,
+                                        self.forbidden_tiles, dest_cx, dest_cy,
                                         merge_tiles=merge_tiles,
                                         saved_state=conv_saved,
                                         bad_merge_edges=self._bad_merge_edges)

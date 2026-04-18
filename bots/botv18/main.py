@@ -177,6 +177,12 @@ class Player(
         self._harvester_pos = None    # (x, y) harvester just built (for initial conveyor_astar)
         self._conv_start_tile = None  # (x, y) optimal first conveyor tile from harvester
 
+        # --- Ax conveyor state ---
+        self._axc_ti_pos = None       # (x, y) selected Ti ore tile for this chain
+        self._axc_foundry_pos = None  # (x, y) selected foundry tile (cardinal to ax ore)
+        self._axc_ax_pos = None       # (x, y) ax ore the foundry is attached to (excluded from goals)
+        self._axc_phase = "select"    # "select"|"approach_ti"|"build_harvester"|"chain"|"done"
+
         # --- Attack follower state ---
         self._afol_phase = 1               # 1 = detect leader, 2 = follow leader, 3 = attack
         self._afol_leader_id = None        # unit ID of the leader (attacker) once detected

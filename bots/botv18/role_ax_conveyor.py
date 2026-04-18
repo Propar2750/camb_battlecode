@@ -22,7 +22,12 @@ from typing import TYPE_CHECKING
 
 from cambc import Controller, Position
 
-from constants import T_ORE_TI, T_ORE_AX, T_WALL, T_UNKNOWN, E_NONE, E_ROAD, E_BUILDER_BOT
+from constants import (
+    _CARDINAL_DELTAS, _CONV_IMPASSABLE,
+    T_ORE_TI, T_ORE_AX, T_WALL, T_UNKNOWN,
+    E_NONE, E_ROAD, E_BUILDER_BOT, E_HARVESTER,
+    E_BARRIER, E_MARKER, ENEMY_OFFSET,
+)
 
 if TYPE_CHECKING:
     from typing import Optional, Tuple
@@ -43,8 +48,230 @@ class AxConveyorMixin:
     unreachable_tiles: set
 
     def _run_ax_conveyor(self, ct: Controller):
-        """Ax conveyor builder entry point. Currently a no-op stub."""
+        """Ax conveyor builder entry point.
+
+        Drives the per-tick state machine through:
+          select         — pick top (Ti, Ax) pair + foundry site.
+          approach_ti    — walk to a cardinal neighbour of the Ti ore.
+          build_harvester — build harvester on the Ti ore.
+          chain          — lay conveyor chain from Ti harvester into foundry-
+                           adjacent tile (final conveyor feeds INTO foundry).
+          done           — idle.
+        """
+        self._axc_drive(ct)
+
+    def _axc_drive(self, ct: Controller):
+        """Top-level state machine; see _run_ax_conveyor docstring."""
+        if self.core_pos is None:
+            return
+
+        phase = self._axc_phase
+        if phase is None:
+            phase = "select"
+            self._axc_phase = phase
+
+        if phase == "select":
+            result = self._axc_pick_pair_and_foundry(ct)
+            if result == "resume":
+                return
+            if result is None:
+                return
+            ti_pos, ax_pos, foundry_pos = result
+            self._axc_ti_pos = (ti_pos.x, ti_pos.y)
+            self._axc_ax_pos = (ax_pos.x, ax_pos.y)
+            self._axc_foundry_pos = (foundry_pos.x, foundry_pos.y)
+            self._axc_phase = "approach_ti"
+            phase = "approach_ti"
+
+        if phase == "approach_ti":
+            self._axc_approach_ti(ct)
+            return
+
+        if phase == "build_harvester":
+            self._axc_build_ti_harvester(ct)
+            return
+
+        if phase == "chain":
+            self._axc_run_conveyor_to_foundry(ct)
+            # chain completion clears _conveyor_mode via _reset_conveyor_state
+            if not self._conveyor_mode and self._axc_phase == "chain":
+                self._axc_phase = "done"
+            return
+
+        # "done" — nothing to do.
         return
+
+    # ------------------------------------------------------------------
+    # Phase 1: approach Ti ore
+    # ------------------------------------------------------------------
+
+    def _axc_approach_ti(self, ct: Controller):
+        """Walk to a cardinal neighbour of the selected Ti ore, then flip to
+        build_harvester phase. Mirrors the approach block of _run_harvester
+        but with a fixed single-ore goal and no exploration fallback."""
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        ore_x, ore_y = self._axc_ti_pos
+
+        ent = self.entity_map.get((ore_x, ore_y), E_NONE)
+        # Any entity on the Ti ore (friendly or enemy, and not placed by this
+        # bot — nothing is before chain phase) means abandon the pair.
+        if ent != E_NONE or ent == E_ROAD:
+            self.unreachable_tiles.add((ore_x, ore_y))
+            self._axc_reset_selection()
+            return
+
+
+        dx, dy = ore_x - px, ore_y - py
+        is_cardinal_adj = (dx == 0 or dy == 0) and (dx * dx + dy * dy == 1)
+        if is_cardinal_adj:
+            self._axc_phase = "build_harvester"
+            return
+
+        # Retarget A* to nearest passable cardinal neighbour of the Ti ore.
+        best_adj = None
+        best_dist = None
+        for ddx, ddy in _CARDINAL_DELTAS:
+            ax, ay = ore_x + ddx, ore_y + ddy
+            if ax < 0 or ax >= map_w or ay < 0 or ay >= map_h:
+                continue
+            t = self.terrain_map.get((ax, ay), T_UNKNOWN)
+            if t in (T_WALL):
+                continue
+            if (ax, ay) in self.forbidden_tiles:
+                continue
+            d = (ax - px) ** 2 + (ay - py) ** 2
+            if best_dist is None or d < best_dist:
+                best_dist = d
+                best_adj = (ax, ay)
+        if best_adj is None:
+            self._axc_reset_selection()
+            self.unreachable_tiles.add((ore_x, ore_y))
+            return
+
+        goal_x, goal_y = best_adj
+        if px == goal_x and py == goal_y:
+            return  # adjacent check above will promote next tick
+
+        nxt = self._astar_harness(px, py, goal_x, goal_y,
+                                  self.terrain_map, self.entity_map,
+                                  map_w, map_h, self.temp_entity_map)
+        if nxt is False:
+            return
+        if nxt is None:
+            self.unreachable_tiles.add((ore_x, ore_y))
+            self._axc_reset_selection()
+            return
+
+        move_pos = Position(nxt[0], nxt[1])
+        move_dir = pos.direction_to(move_pos)
+        road_ti, _ = ct.get_road_cost()
+        if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
+            ct.build_road(move_pos)
+        if ct.can_move(move_dir):
+            ct.move(move_dir)
+
+    # ------------------------------------------------------------------
+    # Phase 2: build harvester on Ti ore
+    # ------------------------------------------------------------------
+
+    def _axc_build_ti_harvester(self, ct: Controller):
+        """Build the Ti harvester, then flip into chain phase. Mirrors the
+        harvester-build block of _run_harvester."""
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        ore_x, ore_y = self._axc_ti_pos
+        ore_pos = Position(ore_x, ore_y)
+
+        dx, dy = ore_x - px, ore_y - py
+        is_cardinal_adj = (dx == 0 or dy == 0) and (dx * dx + dy * dy == 1)
+        if not is_cardinal_adj:
+            # Drifted off — go back to approach.
+            self._axc_phase = "approach_ti"
+            return
+
+        ent = self.entity_map.get((ore_x, ore_y), E_NONE)
+
+        # Any entity on the Ti ore (friendly or enemy, and not placed by this
+        # bot — nothing is before chain phase) means abandon the pair.
+        if ent not in (E_NONE, E_ROAD):
+            self.unreachable_tiles.add((ore_x, ore_y))
+            self._axc_reset_selection()
+            return
+
+        harv_ti, _ = ct.get_harvester_cost()
+        if self._check_ti_reserve(ct, harv_ti) and ct.can_build_harvester(ore_pos):
+            ct.build_harvester(ore_pos)
+            self._conveyor_mode = True
+            self._harvester_pos = (ore_x, ore_y)
+            self._conv_start_tile = None
+            self._my_chain_tiles = set()
+            self._my_bridge_tiles = set()
+            self._bad_merge_edges = set()
+            self._axc_phase = "chain"
+            return
+
+    def _axc_reset_selection(self):
+        """Drop the current Ti/Ax/foundry selection and return to select phase."""
+        self._axc_ti_pos = None
+        self._axc_ax_pos = None
+        self._axc_foundry_pos = None
+        self._axc_phase = "select"
+
+    # ------------------------------------------------------------------
+    # Phase 3: conveyor chain from Ti harvester to foundry-adjacent tile
+    # ------------------------------------------------------------------
+
+    def _axc_get_foundry_adjacent_goals(self, fx, fy, map_w, map_h):
+        """Return the set of cardinal neighbours of the foundry tile that can
+        host the terminating conveyor.
+
+        Filters: in-bounds, not forbidden, terrain not T_WALL / 
+        T_ORE_AX (the ax ore is cardinal to foundry and must never be paved),
+        entity not in _CONV_IMPASSABLE.
+
+        The foundry tile itself is never in the goal set — this guarantees the
+        last conveyor/bridge sits next to the foundry and feeds INTO it.
+        """
+        goals = set()
+        for ddx, ddy in _CARDINAL_DELTAS:
+            nx, ny = fx + ddx, fy + ddy
+            if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                continue
+            if (nx, ny) in self.forbidden_tiles:
+                continue
+            t = self.terrain_map.get((nx, ny), T_UNKNOWN)
+            if t == T_WALL or t == T_ORE_AX:
+                continue
+            e = self.entity_map.get((nx, ny), E_NONE)
+            if e in _CONV_IMPASSABLE:
+                continue
+            goals.add((nx, ny))
+        return goals
+
+    def _axc_run_conveyor_to_foundry(self, ct: Controller):
+        """Lay the conveyor chain from the Ti harvester into the foundry tile.
+
+        Delegates to the shared `HarvesterMixin._run_conveyor_build` with
+        destination overrides: foundry as heuristic centre, foundry-adjacent
+        goal set, `dest_tiles={(fx, fy)}` so the terminating conveyor points
+        INTO the foundry (never ONTO it), and merging disabled so the ax
+        pipeline stays separate from the Ti→core network.
+        """
+        if self._axc_foundry_pos is None:
+            return
+        fx, fy = self._axc_foundry_pos
+        goals = self._axc_get_foundry_adjacent_goals(
+            fx, fy, ct.get_map_width(), ct.get_map_height())
+        self._run_conveyor_build(
+            ct,
+            dest_cx=fx, dest_cy=fy,
+            dest_goals=goals,
+            dest_tiles={(fx, fy)},
+            disable_merge=True,
+        )
 
     def _axc_pick_foundry_tile(self, ct: Controller, ax_pos: Position):
         """Pick a cardinal neighbour of `ax_pos` to host the foundry.
