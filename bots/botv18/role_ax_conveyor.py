@@ -58,6 +58,27 @@ class AxConveyorMixin:
         if getattr(self, "_axc_phase", None) == "chain":
             self._axc_ti_chain_tiles |= self._my_chain_tiles | self._my_bridge_tiles
 
+    def _axc_passive_symmetry(self, ct: Controller):
+        """Passive per-round symmetry inference for ax-conveyor bots.
+
+        Reuses ScoutMixin helpers against shared `_scout_*` state. Purely local:
+        never touches self.known_symmetry or the bulletin. Once
+        `_scout_found_symmetry` is set, `_scout_enemy_core` holds the inferred
+        enemy core position for this bot's own use.
+        """
+        if self._scout_found_symmetry is not None:
+            return
+        if self.core_pos is None:
+            return
+        if self._scout_enemy_core is None:
+            self._scout_compute_enemy_core(ct)
+        if self._scout_scan_for_enemy_core(ct):
+            self._scout_compute_enemy_core(ct)
+            return
+        self._scout_validate_symmetry(ct)
+        if self._scout_found_symmetry is not None:
+            self._scout_compute_enemy_core(ct)
+
     def _run_ax_conveyor(self, ct: Controller):
         """Ax conveyor builder entry point.
 
@@ -78,6 +99,7 @@ class AxConveyorMixin:
                                exploration) to hunt for another Ti/Ax pair.
           done               — unused; the machine now loops after chain_back.
         """
+        self._axc_passive_symmetry(ct)
         self._axc_drive(ct)
 
     def _axc_drive(self, ct: Controller):
