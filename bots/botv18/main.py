@@ -43,7 +43,7 @@ from constants import (
     ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD,
     ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK,
     ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_CONVEYOR_ATTACK, ROLE_ATTACK_OUTER,
-    ROLE_ORE_BLOCKER, ROLE_AX_CONVEYOR,
+    ROLE_ORE_BLOCKER, ROLE_AX_CONVEYOR, ROLE_AX_ATTACK,
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
 )
 from bulletin import _pick_bulletin_tile, BulletinMixin
@@ -67,6 +67,7 @@ from role_conveyor_attack import ConveyorAttackMixin
 from role_outer_attacker import OuterAttackerMixin
 from role_ore_blocker import OreBlockerMixin
 from role_ax_conveyor import AxConveyorMixin
+from role_ax_attack import AxAttackMixin
 from role_launcher import LauncherMixin
 from flow_measure import FlowMeasureMixin
 
@@ -93,6 +94,7 @@ class Player(
     OuterAttackerMixin,
     OreBlockerMixin,
     AxConveyorMixin,
+    AxAttackMixin,
     LauncherMixin,
     FlowMeasureMixin,
 ):
@@ -400,6 +402,7 @@ class Player(
         ROLE_ATTACK_OUTER:      (200, 100, 0),    # dark orange
         ROLE_ORE_BLOCKER:       (0, 128, 0),      # dark green
         ROLE_AX_CONVEYOR:       (255, 105, 180),  # pink
+        ROLE_AX_ATTACK:         (139, 0, 0),      # dark red
     }
 
     def _run_bot(self, ct: Controller):
@@ -454,6 +457,8 @@ class Player(
             self._run_ore_blocker(ct)
         elif self.role == ROLE_AX_CONVEYOR:
             self._run_ax_conveyor(ct)
+        elif self.role == ROLE_AX_ATTACK:
+            self._run_ax_attack(ct)
 
         # Fallback: use self.goal if role didn't set _debug_goal explicitly
         if self._debug_goal is None and self.goal is not None:
