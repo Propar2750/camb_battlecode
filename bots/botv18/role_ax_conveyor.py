@@ -46,6 +46,17 @@ class AxConveyorMixin:
     temp_entity_map: dict
     forbidden_tiles: set
     unreachable_tiles: set
+    _axc_ti_chain_tiles: set
+    _my_chain_tiles: set
+    _my_bridge_tiles: set
+
+    def _on_conveyor_reset(self):
+        """Pre-reset hook called by HarvesterMixin._reset_conveyor_state.
+        Snapshots the Ti chain tiles into _axc_ti_chain_tiles before they are
+        cleared, so bridge merges during `chain_back` can forbid them.
+        """
+        if getattr(self, "_axc_phase", None) == "chain":
+            self._axc_ti_chain_tiles |= self._my_chain_tiles | self._my_bridge_tiles
 
     def _run_ax_conveyor(self, ct: Controller):
         """Ax conveyor builder entry point.
@@ -127,10 +138,15 @@ class AxConveyorMixin:
             return
 
         if phase == "chain":
+            # Snapshot Ti chain tiles each round — _run_conveyor_build may call
+            # _reset_conveyor_state() (which clears _my_chain_tiles) before we
+            # return, so the post-call union would see an empty set.
+            self._axc_ti_chain_tiles |= self._my_chain_tiles | self._my_bridge_tiles
             self._axc_run_conveyor_to_foundry(ct)
+            self._axc_ti_chain_tiles |= self._my_chain_tiles | self._my_bridge_tiles
             if not self._conveyor_mode and self._axc_phase == "chain":
                 self._axc_phase = "approach_ax"
-                print(f"[AXC] R{ct.get_current_round()} chain->approach_ax (ti chain complete)")
+                print(f"[AXC] R{ct.get_current_round()} chain->approach_ax (ti chain complete, ti_chain_tiles={len(self._axc_ti_chain_tiles)})")
             return
 
         if phase == "approach_ax":
@@ -154,7 +170,7 @@ class AxConveyorMixin:
             return
 
         if phase == "chain_back":
-            self._run_conveyor_build(ct)
+            self._run_conveyor_build(ct, forbidden_merge_tiles=self._axc_ti_chain_tiles)
             if not self._conveyor_mode and self._axc_phase == "chain_back":
                 # Chain to core closed — go back to exploring for another pair.
                 self._axc_reset_selection()

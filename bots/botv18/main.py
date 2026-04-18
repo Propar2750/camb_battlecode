@@ -182,6 +182,7 @@ class Player(
         self._axc_foundry_pos = None  # (x, y) selected foundry tile (cardinal to ax ore)
         self._axc_ax_pos = None       # (x, y) ax ore the foundry is attached to (excluded from goals)
         self._axc_phase = "select"    # "select"|"approach_ti"|"build_harvester"|"chain"|"done"
+        self._axc_ti_chain_tiles = set()  # cumulative Ti-chain tiles across all pairs; forbidden as merge targets during chain_back
 
         # --- Attack follower state ---
         self._afol_phase = 1               # 1 = detect leader, 2 = follow leader, 3 = attack

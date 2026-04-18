@@ -164,6 +164,10 @@ class HarvesterMixin:
 
     def _reset_conveyor_state(self):
         """Reset all conveyor-building state and schedule goal recalculation."""
+        # Hook for role-specific state to snapshot chain tiles before they get cleared.
+        hook = getattr(self, "_on_conveyor_reset", None)
+        if hook is not None:
+            hook()
         self._conveyor_mode = False
         self._conveyor_path = None
         self._conveyor_cache_pos = None
@@ -444,7 +448,8 @@ class HarvesterMixin:
     def _run_conveyor_build(self, ct: Controller, *,
                             dest_cx=None, dest_cy=None,
                             dest_goals=None, dest_tiles=None,
-                            disable_merge=False):
+                            disable_merge=False,
+                            forbidden_merge_tiles=None):
         """Build a conveyor chain from the harvester tile back to the core.
         Uses conveyor A* to plan an optimal path (cardinal conveyors + bridges).
         For long distances, uses intermediate waypoints to stay within the A*
@@ -475,7 +480,8 @@ class HarvesterMixin:
         if self._conv_plan_from_harvester(ct, px, py, map_w, map_h, cx, cy,
                                           dest_cx=dest_cx, dest_cy=dest_cy,
                                           dest_goals=dest_goals,
-                                          disable_merge=disable_merge):
+                                          disable_merge=disable_merge,
+                                          forbidden_merge_tiles=forbidden_merge_tiles):
             return
         if self._conv_walk_to_waypoint(ct, pos, px, py, map_w, map_h):
             return
@@ -515,6 +521,8 @@ class HarvesterMixin:
             # Don't merge into conveyors/bridges this bot built in the current chain
             merge_tiles -= self._my_chain_tiles
             merge_tiles -= self._my_bridge_tiles
+            if forbidden_merge_tiles:
+                merge_tiles -= forbidden_merge_tiles
 
         if not use_goals and not merge_tiles:
             return
@@ -696,7 +704,9 @@ class HarvesterMixin:
         if edge_type == EDGE_CONVEYOR:
             self._advance_to_next(ct, pos, step, map_w, map_h)
         elif edge_type == EDGE_BRIDGE:
-            self._execute_bridge_step(ct, pos, step, path, map_w, map_h)
+            self._execute_bridge_step(ct, pos, step, path, map_w, map_h,
+                                      disable_merge=disable_merge,
+                                      forbidden_merge_tiles=forbidden_merge_tiles)
 
     # ------------------------------------------------------------------
     # Conveyor build phase methods
@@ -732,7 +742,8 @@ class HarvesterMixin:
 
     def _conv_plan_from_harvester(self, ct, px, py, map_w, map_h, cx, cy, *,
                                    dest_cx=None, dest_cy=None,
-                                   dest_goals=None, disable_merge=False):
+                                   dest_goals=None, disable_merge=False,
+                                   forbidden_merge_tiles=None):
         """Plan conveyor path from harvester position. Returns True if this phase is active.
 
         Destination kwargs pass through to `_pick_conv_start_from_harvester`;
@@ -742,7 +753,8 @@ class HarvesterMixin:
         start_tile = self._pick_conv_start_from_harvester(
             px, py, map_w, map_h, cx, cy,
             dest_cx=dest_cx, dest_cy=dest_cy,
-            dest_goals=dest_goals, disable_merge=disable_merge)
+            dest_goals=dest_goals, disable_merge=disable_merge,
+            forbidden_merge_tiles=forbidden_merge_tiles)
         if start_tile == "resume":
             # A* still computing; keep _harvester_pos so we retry next round.
             return True
@@ -755,7 +767,8 @@ class HarvesterMixin:
 
     def _pick_conv_start_from_harvester(self, px, py, map_w, map_h, cx, cy, *,
                                          dest_cx=None, dest_cy=None,
-                                         dest_goals=None, disable_merge=False):
+                                         dest_goals=None, disable_merge=False,
+                                         forbidden_merge_tiles=None):
         """Heavy lifting for _conv_plan_from_harvester.
 
         Runs conveyor_astar seeded at the harvester tile.
@@ -786,6 +799,8 @@ class HarvesterMixin:
                 if ent in (E_CONVEYOR, E_BRIDGE):
                     merge_tiles.add(tile_pos)
             merge_tiles.discard((px, py))
+            if forbidden_merge_tiles:
+                merge_tiles -= forbidden_merge_tiles
 
         if not goals and not merge_tiles:
             self._conv_astar_saved = None
@@ -1031,7 +1046,8 @@ class HarvesterMixin:
         if ct.can_move(move_dir):
             ct.move(move_dir)
 
-    def _execute_bridge_step(self, ct, pos, step, path, map_w, map_h):
+    def _execute_bridge_step(self, ct, pos, step, path, map_w, map_h, *,
+                             disable_merge=False, forbidden_merge_tiles=None):
         # Bridge step: (bridge_x, bridge_y, EDGE_BRIDGE, target_x, target_y)
         bridge_x, bridge_y = step[0], step[1]
         target_x, target_y = step[3], step[4]
@@ -1080,6 +1096,20 @@ class HarvesterMixin:
         if self._is_foreign_conveyor(bridge_x, bridge_y):
             self._reset_conveyor_state()
             return
+
+        # Pre-check: target tile is an existing friendly conveyor/bridge → this is a merge.
+        if self._is_foreign_conveyor(target_x, target_y):
+            merge_forbidden = (
+                disable_merge
+                or (forbidden_merge_tiles is not None
+                    and (target_x, target_y) in forbidden_merge_tiles)
+                or (bridge_x, bridge_y, target_x, target_y) in self._bad_merge_edges
+            )
+            if merge_forbidden:
+                self._bad_merge_edges.add((bridge_x, bridge_y, target_x, target_y))
+                self._invalidate_path_cache(clear_astar=True)
+                return
+            # Merging allowed — fall through; post-build branch below resets chain state.
 
         # Build bridge
         bridge_ti, _ = ct.get_bridge_cost()
