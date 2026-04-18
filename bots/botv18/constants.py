@@ -90,6 +90,7 @@ HARVESTER_TI_THRESHOLD = 400
 HARVESTER_ROUND_THRESHOLD = 300   # min round before spawning extra harvesters
 
 MAX_DEFENDERS = 3                 # defenders spawned on-demand when core sees enemy
+DEFENDER_MAX_CORE_DIST_SQ = 100   # max dist² from friendly core a defender may patrol to
 MAX_OFFENSIVE_DEFENDERS = 2# offensive defenders spawned on-demand when core sees enemy
 
 MAX_ATTACKERS = 1

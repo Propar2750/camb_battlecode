@@ -294,6 +294,8 @@ class Player(
         # --- Defender state ---
         self._def_phase = None         # None, "heal_walk", "heal", "chase"
         self._def_heal_target = None   # (x, y) position of damaged friendly to heal
+        self._def_last_enemy_pos = None  # (x, y) last seen enemy tile — persists across rounds
+        self._def_patrol_target = None   # (x, y) last chosen ring patrol tile
 
         # --- Launcher state ---
         self._launcher_core_pos = None  # (x, y) nearest core seen from launcher vision
