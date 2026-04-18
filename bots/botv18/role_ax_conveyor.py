@@ -73,14 +73,10 @@ class AxConveyorMixin:
         cx, cy = self.core_pos.x, self.core_pos.y
         ax_x, ax_y = ax_pos.x, ax_pos.y
 
-        saved_harv = self._harvester_pos
-        try:
-            self._harvester_pos = (ax_x, ax_y)
-            result = self._pick_conv_start_from_harvester(
-                px, py, map_w, map_h, cx, cy
-            )
-        finally:
-            self._harvester_pos = saved_harv
+        self._harvester_pos = (ax_x, ax_y)
+        result = self._pick_conv_start_from_harvester(
+            px, py, map_w, map_h, cx, cy
+        )
 
         if result == "resume":
             return "resume"
@@ -224,3 +220,27 @@ class AxConveyorMixin:
             (Position(tx, ty), Position(ax_x, ax_y))
             for _, tx, ty, ax_x, ax_y in scored[:3]
         ]
+
+    def _axc_pick_pair_and_foundry(self, ct: Controller):
+        """Iterate the top Ti/Ax pair candidates and pick the first one with
+        a valid foundry tile.
+
+        Returns:
+            (ti_pos, ax_pos, foundry_pos) on success.
+            "resume"                      if conveyor A* budget was exhausted.
+            None                          if no candidate yielded a foundry.
+        """
+        candidates = self._axc_find_closest_ti_ax_pair(ct)
+        if not candidates:
+            return None
+
+        for ti_pos, ax_pos in candidates:
+            foundry = self._axc_pick_foundry_tile(ct, ax_pos)
+            if foundry == "resume":
+                return "resume"
+            if foundry is None:
+                continue
+            return (ti_pos, ax_pos, Position(foundry[0], foundry[1]))
+
+        return None
+
