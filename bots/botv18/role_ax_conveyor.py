@@ -626,6 +626,9 @@ class AxConveyorMixin:
         else:
             fx, fy = foundry_pos[0], foundry_pos[1]
 
+        if self._axc_ti_pos is not None and (fx, fy) == tuple(self._axc_ti_pos):
+            return False
+
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
 
