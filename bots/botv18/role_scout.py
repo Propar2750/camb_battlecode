@@ -408,7 +408,17 @@ class ScoutMixin:
                 self._scout_travel_goal = None
                 self._astar_saved = None
                 self._intermediate_goal = None
-                print(f"SCOUT: arrived at predicted core area, no enemy core seen", file=sys.stderr)
+                # Predicted core should have been visible from here (builder bot
+                # vision r²=20, travel goal is within core_dist²≤25 and usually
+                # much closer). No core seen → current symmetry assumption is wrong.
+                core_dist_sq = (px - ecx) ** 2 + (py - ecy) ** 2
+                if core_dist_sq <= 20 and self._scout_found_symmetry is None:
+                    print(f"SCOUT: arrived at predicted core area (dist²={core_dist_sq}), "
+                          f"no enemy core visible → invalidating sym={self._scout_assumed_sym}",
+                          file=sys.stderr)
+                    self._scout_invalidate(ct)
+                else:
+                    print(f"SCOUT: arrived at predicted core area, no enemy core seen", file=sys.stderr)
                 return
             # Goal became impassable
             if (self.terrain_map.get((gx, gy), 0) in _IMPASSABLE_TERRAIN
