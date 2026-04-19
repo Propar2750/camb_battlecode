@@ -357,7 +357,31 @@ class Player(
             if self.init_dir == (0, 0):
                 self.init_dir = (1, 0)
 
-            self.bulletin_tile = _pick_bulletin_tile(self.core_pos, ct)
+            # Prefer locating the fresh marker by vision — core placed it this
+            # round within its r²≤8 action radius, which the bot can see from
+            # its spawn tile. Picking it deterministically via _pick_bulletin_tile
+            # can throw "Position out of vision range" when the backside
+            # candidate list includes tiles the bot (vision r²=20) cannot see
+            # but the core (r²=36) could.
+            self.bulletin_tile = None
+            core_dsq = self.core_pos.distance_squared
+            best_bid = None
+            best_d = None
+            for bid in ct.get_nearby_buildings():
+                if ct.get_entity_type(bid) != EntityType.MARKER:
+                    continue
+                if ct.get_team(bid) != self.my_team:
+                    continue
+                bpos = ct.get_position(bid)
+                d = core_dsq(bpos)
+                if d == 0 or d > 8:
+                    continue
+                if best_d is None or d < best_d:
+                    best_d = d
+                    best_bid = bid
+                    self.bulletin_tile = bpos
+            if self.bulletin_tile is None:
+                self.bulletin_tile = _pick_bulletin_tile(self.core_pos, ct)
             # Prevent building on the bulletin tile (would overwrite role marker)
             self.forbidden_tiles.add(
                 (self.bulletin_tile.x, self.bulletin_tile.y)

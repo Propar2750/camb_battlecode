@@ -141,6 +141,46 @@ class ConveyorPatrolMixin:
             return (0.0, 0.0)
         return (fx / mag, fy / mag)
 
+    def _cp_best_flow_tile(
+        self, ct: Controller, direction: tuple[float, float]
+    ) -> tuple[int, int] | None:
+        """Adjacent flow tile whose bearing best matches `direction`.
+
+        Returns None if the bot is not on a conveyor/bridge or has no tracked
+        flow neighbors. If `direction` is the zero vector, returns the first
+        neighbor as a deterministic fallback.
+        """
+        flow = self._cp_adjacent_flow_tiles(ct)
+        if flow is None or not flow:
+            return None
+        dx_t, dy_t = direction
+        if dx_t == 0.0 and dy_t == 0.0:
+            return flow[0]
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        best: tuple[int, int] | None = None
+        best_score = -float("inf")
+        for (x, y) in flow:
+            vx = x - px
+            vy = y - py
+            mag = math.sqrt(vx * vx + vy * vy)
+            if mag == 0.0:
+                continue
+            score = (vx / mag) * dx_t + (vy / mag) * dy_t
+            if score > best_score:
+                best_score = score
+                best = (x, y)
+        return best
+
+    def _cp_walk_to(self, ct: Controller, tx: int, ty: int) -> None:
+        """A* walk to (tx, ty). Delegates to DefenderMixin._defender_walk_toward."""
+        self._defender_walk_toward(ct, tx, ty)
+
+    def _cp_find_damaged(self, ct: Controller):
+        """Closest damaged friendly building/unit in vision, or None.
+        Delegates to DefenderMixin._find_damaged_friendly."""
+        return self._find_damaged_friendly(ct)
+
     def _run_conveyor_patrol(self, ct: Controller):
         """Entry point — no-op stub."""
         return

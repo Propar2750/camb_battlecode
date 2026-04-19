@@ -333,7 +333,7 @@ class CoreMixin:
         self._detect_raw_axionite(ct)
 
         # --- Emergency Ax -> Ti conversion when below reserve ---
-        if ct.get_current_round() > RESERVE_ROUND_THRESHOLD:
+        if RESERVE_ROUND_THRESHOLD < ct.get_current_round() <= 300:
             ti, ax = ct.get_global_resources()
             if ax > 10:
                 bot_ti, _ = ct.get_builder_bot_cost()
