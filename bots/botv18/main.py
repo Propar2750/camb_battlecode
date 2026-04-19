@@ -125,6 +125,7 @@ class Player(
         self.num_attack_outer_spawned = 0
         self.num_ax_conveyor_spawned = 0
         self.num_conveyor_patrol_spawned = 0
+        self._cp_bots_sent_per_line = {}  # (x,y) final-block -> count of patrol bots dispatched
         self.enemy_core_pos = None    # (x, y) shared enemy core position (set by vision or symmetry)
         self._marker_guard_spawned = False
         self._detected_enemy_pos = None   # Position of enemy detected by core (for defender spawn direction)

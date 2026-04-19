@@ -68,6 +68,9 @@ from typing import TYPE_CHECKING
 
 from cambc import Controller, EntityType, Position, ResourceType
 
+_CP_CONV_ETYPES = (EntityType.CONVEYOR, EntityType.SPLITTER,
+                   EntityType.ARMOURED_CONVEYOR, EntityType.BRIDGE)
+
 from constants import (
     DIRECTIONS,
     ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT,
@@ -179,12 +182,13 @@ class CoreMixin:
             self.spawn_queue.append(ROLE_AX_CONVEYOR)
             return
 
-        # Conveyor patrol — Ti + round gated. Feature-flagged off (MAX=0).
-        if (self.num_conveyor_patrol_spawned < MAX_CONVEYOR_PATROL
-                and ti > CONVEYOR_PATROL_TI_THRESHOLD * scale
-                and current_round > CONVEYOR_PATROL_ROUND_THRESHOLD):
-            self.spawn_queue.append(ROLE_CONVEYOR_PATROL)
-            return
+        # Conveyor patrol — one bot per resource currently sitting on a friendly
+        # conveyor whose chain terminates at this core.
+        if self.core_pos is not None:
+            desired = self._cp_count_total_resources(ct)
+            if self.num_conveyor_patrol_spawned < desired:
+                self.spawn_queue.append(ROLE_CONVEYOR_PATROL)
+                return
 
         # Offensive defense, marker guard & defenders — on-demand when enemy detected near core
         enemy_pos = self._detect_nearby_enemy(ct)
@@ -311,6 +315,62 @@ class CoreMixin:
                 self._raw_ax_detected = True
                 return
 
+    def _cp_find_final_blocks(self, ct: Controller) -> list:
+        """Friendly conveyor tiles (within core vision) whose output is the core tile.
+        These are the up-to-12 'final blocks' feeding each resource line into core."""
+        if self.core_pos is None:
+            return []
+        cx, cy = self.core_pos.x, self.core_pos.y
+        core_tiles = {(cx + dx, cy + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+        conv_forward = self.conv_forward
+        my_team = self.my_team
+        get_entity_type = ct.get_entity_type
+        get_team = ct.get_team
+        get_position = ct.get_position
+        final = []
+        for bid in ct.get_nearby_buildings():
+            if get_team(bid) != my_team:
+                continue
+            if get_entity_type(bid) not in _CP_CONV_ETYPES:
+                continue
+            pos = get_position(bid)
+            key = (pos.x, pos.y)
+            if conv_forward.get(key) in core_tiles:
+                final.append(key)
+        return final
+
+    def _cp_line_resource_count(self, ct: Controller, final_tile) -> int:
+        """Reverse BFS along conv_reverse from `final_tile`. Counts tiles with a
+        resource stack currently loaded. Visited set prevents double counting at
+        splitter merges."""
+        conv_reverse = self.conv_reverse
+        get_tile_building_id = ct.get_tile_building_id
+        get_stored_resource = ct.get_stored_resource
+        visited = set()
+        stack = [final_tile]
+        count = 0
+        while stack:
+            tile = stack.pop()
+            if tile in visited:
+                continue
+            visited.add(tile)
+            bid = get_tile_building_id(Position(tile[0], tile[1]))
+            if bid is not None:
+                res = get_stored_resource(bid)
+                if res is not None:
+                    count += 1
+            for upstream in conv_reverse.get(tile, ()):  # empty set on missing
+                if upstream not in visited:
+                    stack.append(upstream)
+        return count
+
+    def _cp_count_total_resources(self, ct: Controller) -> int:
+        """Total resources on all lines feeding this core."""
+        total = 0
+        for fb in self._cp_find_final_blocks(ct):
+            total += self._cp_line_resource_count(ct, fb)
+        return total
+
     def _run_core(self, ct: Controller):
         """Core logic: spawn one bot every two rounds.
         Round N  : place marker + spawn bot.
@@ -371,10 +431,28 @@ class CoreMixin:
         marker_value = (self._known_symmetry << BULLETIN_SYM_SHIFT) | role
 
         # Offensive defense & defenders spawn toward enemy; guard spawns toward bulletin tile
+        chosen_line = None
         if role in (ROLE_OFFENSIVE_DEFENSE, ROLE_DEFENDER) and self._detected_enemy_pos is not None:
             spawn_dir = self._pick_spawn_toward(ct, self._detected_enemy_pos)
         elif role in (ROLE_MARKER_GUARD, ROLE_AX_CONVEYOR):
             spawn_dir = self._pick_spawn_toward(ct, self.bulletin_tile)
+        elif role == ROLE_CONVEYOR_PATROL:
+            final_blocks = self._cp_find_final_blocks(ct)
+            if len(final_blocks) == 1:
+                chosen_line = final_blocks[0]
+            elif len(final_blocks) > 1:
+                for fb in final_blocks:
+                    sent = self._cp_bots_sent_per_line.get(fb, 0)
+                    res = self._cp_line_resource_count(ct, fb)
+                    if sent < res:
+                        chosen_line = fb
+                        break
+                if chosen_line is None:
+                    chosen_line = min(final_blocks, key=lambda fb: self._cp_bots_sent_per_line.get(fb, 0))
+            if chosen_line is not None:
+                spawn_dir = self._pick_spawn_toward(ct, Position(chosen_line[0], chosen_line[1]))
+            else:
+                spawn_dir = self._pick_spawn_direction(ct)
         else:
             spawn_dir = self._pick_spawn_direction(ct)
         if spawn_dir is None:
@@ -435,4 +513,6 @@ class CoreMixin:
                 self.num_ax_conveyor_spawned += 1
             elif role == ROLE_CONVEYOR_PATROL:
                 self.num_conveyor_patrol_spawned += 1
+                if chosen_line is not None:
+                    self._cp_bots_sent_per_line[chosen_line] = self._cp_bots_sent_per_line.get(chosen_line, 0) + 1
             self.spawn_queue.pop(0)
