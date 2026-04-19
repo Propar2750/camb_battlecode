@@ -381,12 +381,6 @@ class HarvesterMixin:
                 if ent == E_ROAD or ent == E_BARRIER:
                     if ct.can_destroy(ore_pos):
                         ct.destroy(ore_pos)
-                # Skip building Ti harvester if axionite is nearby (ax priority).
-                if self._axionite_nearby(ct, ore_x, ore_y):
-                    self.role = ROLE_AX_CONVEYOR
-                    self._goal_is_ore = False
-                    self._recalc_goal = True
-                    return
                 harv_ti, _ = ct.get_harvester_cost()
                 if self._check_ti_reserve(ct, harv_ti) and ct.can_build_harvester(ore_pos):
                     ct.build_harvester(ore_pos)
@@ -636,22 +630,10 @@ class HarvesterMixin:
                 ex, ey = self.enemy_core_pos
                 dist_sq_enemy = (next_x - ex) ** 2 + (next_y - ey) ** 2
                 dist_sq_friendly = (next_x - cx) ** 2 + (next_y - cy) ** 2
-                if 4 * dist_sq_enemy < dist_sq_friendly:
-                    if self.role == ROLE_AX_CONVEYOR:
-                        # Only pivot during chain_back (foundry → core
-                        # refined-ax chain). The `chain` phase routes
-                        # toward the foundry, never toward the enemy side.
-                        if self._axc_phase == "chain_back":
-                            self._axc_phase = "ax_attack"
-                            self._reset_conveyor_state()
-                            self._conv_astar_saved = None
-                            self._harvester_pos = (px, py)
-                            print(f"[AXC] R{ct.get_current_round()} chain_back proximity pivot at ({px},{py}) -> ax_attack")
-                            return
-                    else:
-                        self.role = ROLE_CONVEYOR_ATTACK
-                        self._reset_conveyor_state()
-                        return
+                if 4 * dist_sq_enemy * 0 <= dist_sq_friendly:
+                    self.role = ROLE_CONVEYOR_ATTACK
+                    self._reset_conveyor_state()
+                    return
 
         # --- Reject merge if our direction is opposite to the target conveyor ---
         if conv_dir is not None and (next_x, next_y) not in self._my_chain_tiles:

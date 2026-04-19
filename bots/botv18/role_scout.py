@@ -67,7 +67,7 @@ from constants import (
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
     T_WALL, T_EMPTY, T_ORE_TI, T_ORE_AX, T_UNKNOWN,
     E_NONE, E_MARKER, ENEMY_OFFSET, E_CORE,
-    ROLE_AX_CONVEYOR,
+    ROLE_HARVESTER,
     _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
 )
 if TYPE_CHECKING:
@@ -315,10 +315,10 @@ class ScoutMixin:
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
 
-        # --- Already reported → become ax_conveyor ---
+        # --- Already reported → become harvester ---
         if self._scout_reported:
-            self.role = ROLE_AX_CONVEYOR
-            self._run_ax_conveyor(ct)
+            self.role = ROLE_HARVESTER
+            self._run_harvester(ct)
             return
 
         # --- First-run init ---
@@ -336,16 +336,19 @@ class ScoutMixin:
         # --- Debug drawing ---
         self._scout_draw_debug(ct)
 
-        # --- Symmetry found → return and report ---
+        # --- Symmetry found → lock in state and immediately become harvester ---
         if self._scout_found_symmetry is not None:
-            # One-shot cleanup on outbound→return transition: drop any A* state
-            # aimed at the enemy-core outbound goal so we don't path back toward it.
-            if not self._scout_returning:
-                self._astar_saved = None
-                self._intermediate_goal = None
-                self._scout_returning = True
-            print(f"SCOUT: symmetry={self._scout_found_symmetry}, returning to report", file=sys.stderr)
-            self._scout_return_and_report(ct, pos, map_w, map_h)
+            self._astar_saved = None
+            self._intermediate_goal = None
+            self.known_symmetry = self._scout_found_symmetry
+            self._known_symmetry = self._scout_found_symmetry
+            cx, cy = self.core_pos.x, self.core_pos.y
+            ex, ey = self._scout_mirror(cx, cy, self._scout_found_symmetry, map_w, map_h)
+            self._scout_enemy_core = (ex, ey)
+            self.enemy_core_pos = Position(ex, ey)
+            print(f"SCOUT: symmetry={self._scout_found_symmetry}, converting to harvester", file=sys.stderr)
+            self.role = ROLE_HARVESTER
+            self._run_harvester(ct)
             return
 
         # --- Travel toward predicted enemy core ---

@@ -437,7 +437,7 @@ class HarvesterMixin:
                 ex, ey = self.enemy_core_pos
                 dist_sq_enemy = (next_x - ex) ** 2 + (next_y - ey) ** 2
                 dist_sq_friendly = (next_x - cx) ** 2 + (next_y - cy) ** 2
-                if 4 * dist_sq_enemy < dist_sq_friendly:
+                if 0 * dist_sq_enemy < dist_sq_friendly:
                     self.role = ROLE_CONVEYOR_ATTACK
                     self._reset_conveyor_state()
                     return
