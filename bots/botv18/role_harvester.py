@@ -630,16 +630,28 @@ class HarvesterMixin:
         conv_dir = _DELTA_TO_DIRECTION.get((ddx, ddy))
 
         # --- Check if next conveyor tile is closer to enemy core → switch role ---
-        if conv_dir is not None and self.role not in (ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_AX_CONVEYOR):
+        if conv_dir is not None and self.role not in (ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER):
             self._ensure_enemy_core(ct)
             if self.enemy_core_pos is not None:
                 ex, ey = self.enemy_core_pos
                 dist_sq_enemy = (next_x - ex) ** 2 + (next_y - ey) ** 2
                 dist_sq_friendly = (next_x - cx) ** 2 + (next_y - cy) ** 2
                 if 4 * dist_sq_enemy < dist_sq_friendly:
-                    self.role = ROLE_CONVEYOR_ATTACK
-                    self._reset_conveyor_state()
-                    return
+                    if self.role == ROLE_AX_CONVEYOR:
+                        # Only pivot during chain_back (foundry → core
+                        # refined-ax chain). The `chain` phase routes
+                        # toward the foundry, never toward the enemy side.
+                        if self._axc_phase == "chain_back":
+                            self._axc_phase = "ax_attack"
+                            self._reset_conveyor_state()
+                            self._conv_astar_saved = None
+                            self._harvester_pos = (px, py)
+                            print(f"[AXC] R{ct.get_current_round()} chain_back proximity pivot at ({px},{py}) -> ax_attack")
+                            return
+                    else:
+                        self.role = ROLE_CONVEYOR_ATTACK
+                        self._reset_conveyor_state()
+                        return
 
         # --- Reject merge if our direction is opposite to the target conveyor ---
         if conv_dir is not None and (next_x, next_y) not in self._my_chain_tiles:

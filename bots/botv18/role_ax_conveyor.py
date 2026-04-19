@@ -397,22 +397,6 @@ class AxConveyorMixin:
             cost_ti, _ = ct.get_foundry_cost()
             if self._check_ti_reserve(ct, cost_ti) and ct.can_build_foundry(target_position):
                 ct.build_foundry(target_position)
-                enemy_core_known = (
-                    getattr(self, "enemy_core_pos", None) is not None
-                    or (self._scout_found_symmetry is not None
-                        and self._scout_enemy_core is not None)
-                )
-                if self._axc_conveyors_completed > 1 and enemy_core_known:
-                    self._axc_phase = "ax_attack"
-                    print(f"[AXC] R{ct.get_current_round()} built foundry at {target_pos}; conveyors_completed={self._axc_conveyors_completed} -> ax_attack")
-                    self._reset_conveyor_state()
-                    self._conv_astar_saved = None
-                    # Seed the CA preamble so it picks an optimal empty start
-                    # tile cardinal to the foundry and walks there before
-                    # starting the attack chain (avoids getting stuck on the
-                    # road paved during approach_foundry).
-                    self._harvester_pos = (tx, ty)
-                    return
                 if start_chain:
                     self._axc_init_chain_state((tx, ty))
                 self._axc_phase = next_phase
