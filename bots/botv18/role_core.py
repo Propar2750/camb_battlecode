@@ -377,6 +377,18 @@ class CoreMixin:
         Round N+1: skip (let the bot read its marker).
         Round N+2: place next marker + spawn next bot.
         Bulletin encoding: (symmetry << 5) | role."""
+        # --- Debug: print scaling info once per round ---
+        scale_pct = ct.get_scale_percent()
+        scale = (100 + scale_pct) / 100
+        bot_ti, _ = ct.get_builder_bot_cost()
+        sent_ti, _ = ct.get_sentinel_cost()
+        harv_ti, _ = ct.get_harvester_cost()
+        conv_ti, _ = ct.get_conveyor_cost()
+        ti_threshold = RESERVE_MULTIPLIER * (bot_ti + sent_ti)
+        print(f"[R{ct.get_current_round()}] scale={scale_pct}% ({scale:.2f}x) "
+              f"Ti_reserve={ti_threshold} | bot={bot_ti} sent={sent_ti} "
+              f"harv={harv_ti} conv={conv_ti}")
+
         # Check bulletin for scout report (role bits = 0, symmetry bits set)
         bid = ct.get_tile_building_id(self.bulletin_tile)
         if bid is not None:
