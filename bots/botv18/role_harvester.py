@@ -178,6 +178,7 @@ class HarvesterMixin:
         # rediscovers the same path, hits the same merge, resets, repeats.
         # _bad_merge_edges is cleared when a NEW harvester chain starts (lines 238, 262).
         self._my_bridge_tiles = set()
+        self._forbidden_merge_tiles = set()
         self._walk_waypoint = None
         self._walk_phase = None
         self._bridge_retreat_pos = None
@@ -197,7 +198,12 @@ class HarvesterMixin:
             self._conv_astar_saved = None
 
     def _is_foreign_conveyor(self, x: int, y: int) -> bool:
-        """Check if tile has a conveyor/bridge not built by this bot in the current chain."""
+        """Check if tile has a conveyor/bridge not built by this bot in the current chain.
+        Tiles in self._forbidden_merge_tiles are treated as non-foreign so the
+        auto-merge short-circuits don't latch onto a caller-forbidden network
+        (e.g. axc chain_back must not merge into the bot's own Ti chain)."""
+        if (x, y) in getattr(self, "_forbidden_merge_tiles", ()):
+            return False
         ent = self.entity_map.get((x, y), E_NONE)
         return (ent in (E_CONVEYOR, E_BRIDGE)
                 and (x, y) not in self._my_chain_tiles
@@ -474,6 +480,7 @@ class HarvesterMixin:
             dest_cx = cx
         if dest_cy is None:
             dest_cy = cy
+        self._forbidden_merge_tiles = forbidden_merge_tiles or set()
 
         if self._conv_navigate_to_start(ct, pos, px, py, map_w, map_h):
             return

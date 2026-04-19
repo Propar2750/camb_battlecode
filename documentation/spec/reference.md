@@ -30,7 +30,7 @@
 | Builder bot | 20 | 2 | 0 (own tile) | 2 | — | 2 Ti |
 | Gunner | 13 | 2 | 13 | 10 (30 with Ax) | 1 | 2 |
 | Sentinel | 32 | 2 | 32 | 18 | 3 | 10 |
-| Breach | 13 | 2 | 5 | 40 + 20 splash | 1 | 5 |
+| Breach | 2 | 2 | 24 | 40 + 20 splash | 1 | 5 |
 | Launcher | 26 | 2 (pickup) | 26 (throw) | — | 1 | — |
 
 ## Game constants

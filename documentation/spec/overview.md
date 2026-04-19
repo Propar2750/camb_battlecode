@@ -45,7 +45,7 @@ Units execute independent code instances and act in spawn order each round. Team
 | Builder bot | 20 | 2 |
 | Gunner | 13 | 2 |
 | Sentinel | 32 | 2 |
-| Breach | 13 | 2 |
+| Breach | 2 | 2 |
 | Launcher | 26 | 2 |
 
 All units except the core have sqrt(2) action radius. The core's sqrt(8) action radius is measured from its center.

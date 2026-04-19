@@ -167,6 +167,7 @@ class Player(
         self._is_merge_chain = False  # True if chain will merge into an existing conveyor
         self._my_chain_tiles = set()  # tiles THIS bot built in current chain (avoid self-merge)
         self._my_bridge_tiles = set() # bridge tiles THIS bot built (for auto-merge detection only)
+        self._forbidden_merge_tiles = set()  # tiles the caller forbids merging into (e.g. axc Ti chain)
         self._conv_stuck_count = 0    # rounds with no path found in conveyor mode
         self._bad_merge_edges = set() # rejected (from_x, from_y, merge_x, merge_y) approach edges
         self._walk_waypoint = None    # (x, y) walk target after building a bridge
@@ -276,9 +277,6 @@ class Player(
 
         # --- Gunner state ---
         self._gunner_target_id = None  # entity ID of locked-on target
-
-        # --- Breach state ---
-        self._breach_target_id = None  # entity ID of locked-on target
 
         # --- Random attacker state ---
         self._ra_phase = "travel_mid"      # "travel_mid", "visit_targets", "attack_harvester", "attack_conv", "placing_sentinel", "random_walk"

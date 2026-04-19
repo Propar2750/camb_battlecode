@@ -64,8 +64,8 @@ Very high damage with **splash**. Attacks in a **180° cone** in the facing dire
 | Damage        | 40 direct + 20 splash (8 surrounding tiles) |
 | Reload        | 1 round                                     |
 | Ammo per shot | 5 (refined axionite only)                   |
-| Vision r²     | 13                                          |
-| Attack r²     | 5                                           |
+| Vision r²     | 2                                           |
+| Attack r²     | 24                                          |
 
 Breach turrets have **friendly fire** on the splash damage (8 surrounding tiles). They do not damage themselves.
 

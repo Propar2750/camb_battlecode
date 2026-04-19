@@ -220,7 +220,7 @@ Key imports: `Controller, Direction, EntityType, Environment, Position`
 | Sentinel | 32 | -- |
 | Launcher | 26 | -- |
 | Gunner | 13 | -- |
-| Breach | 13 | -- |
+| Breach | 2 | 24 |
 
 ## Important: Handling `_astar_harness` Return Values
 

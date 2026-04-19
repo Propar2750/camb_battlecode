@@ -222,64 +222,19 @@ class ConveyorAttackMixin:
         return d
 
     def _ca_pick_breach_dir(self, ct: Controller) -> Direction:
-        """Pick breach facing: enemy-core-in-cone wins; else most bots+turrets covered."""
-        my_team = ct.get_team()
-        px, py = ct.get_position()
-        pos = Position(px, py)
-
-        enemy_core_code = E_CORE + ENEMY_OFFSET
-        enemy_unit_tiles = set()
-        for uid in ct.get_nearby_units():
-            if ct.get_team(uid) == my_team:
-                continue
-            if ct.get_entity_type(uid) != EntityType.BUILDER_BOT:
-                continue
-            up = ct.get_position(uid)
-            enemy_unit_tiles.add((up.x, up.y))
-
-        enemy_turret_tiles = set()
-        for bid in ct.get_nearby_buildings():
-            if ct.get_team(bid) == my_team:
-                continue
-            etype = ct.get_entity_type(bid)
-            if etype in _TURRET_TYPES:
-                bp = ct.get_position(bid)
-                enemy_turret_tiles.add((bp.x, bp.y))
-
-        best_dir = Direction.NORTH
-        best_count = -1
-        for d in DIRECTIONS:
-            tiles = ct.get_attackable_tiles_from(pos, d, EntityType.BREACH)
-            count = 0
-            core_hit = False
-            for t in tiles:
-                tx, ty = t.x, t.y
-                if self.entity_map.get((tx, ty), 0) == enemy_core_code:
-                    core_hit = True
-                if (tx, ty) in enemy_unit_tiles:
-                    count += 1
-                if (tx, ty) in enemy_turret_tiles:
-                    count += 1
-            if core_hit:
-                return d
-            if count > best_count:
-                best_count = count
-                best_dir = d
-        return best_dir
+        """Breach auto-fires — just face the enemy core."""
+        pos = ct.get_position()
+        ec = getattr(self, "enemy_core_pos", None)
+        if ec is None:
+            return Direction.NORTH
+        d = pos.direction_to(Position(ec[0], ec[1]))
+        return Direction.NORTH if d == Direction.CENTRE else d
 
     def _ca_pick_breach_dir_from(self, ct: Controller, tx: int, ty: int,
                                  ex: int, ey: int) -> Direction | None:
-        """Pick a breach facing at (tx, ty) whose attack cone covers the enemy
-        core (ex, ey). Returns None if no direction covers the core."""
-        tile_pos = Position(tx, ty)
-        for d in DIRECTIONS:
-            if d == Direction.CENTRE:
-                continue
-            tiles = ct.get_attackable_tiles_from(tile_pos, d, EntityType.BREACH)
-            for t in tiles:
-                if t.x == ex and t.y == ey:
-                    return d
-        return None
+        """Breach auto-fires — just face the enemy core from (tx, ty)."""
+        d = Position(tx, ty).direction_to(Position(ex, ey))
+        return None if d == Direction.CENTRE else d
 
     def _ca_get_feed_target(self, ct: Controller):
         """If bot stands on friendly CONVEYOR/SPLITTER/ARMOURED_CONVEYOR/BRIDGE,
@@ -600,6 +555,8 @@ class ConveyorAttackMixin:
                 self._ca_placed_turret = (tx, ty, btype, bdir)
                 self._ca_idle_turns = 0
                 self._ca_turret_target = None
+                if btype == "breach":
+                    self._breach_attack = False
                 self._ca_on_turret_placed(ct)
                 print(f"[CA] r={rnd} step1 turret placed; on_turret_placed ran")
             elif result is None:
@@ -648,6 +605,8 @@ class ConveyorAttackMixin:
                 self._ca_placed_turret = (px, py, btype, bdir)
                 self._ca_idle_turns = 0
                 self._ca_turret_target = None
+                if btype == "breach":
+                    self._breach_attack = False
                 self._ca_on_turret_placed(ct)
             elif result is None:
                 self._ca_turret_target = None
