@@ -13,11 +13,133 @@ Spawn gating (see constants.py):
 
 from __future__ import annotations
 
+import math
+
 from cambc import Controller
+
+from constants import (
+    E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_BRIDGE, E_HARVESTER,
+)
+
+_CP_CONV_CODES = frozenset((E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_BRIDGE))
+_CP_VISION_RSQ = 20
+_CP_CARDINALS = ((1, 0), (-1, 0), (0, 1), (0, -1))
 
 
 class ConveyorPatrolMixin:
     """Mixin for the conveyor-patrol role. Stub — no behaviour yet."""
+
+    entity_map: dict
+    temp_entity_map: dict
+    conv_reverse: dict
+    conv_forward: dict
+
+    def _cp_adjacent_flow_tiles(self, ct: Controller) -> list[tuple[int, int]] | None:
+        """Tiles that feed into, or are fed by, the conveyor/bridge under the bot.
+
+        Returns None if the bot is not standing on a friendly conveyor, splitter,
+        armoured conveyor, or bridge. Otherwise returns a deduplicated list of
+        upstream + downstream neighbors tracked in conv_forward/conv_reverse.
+        """
+        pos = ct.get_position()
+        key = (pos.x, pos.y)
+        if self.entity_map.get(key) not in _CP_CONV_CODES:
+            return None
+        out: list[tuple[int, int]] = []
+        seen: set[tuple[int, int]] = set()
+        downstream = self.conv_forward.get(key)
+        if downstream is not None and downstream not in seen:
+            seen.add(downstream)
+            out.append(downstream)
+        for src in self.conv_reverse.get(key, ()):
+            if src in seen:
+                continue
+            seen.add(src)
+            out.append(src)
+        return out
+
+    def _cp_nearby_conveyor_tiles(self, ct: Controller) -> list[tuple[int, int]]:
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        out: list[tuple[int, int]] = []
+        for (x, y), code in self.entity_map.items():
+            if code not in _CP_CONV_CODES:
+                continue
+            dx = x - px
+            dy = y - py
+            if dx * dx + dy * dy <= _CP_VISION_RSQ:
+                out.append((x, y))
+        return out
+
+    def _cp_check_unkown_feeders(self, ct: Controller) -> list[tuple[int, int]]:
+        emap = self.entity_map
+        reverse = self.conv_reverse
+        unkown: list[tuple[int, int]] = []
+        for (x, y) in self._cp_nearby_conveyor_tiles(ct):
+            if reverse.get((x, y)):
+                continue
+            fed_or_unknown = False
+            for (dx, dy) in _CP_CARDINALS:
+                n = (x + dx, y + dy)
+                if n not in emap:
+                    fed_or_unknown = True
+                    unkown.append((x, y))
+                    break
+                if emap[n] == E_HARVESTER:
+                    fed_or_unknown = True
+                    break
+            if not fed_or_unknown:
+                print(f"Detected Broken conveyor at {x},{y}")
+
+        return unkown
+
+    def _cp_force_vector(self, ct: Controller) -> tuple[float, float]:
+        """Unit vector summed from weighted forces on nearby tiles.
+
+        Pulls (toward): each friendly conveyor-like tile within vision (w=1),
+        each broken-feeder conveyor (w=3, estimated feeder = tile itself).
+        Pushes (away): each builder bot within vision (w=5).
+        Returns (0.0, 0.0) if no net force.
+        """
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        fx = 0.0
+        fy = 0.0
+
+        for (x, y) in self._cp_nearby_conveyor_tiles(ct):
+            if x == px and y == py:
+                continue
+            dx = x - px
+            dy = y - py
+            dist = math.sqrt(dx * dx + dy * dy)
+            fx += dx / dist
+            fy += dy / dist
+
+        for (x, y) in self.temp_entity_map:
+            if x == px and y == py:
+                continue
+            dx = x - px
+            dy = y - py
+            if dx * dx + dy * dy > _CP_VISION_RSQ:
+                continue
+            weight = 5.0 if self.entity_map.get((x, y)) in _CP_CONV_CODES else 2.0
+            dist = math.sqrt(dx * dx + dy * dy)
+            fx -= weight * dx / dist
+            fy -= weight * dy / dist
+
+        for (x, y) in self._cp_check_unkown_feeders(ct):
+            if x == px and y == py:
+                continue
+            dx = x - px
+            dy = y - py
+            dist = math.sqrt(dx * dx + dy * dy)
+            fx += 3.0 * dx / dist
+            fy += 3.0 * dy / dist
+
+        mag = math.sqrt(fx * fx + fy * fy)
+        if mag == 0.0:
+            return (0.0, 0.0)
+        return (fx / mag, fy / mag)
 
     def _run_conveyor_patrol(self, ct: Controller):
         """Entry point — no-op stub."""
