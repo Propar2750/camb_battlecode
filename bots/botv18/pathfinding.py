@@ -59,7 +59,7 @@ import heapq
 import sys
 
 from constants import (
-    ASTAR_BUDGET_PER_ROUND, ASTAR_TOTAL_EXPANSION_CAP,
+    ASTAR_BUDGET_PER_ROUND, ASTAR_TOTAL_EXPANSION_CAP, ASTAR_BARRIER_STEP_COST,
     CONV_ASTAR_BUDGET_PER_ROUND, CONV_ASTAR_TOTAL_CAP,
     _DELTAS, _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
     _CARDINAL_DELTAS, _CONV_IMPASSABLE,
@@ -67,10 +67,10 @@ from constants import (
     CONV_COST_EMPTY, CONV_COST_UNKNOWN, CONV_COST_ROAD,
     CONV_COST_ORE_TI, CONV_COST_ORE_AX, CONV_COST_BRIDGE,
     CONV_COST_MERGE_PENALTY, CONV_COST_ENEMY_CONV,
-    CONV_COST_ENEMY_BRIDGE, CONV_COST_ENEMY_ARMOURED,
+    CONV_COST_ENEMY_BRIDGE, CONV_COST_ENEMY_ARMOURED, CONV_COST_BARRIER,
     T_UNKNOWN, T_WALL, T_ORE_TI, T_ORE_AX,
     E_NONE, E_CORE, E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR,
-    E_BRIDGE, E_HARVESTER, E_FOUNDRY, E_ROAD,
+    E_BRIDGE, E_HARVESTER, E_FOUNDRY, E_ROAD, E_BARRIER,
     ENEMY_OFFSET,
 )
 
@@ -163,7 +163,6 @@ def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h,
         if cg is None or f > cg + max(abs(gx - cx), abs(gy - cy)):
             continue  # stale heap entry
 
-        ng = cg + 1
         for dx, dy in deltas:
             nx, ny = cx + dx, cy + dy
             if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
@@ -171,11 +170,15 @@ def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h,
             key = (nx, ny)
             if t_get(key, 0) in impass_t:
                 continue
-            if e_get(key, 0) in impass_e:
+            ne = e_get(key, 0)
+            if ne in impass_e:
                 continue
             if te_get is not None and te_get(key, 0) in impass_e:
                 if nx != gx or ny != gy:
                     continue
+            # Friendly barrier is passable but costs extra (destroy round + 2 Ti)
+            step_cost = ASTAR_BARRIER_STEP_COST if ne == E_BARRIER else 1
+            ng = cg + step_cost
             old = g_score.get(key)
             if old is not None and ng >= old:
                 continue
@@ -292,6 +295,8 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
             return CONV_COST_ENEMY_ARMOURED
         if e == E_CONVEYOR:
             return -1  # never route through existing friendly conveyors
+        if e == E_BARRIER:
+            return CONV_COST_BARRIER  # friendly barrier: destroyed before conveyor build
         if t == T_ORE_TI:
             return CONV_COST_ORE_TI
         if t == T_ORE_AX:

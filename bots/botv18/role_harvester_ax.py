@@ -170,6 +170,12 @@ class HarvesterAxMixin:
             self._run_conveyor_build(ct)
             return
 
+        # --- Barrier protection phase ---
+        if self._barrier_phase:
+            if self._run_barrier_phase(ct):
+                return
+            # Barrier phase done or aborted — fall through to normal logic
+
         # --- Opportunistic heal: damaged friendlies within dist² ≤ 13 ---
         pos = ct.get_position()
         should_heal = False
@@ -221,6 +227,9 @@ class HarvesterAxMixin:
                 self._recalc_goal = True
                 return
             if self.temp_entity_map.get((ore_x, ore_y), E_NONE) == E_BUILDER_BOT:
+                # Another friendly builder bot is on this ore — abandon and
+                # pick a different ore (mark unreachable so recalc skips it).
+                self.unreachable_tiles.add(self.goal)
                 self._ax_goal_is_ore = False
                 self._recalc_goal = True
                 return
@@ -238,24 +247,15 @@ class HarvesterAxMixin:
                     if ct.can_fire(ore_pos):
                         ct.fire(ore_pos)
                     return
-                if ent == E_ROAD or ent == E_BARRIER:
-                    if ct.can_destroy(ore_pos):
-                        ct.destroy(ore_pos)
-                harv_ti, _ = ct.get_harvester_cost()
-                if self._check_ti_reserve(ct, harv_ti) and ct.can_build_harvester(ore_pos):
-                    ct.build_harvester(ore_pos)
-                    dbg(f"[AX MINE SUCCESS] round={ct.get_current_round()} ore=({ore_x},{ore_y})")
-                    self._conveyor_mode = True
-                    self._harvester_pos = (ore_x, ore_y)
-                    self._conv_start_tile = None
-                    self._my_chain_tiles = set()
-                    self._bad_merge_edges = set()
-                    self._my_bridge_tiles = set()
-                    self._ax_goal_is_ore = False
-                elif ent != E_NONE and ent != E_ROAD and ent != E_BARRIER and ent != E_MARKER + ENEMY_OFFSET:
+                if ent != E_NONE and ent != E_ROAD and ent != E_BARRIER and ent != E_MARKER + ENEMY_OFFSET:
                     self.unreachable_tiles.add(self.goal)
                     self._ax_goal_is_ore = False
                     self._recalc_goal = True
+                    return
+                # Enter barrier protection phase: walk onto ore, place barriers on
+                # non-conveyor cardinal neighbors, then step off and build harvester.
+                self._enter_barrier_phase(ct, ore_x, ore_y)
+                self._ax_goal_is_ore = False
                 return
 
             # Retarget A* to nearest cardinal neighbor of the ore

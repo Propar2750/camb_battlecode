@@ -185,9 +185,13 @@ class CoreMixin:
             return
 
         # Conveyor patrol — one bot per resource currently sitting on a friendly
-        # conveyor whose chain terminates at this core.
-        if self.core_pos is not None:
-            desired = self._cp_count_total_resources(ct)
+        # conveyor whose chain terminates at this core. Hard-capped by
+        # MAX_CONVEYOR_PATROL and gated on Ti/round thresholds.
+        if (self.core_pos is not None
+                and self.num_conveyor_patrol_spawned < MAX_CONVEYOR_PATROL
+                and ti > CONVEYOR_PATROL_TI_THRESHOLD * scale
+                and current_round > CONVEYOR_PATROL_ROUND_THRESHOLD):
+            desired = min(self._cp_count_total_resources(ct), MAX_CONVEYOR_PATROL)
             if self.num_conveyor_patrol_spawned < desired:
                 self.spawn_queue.append(ROLE_CONVEYOR_PATROL)
                 print(

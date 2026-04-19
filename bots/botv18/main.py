@@ -189,6 +189,12 @@ class Player(
         self._breach_attack = False      # True when ax-attack wants a BREACH at chain end instead of SENTINEL
         self._harvester_pos = None    # (x, y) harvester just built (for initial conveyor_astar)
         self._conv_start_tile = None  # (x, y) optimal first conveyor tile from harvester
+        # --- Barrier protection phase (before harvester placement) ---
+        # Sub-phases: False (inactive), "walk_to_ore", "place", "build"
+        self._barrier_phase = False
+        self._barrier_ore_pos = None      # (x, y) ore tile to protect
+        self._barrier_conv_tile = None    # (x, y) cardinal neighbor reserved for conveyor chain
+        self._barrier_remaining = []      # list of (x, y) cardinal neighbors still needing barriers
 
         # --- Ax conveyor state ---
         self._axc_ti_pos = None       # (x, y) selected Ti ore tile for this chain
