@@ -14,6 +14,7 @@ Spawn gating (see constants.py):
 from __future__ import annotations
 
 import math
+import sys
 
 from cambc import Controller
 
@@ -33,6 +34,10 @@ class ConveyorPatrolMixin:
     temp_entity_map: dict
     conv_reverse: dict
     conv_forward: dict
+    _cp_phase: "str | None"
+    _cp_move_target: "tuple[int, int] | None"
+    _def_phase: "str | None"
+    _def_heal_target: "tuple[int, int] | None"
 
     def _cp_adjacent_flow_tiles(self, ct: Controller) -> list[tuple[int, int]] | None:
         """Tiles that feed into, or are fed by, the conveyor/bridge under the bot.
@@ -182,5 +187,46 @@ class ConveyorPatrolMixin:
         return self._find_damaged_friendly(ct)
 
     def _run_conveyor_patrol(self, ct: Controller):
-        """Entry point — no-op stub."""
-        return
+        """Per-round loop: heal damaged friendlies, else drift along conveyor
+        chains following the force field produced by _cp_force_vector."""
+        pos = ct.get_position()
+
+        damaged = self._cp_find_damaged(ct)
+        if damaged is not None:
+            self._cp_phase = "defending"
+            self._cp_move_target = None
+            print(f"[cp] phase=defending damaged={damaged} pos=({pos.x},{pos.y})")
+            self._run_defender(ct)
+            return
+
+        if self._cp_phase == "defending":
+            self._cp_phase = None
+            self._def_phase = None
+            self._def_heal_target = None
+
+        if self._cp_move_target is not None:
+            tx, ty = self._cp_move_target
+            if pos.x == tx and pos.y == ty:
+                self._cp_move_target = None
+                self._cp_phase = None
+
+        if self._cp_move_target is None:
+            self._cp_phase = "calculating"
+            vec = self._cp_force_vector(ct)
+            best = self._cp_best_flow_tile(ct, vec)
+            if best is None:
+                nearby = self._cp_nearby_conveyor_tiles(ct)
+                if nearby:
+                    best = min(
+                        nearby,
+                        key=lambda t: (t[0] - pos.x) ** 2 + (t[1] - pos.y) ** 2,
+                    )
+            if best is None:
+                print(f"[cp] phase=calculating target=None pos=({pos.x},{pos.y})")
+                return
+            self._cp_move_target = best
+
+        self._cp_phase = "moving"
+        tx, ty = self._cp_move_target
+        print(f"[cp] phase=moving target=({tx},{ty}) pos=({pos.x},{pos.y})")
+        self._cp_walk_to(ct, tx, ty)

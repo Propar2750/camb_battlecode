@@ -319,6 +319,10 @@ class Player(
         self._def_last_enemy_pos = None  # (x, y) last seen enemy tile — persists across rounds
         self._def_patrol_target = None   # (x, y) last chosen ring patrol tile
 
+        # --- Conveyor patrol state ---
+        self._cp_phase = None           # None, "defending", "calculating", "moving"
+        self._cp_move_target = None     # (x, y) persistent patrol destination
+
         # --- Launcher state ---
         self._launcher_core_pos = None  # (x, y) nearest core seen from launcher vision
 
