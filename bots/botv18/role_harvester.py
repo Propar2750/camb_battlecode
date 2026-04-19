@@ -223,6 +223,13 @@ class HarvesterMixin:
                 return True
         return False
 
+    def _axionite_nearby(self, ct: Controller, ore_x: int, ore_y: int) -> bool:
+        """Return True if a viable (Ti, Ax, foundry) triple exists within
+        dist_sq <= 121 of the bot's current position. Tells the harvester to
+        defer this Ti tile so a future ax-conveyor run can pair it with the ax."""
+        pos = ct.get_position()
+        return self._axc_has_nearby_pair_and_foundry(ct, pos.x, pos.y, max_dist_sq=121)
+
     def _compute_intermediate_goals(self, origin_x: int, origin_y: int,
                                      cx: int, cy: int,
                                      map_w: int, map_h: int,
@@ -374,6 +381,12 @@ class HarvesterMixin:
                 if ent == E_ROAD or ent == E_BARRIER:
                     if ct.can_destroy(ore_pos):
                         ct.destroy(ore_pos)
+                # Skip building Ti harvester if axionite is nearby (ax priority).
+                if self._axionite_nearby(ct, ore_x, ore_y):
+                    self.role = ROLE_AX_CONVEYOR
+                    self._goal_is_ore = False
+                    self._recalc_goal = True
+                    return
                 harv_ti, _ = ct.get_harvester_cost()
                 if self._check_ti_reserve(ct, harv_ti) and ct.can_build_harvester(ore_pos):
                     ct.build_harvester(ore_pos)

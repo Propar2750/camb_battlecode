@@ -223,18 +223,16 @@ class AxConveyorMixin:
         if phase == "chain_back":
             self._run_conveyor_build(ct, forbidden_merge_tiles=self._axc_ti_chain_tiles)
             if not self._conveyor_mode and self._axc_phase == "chain_back":
-                # Chain to core closed — go back to exploring for another pair.
+                # Chain to core closed — revert to harvester role.
                 self._axc_conveyors_completed += 1
-                # Open the exploration box to the full map now that the first
-                # foundry pipeline is online.
-                self._axc_explore_radius = max(ct.get_map_width(), ct.get_map_height())
                 self._axc_reset_selection()
                 self.goal = None
                 self._goal_is_ore = False
                 self._recalc_goal = True
                 self._stuck_pos = None
                 self._stuck_count = 0
-                print(f"[AXC] R{ct.get_current_round()} chain_back->select (foundry->core chain complete, re-exploring)")
+                self.role = ROLE_HARVESTER
+                print(f"[AXC] R{ct.get_current_round()} chain_back->harvester (foundry->core chain complete)")
             return
 
         # "done" — nothing to do.
@@ -801,6 +799,50 @@ class AxConveyorMixin:
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
+
+    def _axc_has_nearby_pair_and_foundry(self, ct: Controller, px: int, py: int,
+                                          max_dist_sq: int = 121) -> bool:
+        """Return True iff a (Ti, Ax, foundry) triple all lie within
+        dist_sq <= max_dist_sq of (px, py). Read-only; no state mutation."""
+        forbidden = self.forbidden_tiles
+        unreachable = self.unreachable_tiles
+        entity_map = self.entity_map
+
+        ti_tiles = []
+        ax_tiles = []
+        for key, terr in self.terrain_map.items():
+            if terr != T_ORE_TI and terr != T_ORE_AX:
+                continue
+            if key in forbidden or key in unreachable:
+                continue
+            e = entity_map.get(key, E_NONE)
+            if e != E_NONE and e != E_ROAD:
+                continue
+            tx, ty = key
+            dsq = (tx - px) ** 2 + (ty - py) ** 2
+            if dsq > max_dist_sq:
+                continue
+            if terr == T_ORE_TI:
+                ti_tiles.append(key)
+            else:
+                ax_tiles.append(key)
+
+        if not ti_tiles or not ax_tiles:
+            return False
+
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        for ti_xy in ti_tiles:
+            for ax_x, ax_y in ax_tiles:
+                for ddx, ddy in _CARDINAL_DELTAS:
+                    fx, fy = ax_x + ddx, ax_y + ddy
+                    if fx < 0 or fx >= map_w or fy < 0 or fy >= map_h:
+                        continue
+                    if (fx - px) ** 2 + (fy - py) ** 2 > max_dist_sq:
+                        continue
+                    if self._axc_validate_foundry_pos(ct, (fx, fy), ti_pos=ti_xy):
+                        return True
+        return False
 
     def _axc_find_closest_ti_ax_pair(
         self, ct: Controller
