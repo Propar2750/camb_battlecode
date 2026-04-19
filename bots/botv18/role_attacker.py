@@ -122,38 +122,7 @@ class AttackerMixin:
         target_is_e_core=True, the harness picks the staging tile from the
         dist² ∈ (2, 25] band around enemy_core_pos and (gx, gy) is ignored."""
         self._debug_goal = (gx, gy)
-        pos = ct.get_position()
-        px, py = pos.x, pos.y
-        rnd = ct.get_current_round()
-        map_w = ct.get_map_width()
-        map_h = ct.get_map_height()
-
-        nxt = self._astar_harness(px, py, gx, gy,
-                                  self.terrain_map, self.entity_map,
-                                  map_w, map_h, self.temp_entity_map,
-                                  target_is_e_core=target_is_e_core)
-        if nxt is False:
-            #print(f"ATK [R{rnd}] move_toward ({gx},{gy}): A* budget exhausted, waiting", file=sys.stderr)
-            return
-        if nxt is None:
-            #print(f"ATK [R{rnd}] move_toward ({gx},{gy}): A* returned None (unreachable)", file=sys.stderr)
-            return
-        move_pos = Position(nxt[0], nxt[1])
-        move_dir = pos.direction_to(move_pos)
-        road_ti, _ = ct.get_road_cost()
-        reserve_ok = self._check_ti_reserve(ct, road_ti)
-        can_road = ct.can_build_road(move_pos)
-        if reserve_ok and can_road:
-            ct.build_road(move_pos)
-        elif not reserve_ok:
-            pass
-            #ti, _ = ct.get_global_resources()
-            #print(f"ATK [R{rnd}] move_toward: Ti reserve BLOCKED road (ti={ti}, road_cost={road_ti})", file=sys.stderr)
-        if ct.can_move(move_dir):
-            ct.move(move_dir)
-        else:
-            pass
-            #print(f"ATK [R{rnd}] move_toward: can_move({move_dir}) FAILED at ({px},{py})->({nxt[0]},{nxt[1]})", file=sys.stderr)
+        self.walk_toward(ct, gx, gy, target_is_e_core=target_is_e_core)
 
     _HEALABLE_BUILDING_ETYPES = frozenset((
         EntityType.GUNNER, EntityType.SENTINEL, EntityType.LAUNCHER,

@@ -169,36 +169,12 @@ class DefenderMixin:
                 return
 
     def _defender_walk_toward(self, ct: Controller, tx: int, ty: int):
-        """Walk toward (tx, ty) using A*, building roads as needed.
-        Falls back to direction_to if A* can't find a path."""
-        # Defender doesn't explore — clear visited tiles so A* doesn't reject goals
-        self._visited_tiles.clear()
-
-        pos = ct.get_position()
-        map_w = ct.get_map_width()
-        map_h = ct.get_map_height()
-        nxt = self._astar_harness(pos.x, pos.y, tx, ty,
-                                  self.terrain_map, self.entity_map,
-                                  map_w, map_h, self.temp_entity_map)
-        if nxt is False:
-            return  # A* still computing across rounds, wait
-        if nxt is not None:
-            move_pos = Position(nxt[0], nxt[1])
-            move_dir = pos.direction_to(move_pos)
-            if ct.can_build_road(move_pos):
-                ct.build_road(move_pos)
-            if ct.can_move(move_dir):
-                ct.move(move_dir)
-        else:
-            # Fallback: walk directly toward target
-            target_pos = Position(tx, ty)
-            move_dir = pos.direction_to(target_pos)
-            if move_dir != Direction.CENTRE:
-                adj = pos.add(move_dir)
-                if ct.can_build_road(adj):
-                    ct.build_road(adj)
-                if ct.can_move(move_dir):
-                    ct.move(move_dir)
+        """Walk toward (tx, ty) via shared `walk_toward`: clears visited tiles
+        and falls back to a direct one-step walk when A* fails."""
+        self.walk_toward(ct, tx, ty,
+                         clear_visited=True,
+                         direct_walk_fallback=True,
+                         is_defender=True)
 
     def _find_closest_enemy(self, ct: Controller) -> Optional[tuple]:
         """Return (x, y) of the closest enemy unit in vision, or None."""

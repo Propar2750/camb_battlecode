@@ -238,36 +238,23 @@ class ScoutMixin:
     def _scout_move_toward(self, ct, pos, gx, gy, map_w, map_h):
         """Move toward (gx, gy) using A*."""
         self._debug_goal = (gx, gy)
-        px, py = pos.x, pos.y
 
-        nxt = self._astar_harness(px, py, gx, gy,
-                                  self.terrain_map, self.entity_map,
-                                  map_w, map_h, self.temp_entity_map)
-        if nxt is False:
-            return  # A* budget exhausted, wait
-        if nxt is not None:
-            move_pos = Position(nxt[0], nxt[1])
-            move_dir = pos.direction_to(move_pos)
+        if self.walk_toward(ct, gx, gy) is not None:
+            return
+        # A* truly failed — random walk to get unstuck
+        dirs = list(DIRECTIONS)
+        random.shuffle(dirs)
+        for d in dirs:
+            move_pos = pos.add(d)
+            if self.entity_map.get((move_pos.x, move_pos.y), 0) == E_MARKER:
+                continue
             road_ti, _ = ct.get_road_cost()
             if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
                 ct.build_road(move_pos)
-            if ct.can_move(move_dir):
-                ct.move(move_dir)
-        else:
-            # A* truly failed — random walk to get unstuck
-            dirs = list(DIRECTIONS)
-            random.shuffle(dirs)
-            for d in dirs:
-                move_pos = pos.add(d)
-                if self.entity_map.get((move_pos.x, move_pos.y), 0) == E_MARKER:
-                    continue
-                road_ti, _ = ct.get_road_cost()
-                if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
-                    ct.build_road(move_pos)
-                if ct.can_move(d):
-                    ct.move(d)
-                    self._intermediate_goal = None
-                    break
+            if ct.can_move(d):
+                ct.move(d)
+                self._intermediate_goal = None
+                break
 
     # ------------------------------------------------------------------ #
     # Return and report

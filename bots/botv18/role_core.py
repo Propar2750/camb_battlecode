@@ -64,6 +64,8 @@ Interactions:
 
 from __future__ import annotations
 
+import sys
+
 from typing import TYPE_CHECKING
 
 from cambc import Controller, EntityType, Position, ResourceType
@@ -188,6 +190,11 @@ class CoreMixin:
             desired = self._cp_count_total_resources(ct)
             if self.num_conveyor_patrol_spawned < desired:
                 self.spawn_queue.append(ROLE_CONVEYOR_PATROL)
+                print(
+                    f"[core r{ct.get_current_round()}] queue CONVEYOR_PATROL "
+                    f"(spawned={self.num_conveyor_patrol_spawned}, desired={desired})",
+                    file=sys.stderr,
+                )
                 return
 
         # Offensive defense, marker guard & defenders — on-demand when enemy detected near core
@@ -527,4 +534,10 @@ class CoreMixin:
                 self.num_conveyor_patrol_spawned += 1
                 if chosen_line is not None:
                     self._cp_bots_sent_per_line[chosen_line] = self._cp_bots_sent_per_line.get(chosen_line, 0) + 1
+                print(
+                    f"[core r{ct.get_current_round()}] spawn CONVEYOR_PATROL "
+                    f"at {(spawn_pos.x, spawn_pos.y)} line={chosen_line} "
+                    f"total_spawned={self.num_conveyor_patrol_spawned}",
+                    file=sys.stderr,
+                )
             self.spawn_queue.pop(0)

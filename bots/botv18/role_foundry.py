@@ -220,17 +220,7 @@ class FoundryBuilderMixin:
                 self._fb_target_dir = ct.get_direction(conv_bid)
             else:
                 cx, cy = self.core_pos.x, self.core_pos.y
-                nxt = self._astar_harness(pos.x, pos.y, cx, cy,
-                                          self.terrain_map, self.entity_map,
-                                          map_w, map_h, self.temp_entity_map)
-                if nxt and nxt is not False:
-                    move_pos = Position(nxt[0], nxt[1])
-                    move_dir = pos.direction_to(move_pos)
-                    road_ti, _ = ct.get_road_cost()
-                    if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
-                        ct.build_road(move_pos)
-                    if ct.can_move(move_dir):
-                        ct.move(move_dir)
+                self.walk_toward(ct, cx, cy)
                 return
 
         tx, ty = self._fb_target_pos
@@ -317,21 +307,8 @@ class FoundryBuilderMixin:
             return
 
         # --- Walk toward target conveyor (dist² > 2) ---
-        nxt = self._astar_harness(pos.x, pos.y, tx, ty,
-                                  self.terrain_map, self.entity_map,
-                                  map_w, map_h, self.temp_entity_map)
-        if nxt is False:
-            return
-        if nxt is None:
+        if self.walk_toward(ct, tx, ty) is None:
             self._fb_target_pos = None
-            return
-        move_pos = Position(nxt[0], nxt[1])
-        move_dir = pos.direction_to(move_pos)
-        road_ti, _ = ct.get_road_cost()
-        if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
-            ct.build_road(move_pos)
-        if ct.can_move(move_dir):
-            ct.move(move_dir)
 
     def _get_splitter_output_tiles(self):
         """Return the 3 output tile positions of the splitter at _fb_target_pos.
@@ -477,22 +454,9 @@ class FoundryBuilderMixin:
             return
 
         # --- Far (dist² > 2): A* navigate ---
-        nxt = self._astar_harness(pos.x, pos.y, fx, fy,
-                                  self.terrain_map, self.entity_map,
-                                  map_w, map_h, self.temp_entity_map)
-        if nxt is False:
-            return
-        if nxt is None:
+        if self.walk_toward(ct, fx, fy) is None:
             self._fb_foundry_target = None
             self._fb_stepped_off = False
-            return
-        move_pos = Position(nxt[0], nxt[1])
-        move_dir = pos.direction_to(move_pos)
-        road_ti, _ = ct.get_road_cost()
-        if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
-            ct.build_road(move_pos)
-        if ct.can_move(move_dir):
-            ct.move(move_dir)
 
     def _fb_trace_ax_chain(self, ct: Controller):
         """Directional BFS from the splitter tile to trace only the UPSTREAM
@@ -607,20 +571,7 @@ class FoundryBuilderMixin:
             return
 
         # Walk toward core
-        nxt = self._astar_harness(pos.x, pos.y, cx, cy,
-                                  self.terrain_map, self.entity_map,
-                                  map_w, map_h, self.temp_entity_map)
-        if nxt is False:
-            return  # A* still computing across rounds, wait
-        if nxt is not None:
-            move_pos = Position(nxt[0], nxt[1])
-            move_dir = pos.direction_to(move_pos)
-            road_ti, _ = ct.get_road_cost()
-            if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
-                ct.build_road(move_pos)
-            if ct.can_move(move_dir):
-                ct.move(move_dir)
-        else:
+        if self.walk_toward(ct, cx, cy) is None:
             dirs = list(DIRECTIONS)
             random.shuffle(dirs)
             for d in dirs:

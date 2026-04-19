@@ -296,8 +296,8 @@ class ConveyorPatrolMixin:
         return best
 
     def _cp_walk_to(self, ct: Controller, tx: int, ty: int) -> None:
-        """A* walk to (tx, ty). Delegates to DefenderMixin._defender_walk_toward."""
-        self._defender_walk_toward(ct, tx, ty)
+        """A* walk to (tx, ty) via shared `walk_toward`."""
+        self.walk_toward(ct, tx, ty, clear_visited=True)
 
     def _cp_find_damaged(self, ct: Controller):
         """Closest damaged friendly building/unit in vision, or None.

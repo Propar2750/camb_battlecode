@@ -232,11 +232,15 @@ _DELTAS = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
 
 _IMPASSABLE_TERRAIN = frozenset((T_WALL,))
 
+# Barriers are intentionally OMITTED here: A* treats them as passable so the
+# planned path can run through a barrier tile; the NavigationMixin movement
+# helper (`_try_move_step`) is responsible for breaking a barrier sitting on
+# the next step instead of moving onto it.
 _IMPASSABLE_ENTITIES = frozenset((
-    E_BARRIER, E_HARVESTER, E_FOUNDRY, E_MARKER,
+    E_HARVESTER, E_FOUNDRY, E_MARKER,
     E_BUILDER_BOT, E_BUILDER_BOT + ENEMY_OFFSET,
     E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER,
-    E_BARRIER + ENEMY_OFFSET, E_HARVESTER + ENEMY_OFFSET,
+    E_HARVESTER + ENEMY_OFFSET, E_BARRIER+ENEMY_OFFSET,
     E_FOUNDRY + ENEMY_OFFSET, E_CORE + ENEMY_OFFSET,
     E_GUNNER + ENEMY_OFFSET, E_SENTINEL + ENEMY_OFFSET,
     E_BREACH + ENEMY_OFFSET, E_LAUNCHER + ENEMY_OFFSET,

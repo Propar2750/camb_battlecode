@@ -376,19 +376,25 @@ class HarvesterMixin:
                     if ct.can_fire(ore_pos):
                         ct.fire(ore_pos)
                     return
-                # Destroy friendly road or barrier on ore so we can build harvester
-                # Don't destroy conveyors/bridges — they may be active chains
-                if ent == E_ROAD or ent == E_BARRIER:
-                    if ct.can_destroy(ore_pos):
-                        ct.destroy(ore_pos)
                 # Skip building Ti harvester if axionite is nearby (ax priority).
                 if self._axionite_nearby(ct, ore_x, ore_y):
                     self.role = ROLE_AX_CONVEYOR
                     self._goal_is_ore = False
                     self._recalc_goal = True
                     return
-                harv_ti, _ = ct.get_harvester_cost()
-                if self._check_ti_reserve(ct, harv_ti) and ct.can_build_harvester(ore_pos):
+                harv_ti, harv_ax = ct.get_harvester_cost()
+                ti, ax = ct.get_global_resources()
+                can_afford = (ti >= harv_ti and ax >= harv_ax
+                              and self._check_ti_reserve(ct, harv_ti))
+                # Destroy friendly road or barrier on ore so we can build harvester,
+                # but only if we can afford the build this turn (same-turn destroy+build).
+                # Don't destroy conveyors/bridges — they may be active chains.
+                if ent == E_ROAD or ent == E_BARRIER:
+                    if not can_afford:
+                        return
+                    if ct.can_destroy(ore_pos):
+                        ct.destroy(ore_pos)
+                if can_afford and ct.can_build_harvester(ore_pos):
                     ct.build_harvester(ore_pos)
                     self._conveyor_mode = True
                     self._harvester_pos = (ore_x, ore_y)
@@ -440,6 +446,13 @@ class HarvesterMixin:
             if not self._goal_is_ore:
                 self.init_dir = self._least_explored_dir(ct)
             self._recalc_goal = True
+            return
+
+        # Friendly barrier on next step → break it before proceeding.
+        if self.entity_map.get((nxt[0], nxt[1]), E_NONE) == E_BARRIER:
+            bpos = Position(nxt[0], nxt[1])
+            if ct.can_destroy(bpos):
+                ct.destroy(bpos)
             return
 
         move_pos = Position(nxt[0], nxt[1])
@@ -761,23 +774,10 @@ class HarvesterMixin:
             self._conv_start_tile = None
             self._harvester_pos = None
             return False
-        nxt = self._astar_harness(px, py, sx, sy,
-                                  self.terrain_map, self.entity_map,
-                                  map_w, map_h, self.temp_entity_map)
-        if nxt is False:
-            return True  # A* still computing
-        if nxt is None:
+        if self.walk_toward(ct, sx, sy, reserve_discount=0.5) is None:
             # Can't reach start tile — fall back to normal conveyor from here
             self._conv_start_tile = None
             self._harvester_pos = None
-            return True
-        move_pos = Position(nxt[0], nxt[1])
-        move_dir = pos.direction_to(move_pos)
-        road_ti, _ = ct.get_road_cost()
-        if self._check_ti_reserve(ct, road_ti, discount=0.5) and ct.can_build_road(move_pos):
-            ct.build_road(move_pos)
-        if ct.can_move(move_dir):
-            ct.move(move_dir)
         return True
 
     def _conv_plan_from_harvester(self, ct, px, py, map_w, map_h, cx, cy, *,
@@ -908,28 +908,14 @@ class HarvesterMixin:
                 self._walk_stuck_pos = (px, py)
                 self._walk_stuck_count = 0
 
-            nxt = self._astar_harness(px, py, wx, wy,
-                                      self.terrain_map, self.entity_map,
-                                      map_w, map_h, self.temp_entity_map,
-                                      strict_goal=True)
-            if nxt is False:
-                return True  # A* still computing
-            if nxt is None or self._walk_stuck_count >= 8:
+            result = self.walk_toward(ct, wx, wy, strict_goal=True, reserve_discount=0.5)
+            if result is None or self._walk_stuck_count >= 8:
                 # Walk failed — begin retreat to the bridge we just built.
                 self._walk_phase = "retreat"
                 self._walk_waypoint = None
                 self._walk_stuck_pos = None
                 self._walk_stuck_count = 0
                 self._invalidate_path_cache()
-                return True
-            # tuple — build road + move toward waypoint
-            move_pos = Position(nxt[0], nxt[1])
-            move_dir = pos.direction_to(move_pos)
-            road_ti, _ = ct.get_road_cost()
-            if self._check_ti_reserve(ct, road_ti, discount=0.5) and ct.can_build_road(move_pos):
-                ct.build_road(move_pos)
-            if ct.can_move(move_dir):
-                ct.move(move_dir)
             return True
 
         # --- Phase "retreat": walking back to bridge tile ---
@@ -955,23 +941,9 @@ class HarvesterMixin:
                 self._reset_conveyor_state()
                 return True
 
-            nxt = self._astar_harness(px, py, bx, by,
-                                      self.terrain_map, self.entity_map,
-                                      map_w, map_h, self.temp_entity_map,
-                                      strict_goal=True)
-            if nxt is False:
-                return True
-            if nxt is None:
+            if self.walk_toward(ct, bx, by, strict_goal=True, reserve_discount=0.5) is None:
                 # Fallback-of-fallback: give up on the sentinel, clean chain state.
                 self._reset_conveyor_state()
-                return True
-            move_pos = Position(nxt[0], nxt[1])
-            move_dir = pos.direction_to(move_pos)
-            road_ti, _ = ct.get_road_cost()
-            if self._check_ti_reserve(ct, road_ti, discount=0.5) and ct.can_build_road(move_pos):
-                ct.build_road(move_pos)
-            if ct.can_move(move_dir):
-                ct.move(move_dir)
             return True
 
         # --- Phase "destroy": destroy the bridge ---
@@ -1036,18 +1008,7 @@ class HarvesterMixin:
         # Check adjacency (action radius² ≤ 2)
         dist_sq = (pos.x - step_x) ** 2 + (pos.y - step_y) ** 2
         if dist_sq > 2:
-            nxt = self._astar_harness(pos.x, pos.y, step_x, step_y,
-                                      self.terrain_map, self.entity_map,
-                                      map_w, map_h, self.temp_entity_map)
-            if nxt and nxt is not False:
-                move_pos = Position(nxt[0], nxt[1])
-                move_dir = pos.direction_to(move_pos)
-                road_ti, _ = ct.get_road_cost()
-                if self._check_ti_reserve(ct, road_ti, discount=0.5) and ct.can_build_road(move_pos):
-                    ct.build_road(move_pos)
-                if ct.can_move(move_dir):
-                    ct.move(move_dir)
-            elif nxt is None:
+            if self.walk_toward(ct, step_x, step_y, reserve_discount=0.5) is None:
                 self._invalidate_path_cache()
             return
 
@@ -1098,18 +1059,7 @@ class HarvesterMixin:
         # Check adjacency to bridge position
         dist_sq = (pos.x - bridge_x) ** 2 + (pos.y - bridge_y) ** 2
         if dist_sq > 2:
-            nxt = self._astar_harness(pos.x, pos.y, bridge_x, bridge_y,
-                                      self.terrain_map, self.entity_map,
-                                      map_w, map_h, self.temp_entity_map)
-            if nxt and nxt is not False:
-                move_pos = Position(nxt[0], nxt[1])
-                move_dir = pos.direction_to(move_pos)
-                road_ti, _ = ct.get_road_cost()
-                if self._check_ti_reserve(ct, road_ti, discount=0.5) and ct.can_build_road(move_pos):
-                    ct.build_road(move_pos)
-                if ct.can_move(move_dir):
-                    ct.move(move_dir)
-            elif nxt is None:
+            if self.walk_toward(ct, bridge_x, bridge_y, reserve_discount=0.5) is None:
                 self._invalidate_path_cache()
             return
 

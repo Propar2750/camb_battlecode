@@ -187,18 +187,7 @@ class MarkerGuardMixin:
                         return
                     else:
                         # Walk toward target
-                        map_w = ct.get_map_width()
-                        map_h = ct.get_map_height()
-                        nxt = self._astar_harness(pos.x, pos.y, tx, ty,
-                                                  self.terrain_map, self.entity_map,
-                                                  map_w, map_h, self.temp_entity_map)
-                        if nxt and nxt is not False:
-                            move_pos = Position(nxt[0], nxt[1])
-                            move_dir = pos.direction_to(move_pos)
-                            if ct.can_build_road(move_pos):
-                                ct.build_road(move_pos)
-                            if ct.can_move(move_dir):
-                                ct.move(move_dir)
+                        self.walk_toward(ct, tx, ty)
                         return
                 else:
                     # Target out of vision — give up
@@ -290,15 +279,4 @@ class MarkerGuardMixin:
                     ct.heal(target_pos)
                 return
 
-        map_w = ct.get_map_width()
-        map_h = ct.get_map_height()
-        nxt = self._astar_harness(pos.x, pos.y, bx, by,
-                                  self.terrain_map, self.entity_map,
-                                  map_w, map_h, self.temp_entity_map)
-        if nxt and nxt is not False:
-            move_pos = Position(nxt[0], nxt[1])
-            move_dir = pos.direction_to(move_pos)
-            if ct.can_build_road(move_pos):
-                ct.build_road(move_pos)
-            if ct.can_move(move_dir):
-                ct.move(move_dir)
+        self.walk_toward(ct, bx, by)

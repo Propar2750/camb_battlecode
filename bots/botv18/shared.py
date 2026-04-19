@@ -63,7 +63,7 @@ from __future__ import annotations
 import random
 from typing import TYPE_CHECKING
 
-from cambc import Controller, Position
+from cambc import Controller, Direction, Position
 
 from pathfinding import dbg
 from constants import (
@@ -445,8 +445,10 @@ class SharedBotMixin:
         if ent == _ENEMY_MARKER:
             ent = E_NONE
 
-        # 3a: friendly building → destroy then build
+        # 3a: friendly building → destroy then build (same turn, only if affordable)
         if E_NONE < ent < ENEMY_OFFSET:
+            if not _can_afford():
+                return False  # don't destroy unless we can afford the build
             if ct.can_destroy(target_pos):
                 ct.destroy(target_pos)
             if _try_build():
@@ -462,12 +464,67 @@ class SharedBotMixin:
 
         # 3c: enemy impassable → can't walk on, can't fire from adjacent
         if ent >= ENEMY_OFFSET:
+            self.unreachable_tiles.add((tx, ty))
             return None  # unreachable, caller should retarget
 
         # 3d: empty tile → build
         if _try_build():
             return True
         return False  # waiting for funds / cooldown
+
+    def walk_toward(self, ct: Controller, tx: int, ty: int, *,
+                    target_is_e_core: bool = False,
+                    clear_visited: bool = False,
+                    direct_walk_fallback: bool = False,
+                    is_defender: bool = False,
+                    strict_goal: bool = False,
+                    reserve_discount: float = 0.0):
+        """Shared movement API: one A* step toward (tx, ty).
+
+        Returns the `_try_move_step` tri-state:
+            True  — moved this round
+            False — waiting (A* computing, barrier broken, cooldown, Ti short)
+            None  — A* failed and no fallback consumed it
+
+        Options:
+            target_is_e_core: pass through to `_astar_harness`; (tx, ty)
+                ignored in favour of the enemy-core staging ring.
+            clear_visited: clear `self._visited_tiles` first (defenders /
+                patrol bots don't explore — visited rejection hurts them).
+            direct_walk_fallback: on A* `None`, try a one-step direct walk
+                toward (tx, ty) before giving up.
+            is_defender: reserved for future reserve bypass; currently unused
+                at this level (emergency builds bypass reserve inside
+                `_execute_build`).
+        """
+        if clear_visited:
+            self._visited_tiles.clear()
+
+        pos = ct.get_position()
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        nxt = self._astar_harness(pos.x, pos.y, tx, ty,
+                                  self.terrain_map, self.entity_map,
+                                  map_w, map_h, self.temp_entity_map,
+                                  strict_goal=strict_goal,
+                                  target_is_e_core=target_is_e_core)
+        result = self._try_move_step(ct, nxt, reserve_discount=reserve_discount)
+        if result is not None or not direct_walk_fallback:
+            return result
+
+        # --- Fallback: step one tile directly toward (tx, ty) ---
+        target_pos = Position(tx, ty)
+        move_dir = pos.direction_to(target_pos)
+        if move_dir == Direction.CENTRE:
+            return None
+        adj = pos.add(move_dir)
+        road_ti, _ = ct.get_road_cost()
+        if self._check_ti_reserve(ct, road_ti, discount=reserve_discount) and ct.can_build_road(adj):
+            ct.build_road(adj)
+        if ct.can_move(move_dir):
+            ct.move(move_dir)
+            return True
+        return False
 
     def _find_damaged_friendly_buildings(self, ct: Controller):
         """Scan vision for friendly buildings with HP below max.

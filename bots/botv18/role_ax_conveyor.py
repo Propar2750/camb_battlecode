@@ -312,13 +312,8 @@ class AxConveyorMixin:
         if px == goal_x and py == goal_y:
             return
 
-        nxt = self._astar_harness(px, py, goal_x, goal_y,
-                                  self.terrain_map, self.entity_map,
-                                  map_w, map_h, self.temp_entity_map,
-                                  strict_goal=True)
-        if nxt is False:
-            return
-        if nxt is None:
+        result = self.walk_toward(ct, goal_x, goal_y, strict_goal=True)
+        if result is None:
             # Bot is standing on the target tile itself — step off to a
             # cardinal neighbour so the build can proceed next tick.
             if px == ore_x and py == ore_y:
@@ -337,15 +332,6 @@ class AxConveyorMixin:
             print(f"[AXC] R{ct.get_current_round()} approach_ore({ore_pos}): A* unreachable -> abandon pair")
             self.unreachable_tiles.add((ore_x, ore_y))
             self._axc_reset_selection()
-            return
-
-        move_pos = Position(nxt[0], nxt[1])
-        move_dir = pos.direction_to(move_pos)
-        road_ti, _ = ct.get_road_cost()
-        if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
-            ct.build_road(move_pos)
-        if ct.can_move(move_dir):
-            ct.move(move_dir)
 
     # ------------------------------------------------------------------
     # Phase 2: build harvester on Ti ore
@@ -579,33 +565,20 @@ class AxConveyorMixin:
             self.update_goal_check(ct)
             return
 
-        nxt = self._astar_harness(pos.x, pos.y, goal_x, goal_y,
-                                  self.terrain_map, self.entity_map,
-                                  map_w, map_h, self.temp_entity_map)
-        if nxt is False:
-            return
-        if nxt is None:
+        self.update_goal_check(ct)
+        result = self.walk_toward(ct, goal_x, goal_y)
+        if result is None:
             self.unreachable_tiles.add(self.goal)
             self.init_dir = self._axc_least_explored_dir_boxed(ct)
             self._recalc_goal = True
             return
-
-        move_pos = Position(nxt[0], nxt[1])
-        move_dir = pos.direction_to(move_pos)
-        self.update_goal_check(ct)
-
-        road_ti, _ = ct.get_road_cost()
-        if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
-            ct.build_road(move_pos)
-        elif not ct.can_move(move_dir):
+        if result is False:
+            # Didn't move this turn — if funds were the cause, unwind stuck_count.
             ti, _ax = ct.get_global_resources()
             road_ti, road_ax = ct.get_road_cost()
             if ti < road_ti or _ax < road_ax:
                 if self._stuck_count > 0:
                     self._stuck_count -= 1
-            return
-        if ct.can_move(move_dir):
-            ct.move(move_dir)
 
     def _axc_ax_guard_tiles(self, map_w, map_h):
         """Cardinal neighbours of the planned Ax harvester tile (_axc_ax_pos).

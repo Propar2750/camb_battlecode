@@ -453,26 +453,11 @@ class AttackFollowerMixin:
             None  — A* truly failed (unreachable); caller should retarget
         """
         self._debug_goal = (gx, gy)
-        pos = ct.get_position()
-        px, py = pos.x, pos.y
-        map_w = ct.get_map_width()
-        map_h = ct.get_map_height()
-
-        nxt = self._astar_harness(px, py, gx, gy,
-                                  self.terrain_map, self.entity_map,
-                                  map_w, map_h, self.temp_entity_map)
-        if nxt is False:
-            return False
-        if nxt is None:
+        result = self.walk_toward(ct, gx, gy)
+        if result is None:
             return None
-        nx, ny = nxt
-        move_pos = Position(nx, ny)
-        move_dir = pos.direction_to(move_pos)
-        # Build road so we can move immediately
-        if ct.can_build_road(move_pos):
-            ct.build_road(move_pos)
-        if ct.can_move(move_dir):
-            ct.move(move_dir)
+        # walk_toward returns True on move, False on wait; caller uses
+        # "did we attempt a step" semantics, so treat False (waiting) as True.
         return True
 
     # ------------------------------------------------------------------

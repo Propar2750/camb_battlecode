@@ -295,6 +295,13 @@ class HarvesterAxMixin:
             self._recalc_goal = True
             return
 
+        # Friendly barrier on next step → break it before proceeding.
+        if self.entity_map.get((nxt[0], nxt[1]), E_NONE) == E_BARRIER:
+            bpos = Position(nxt[0], nxt[1])
+            if ct.can_destroy(bpos):
+                ct.destroy(bpos)
+            return
+
         move_pos = Position(nxt[0], nxt[1])
         move_dir = pos.direction_to(move_pos)
         self.update_goal_check(ct)

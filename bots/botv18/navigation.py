@@ -57,9 +57,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from cambc import Controller, Position
+
 from constants import (_DELTAS, _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
                        INTERMEDIATE_TRIGGER_DIST_SQ, INTERMEDIATE_ARRIVAL_DIST_SQ,
-                       INTERMEDIATE_STEP_TILES)
+                       INTERMEDIATE_STEP_TILES,
+                       E_NONE, E_BARRIER, ENEMY_OFFSET)
 from pathfinding import astar
 
 if TYPE_CHECKING:
@@ -253,3 +256,49 @@ class NavigationMixin:
         result = astar(sx, sy, target_x, target_y, terrain_map, entity_map,
                        map_w, map_h, temp_entity_map)
         return self._handle_astar_result(result, sx, sy, target_x, target_y)
+
+    def _try_move_step(self, ct: Controller, nxt, reserve_discount: float = 0.0):
+        """Consume an `_astar_harness` return value and execute one step.
+
+        If the next tile holds a friendly barrier, destroy it first and wait;
+        if it holds an enemy barrier (impassable and unattackable from
+        adjacent), mark unreachable so A* replans.
+
+        Returns:
+            True   — movement happened this round
+            False  — waiting: A* still computing, barrier being broken,
+                     cooldown, missing Ti for road/destroy, or transient block
+            None   — A* truly failed (caller runs its own fallback) or the
+                     next step is an enemy barrier we cannot break
+        """
+        if nxt is False:
+            return False
+        if nxt is None:
+            return None
+
+        nx, ny = nxt
+        pos = ct.get_position()
+        target = Position(nx, ny)
+        ent = self.entity_map.get((nx, ny), E_NONE)
+
+        # Next tile is a barrier — break it instead of moving.
+        if ent == E_BARRIER:
+            if ct.can_destroy(target):
+                ct.destroy(target)
+            return False  # retry next round after cooldown / more Ti
+        if ent == E_BARRIER + ENEMY_OFFSET:
+            # Enemy barrier: builder bots can't attack impassable enemy
+            # buildings from an adjacent tile, and can't stand on them. Give up
+            # on this path so A* routes around next time.
+            self.unreachable_tiles.add((nx, ny))
+            return None
+
+        # Normal tile — build a road in-place if affordable, then move.
+        move_dir = pos.direction_to(target)
+        road_ti, _ = ct.get_road_cost()
+        if self._check_ti_reserve(ct, road_ti, discount=reserve_discount) and ct.can_build_road(target):
+            ct.build_road(target)
+        if ct.can_move(move_dir):
+            ct.move(move_dir)
+            return True
+        return False

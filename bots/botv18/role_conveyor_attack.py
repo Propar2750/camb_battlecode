@@ -65,7 +65,7 @@ from constants import (
     DIRECTIONS,
     EDGE_CONVEYOR, EDGE_BRIDGE,
     T_UNKNOWN, T_WALL,
-    E_NONE, E_CORE, E_CONVEYOR, E_BRIDGE, E_MARKER,
+    E_NONE, E_CORE, E_CONVEYOR, E_BRIDGE, E_MARKER, E_BARRIER,
     ENEMY_OFFSET,
     CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES,
     CONV_ATTACK_STOP_DIST_SQ,
@@ -406,6 +406,12 @@ class ConveyorAttackMixin:
                 self._ca_idle_turns = 0
                 self._ca_turret_target = None
                 return False
+            # Friendly barrier on next step → break it before proceeding.
+            if self.entity_map.get((nxt[0], nxt[1]), E_NONE) == E_BARRIER:
+                bpos = Position(nxt[0], nxt[1])
+                if ct.can_destroy(bpos):
+                    ct.destroy(bpos)
+                return True
             move_pos = Position(nxt[0], nxt[1])
             move_dir = pos.direction_to(move_pos)
             if ct.can_build_road(move_pos):
@@ -427,6 +433,12 @@ class ConveyorAttackMixin:
                 self._ca_idle_turns = 0
                 self._ca_turret_target = None
                 return False
+            # Friendly barrier on next step → break it before proceeding.
+            if self.entity_map.get((nxt[0], nxt[1]), E_NONE) == E_BARRIER:
+                bpos = Position(nxt[0], nxt[1])
+                if ct.can_destroy(bpos):
+                    ct.destroy(bpos)
+                return True
             move_pos = Position(nxt[0], nxt[1])
             move_dir = pos.direction_to(move_pos)
             if ct.can_build_road(move_pos):
