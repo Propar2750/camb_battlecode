@@ -197,6 +197,7 @@ class Player(
         self._axc_ti_chain_tiles = set()  # cumulative Ti-chain tiles across all pairs; forbidden as merge targets during chain_back
         self._axc_conveyors_completed = 0  # count of chain_back conveyors completed; switches to ax_attack once >1
         self._axc_explore_radius = AXC_EXPLORE_INITIAL_RADIUS  # Chebyshev box half-width around core; set to map size after first chain_back
+        self._axc_chain_ax_guard = set()  # tiles added to forbidden_tiles during Ti chain to keep it away from the planned Ax harvester
 
         # --- Attack follower state ---
         self._afol_phase = 1               # 1 = detect leader, 2 = follow leader, 3 = attack

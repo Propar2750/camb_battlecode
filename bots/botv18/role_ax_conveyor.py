@@ -51,6 +51,7 @@ class AxConveyorMixin:
     forbidden_tiles: set
     unreachable_tiles: set
     _axc_ti_chain_tiles: set
+    _axc_chain_ax_guard: set
     _axc_conveyors_completed: int
     _my_chain_tiles: set
     _my_bridge_tiles: set
@@ -189,6 +190,13 @@ class AxConveyorMixin:
             return
 
         if phase == "chain":
+            # Ban cardinal neighbours of the planned Ax harvester tile so the
+            # Ti chain does not route next to the future Ax harvester (which
+            # would feed raw axionite into the Ti stream).
+            if not self._axc_chain_ax_guard:
+                extras = self._axc_ax_guard_tiles(ct.get_map_width(), ct.get_map_height())
+                self._axc_chain_ax_guard = extras - self.forbidden_tiles
+                self.forbidden_tiles |= self._axc_chain_ax_guard
             # Snapshot Ti chain tiles each round — _run_conveyor_build may call
             # _reset_conveyor_state() (which clears _my_chain_tiles) before we
             # return, so the post-call union would see an empty set.
@@ -196,6 +204,8 @@ class AxConveyorMixin:
             self._axc_run_conveyor_to_foundry(ct)
             self._axc_ti_chain_tiles |= self._my_chain_tiles | self._my_bridge_tiles
             if not self._conveyor_mode and self._axc_phase == "chain":
+                self.forbidden_tiles -= self._axc_chain_ax_guard
+                self._axc_chain_ax_guard = set()
                 self._axc_phase = "approach_ax"
                 print(f"[AXC] R{ct.get_current_round()} chain->approach_ax (ti chain complete, ti_chain_tiles={len(self._axc_ti_chain_tiles)})")
             return
@@ -597,8 +607,25 @@ class AxConveyorMixin:
         if ct.can_move(move_dir):
             ct.move(move_dir)
 
+    def _axc_ax_guard_tiles(self, map_w, map_h):
+        """Cardinal neighbours of the planned Ax harvester tile (_axc_ax_pos).
+        Used to keep the Ti chain from routing next to the future Ax harvester
+        (which would push raw axionite into any adjacent conveyor)."""
+        tiles = set()
+        if self._axc_ax_pos is None:
+            return tiles
+        ax_x, ax_y = self._axc_ax_pos
+        for ddx, ddy in _CARDINAL_DELTAS:
+            nx, ny = ax_x + ddx, ax_y + ddy
+            if 0 <= nx < map_w and 0 <= ny < map_h:
+                tiles.add((nx, ny))
+        return tiles
+
     def _axc_reset_selection(self):
         """Drop the current Ti/Ax/foundry selection and return to select phase."""
+        if self._axc_chain_ax_guard:
+            self.forbidden_tiles -= self._axc_chain_ax_guard
+            self._axc_chain_ax_guard = set()
         self._axc_ti_pos = None
         self._axc_ax_pos = None
         self._axc_foundry_pos = None
