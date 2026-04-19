@@ -186,7 +186,7 @@ class AttackFollowerMixin:
                     if (ct.get_entity_type(bid) == EntityType.MARKER
                             and ct.get_team(bid) == my_team):
                         value = ct.get_marker_value(bid)
-                        role = value & 0b1111
+                        role = value & 0b11111
                         if role != ROLE_ATTACKER:
                             # Bulletin changed — abort leader detection
                             self._afol_leader_spawning = False
@@ -225,7 +225,7 @@ class AttackFollowerMixin:
                 if (ct.get_entity_type(bid) == EntityType.MARKER
                         and ct.get_team(bid) == my_team):
                     value = ct.get_marker_value(bid)
-                    role = value & 0b1111
+                    role = value & 0b11111
                     if role == ROLE_ATTACKER:
                         self._afol_leader_spawning = True
                         # Snapshot known bots BEFORE adding current vision —

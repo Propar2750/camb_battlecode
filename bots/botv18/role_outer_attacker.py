@@ -117,7 +117,7 @@ class OuterAttackerMixin:
                     if (ct.get_entity_type(bid) == EntityType.MARKER
                             and ct.get_team(bid) == my_team):
                         value = ct.get_marker_value(bid)
-                        role = value & 0b1111
+                        role = value & 0b11111
                         if role != ROLE_ATTACKER:
                             self._oatk_leader_spawning = False
                             self._oatk_known_bots |= all_visible
@@ -140,7 +140,7 @@ class OuterAttackerMixin:
                 if (ct.get_entity_type(bid) == EntityType.MARKER
                         and ct.get_team(bid) == my_team):
                     value = ct.get_marker_value(bid)
-                    role = value & 0b1111
+                    role = value & 0b11111
                     if role == ROLE_ATTACKER:
                         self._oatk_leader_spawning = True
                         print("OUTER_ATK: bulletin shows ATTACKER, leader spawning next round", file=sys.stderr)

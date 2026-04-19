@@ -85,7 +85,10 @@ from constants import (
     MAX_ATTACK_AMBUSH, MAX_ATTACK_SUPPORT, MAX_ATTACK_OUTER, MAX_ATTACK_FOLLOWERS,
     MAX_ORE_BLOCKERS, ORE_BLOCKER_SPAWN_AFTER,
     MAX_AX_CONVEYOR, AX_CONVEYOR_TI_THRESHOLD, AX_CONVEYOR_ROUND_THRESHOLD,
+    MAX_CONVEYOR_PATROL, CONVEYOR_PATROL_TI_THRESHOLD, CONVEYOR_PATROL_ROUND_THRESHOLD,
+    ROLE_CONVEYOR_PATROL,
     RESERVE_MULTIPLIER, RESERVE_ROUND_THRESHOLD,
+    BULLETIN_SYM_SHIFT, BULLETIN_SYM_MASK,
 )
 from bulletin import _pick_bulletin_tile
 
@@ -127,6 +130,7 @@ class CoreMixin:
     num_attack_support_spawned: int
     num_ore_blockers_spawned: int
     num_ax_conveyor_spawned: int
+    num_conveyor_patrol_spawned: int
     _marker_guard_spawned: bool
     _raw_ax_detected: bool
     _wait_turns: int
@@ -173,6 +177,13 @@ class CoreMixin:
         # If Ti is short, this check just fails and re-runs next round until it passes.
         if self.num_ax_conveyor_spawned < MAX_AX_CONVEYOR and ti > AX_CONVEYOR_TI_THRESHOLD * scale and current_round > AX_CONVEYOR_ROUND_THRESHOLD:
             self.spawn_queue.append(ROLE_AX_CONVEYOR)
+            return
+
+        # Conveyor patrol — Ti + round gated. Feature-flagged off (MAX=0).
+        if (self.num_conveyor_patrol_spawned < MAX_CONVEYOR_PATROL
+                and ti > CONVEYOR_PATROL_TI_THRESHOLD * scale
+                and current_round > CONVEYOR_PATROL_ROUND_THRESHOLD):
+            self.spawn_queue.append(ROLE_CONVEYOR_PATROL)
             return
 
         # Offensive defense, marker guard & defenders — on-demand when enemy detected near core
@@ -305,14 +316,14 @@ class CoreMixin:
         Round N  : place marker + spawn bot.
         Round N+1: skip (let the bot read its marker).
         Round N+2: place next marker + spawn next bot.
-        Bulletin encoding: (symmetry << 4) | role."""
+        Bulletin encoding: (symmetry << 5) | role."""
         # Check bulletin for scout report (role bits = 0, symmetry bits set)
         bid = ct.get_tile_building_id(self.bulletin_tile)
         if bid is not None:
             if (ct.get_entity_type(bid) == EntityType.MARKER
                     and ct.get_team(bid) == ct.get_team()):
                 val = ct.get_marker_value(bid)
-                sym = (val >> 4) & 0b11
+                sym = (val >> BULLETIN_SYM_SHIFT) & BULLETIN_SYM_MASK
                 if sym != 0:
                     self._bulletin_has_symmetry = True
                     if self._known_symmetry == 0:
@@ -357,7 +368,7 @@ class CoreMixin:
             return
 
         role = self.spawn_queue[0]
-        marker_value = (self._known_symmetry << 4) | role
+        marker_value = (self._known_symmetry << BULLETIN_SYM_SHIFT) | role
 
         # Offensive defense & defenders spawn toward enemy; guard spawns toward bulletin tile
         if role in (ROLE_OFFENSIVE_DEFENSE, ROLE_DEFENDER) and self._detected_enemy_pos is not None:
@@ -422,4 +433,6 @@ class CoreMixin:
                 self.num_ore_blockers_spawned += 1
             elif role == ROLE_AX_CONVEYOR:
                 self.num_ax_conveyor_spawned += 1
+            elif role == ROLE_CONVEYOR_PATROL:
+                self.num_conveyor_patrol_spawned += 1
             self.spawn_queue.pop(0)

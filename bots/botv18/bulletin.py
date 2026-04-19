@@ -26,9 +26,9 @@ Public API:
                                   bits intact) so future spawns learn it too.
 
 Encoding (repeated here because it's load-bearing):
-    value = (symmetry << 4) | role
-    bits 0-3: role code 1-15 (VALID_ROLES) or 0 for scout symmetry report
-    bits 4-5: symmetry 0=unknown, 1=SYM_ROTATION, 2=SYM_VERTICAL, 3=SYM_HORIZONTAL
+    value = (symmetry << 5) | role
+    bits 0-4: role code 1-31 (VALID_ROLES) or 0 for scout symmetry report
+    bits 5-6: symmetry 0=unknown, 1=SYM_ROTATION, 2=SYM_VERTICAL, 3=SYM_HORIZONTAL
 
 State touched: self.bulletin_tile (set once in _init_bot), self.role,
     self.known_symmetry, self.enemy_core_pos (set via _ensure_enemy_core from
@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING
 
 from cambc import Controller, EntityType, Environment, Position
 
-from constants import VALID_ROLES, ROLE_HARVESTER
+from constants import VALID_ROLES, ROLE_HARVESTER, BULLETIN_ROLE_MASK, BULLETIN_SYM_SHIFT, BULLETIN_SYM_MASK
 
 if TYPE_CHECKING:
     from typing import Optional
@@ -144,7 +144,7 @@ class BulletinMixin:
 
     def _read_bulletin(self, ct: Controller):
         """Read the bulletin-board marker to learn role and symmetry.
-        Encoding: (symmetry << 4) | role.  Bits 0-3 = role, bits 4-5 = symmetry."""
+        Encoding: (symmetry << 5) | role.  Bits 0-4 = role, bits 5-6 = symmetry."""
         import sys
         rnd = ct.get_current_round()
         if self.bulletin_tile is None:
@@ -171,8 +171,8 @@ class BulletinMixin:
             self.role = ROLE_HARVESTER
             return
         value = ct.get_marker_value(bid)
-        role = value & 0b1111
-        sym = (value >> 4) & 0b11
+        role = value & BULLETIN_ROLE_MASK
+        sym = (value >> BULLETIN_SYM_SHIFT) & BULLETIN_SYM_MASK
         #print(f"BULLETIN [R{rnd}] READ: value={value} role={role} sym={sym}", file=sys.stderr)
         if sym != 0:
             self.known_symmetry = sym
@@ -197,7 +197,7 @@ class BulletinMixin:
         if ct.get_entity_type(bid) != EntityType.MARKER or ct.get_team(bid) != ct.get_team():
             return
         value = ct.get_marker_value(bid)
-        sym = (value >> 4) & 0b11
+        sym = (value >> BULLETIN_SYM_SHIFT) & BULLETIN_SYM_MASK
         if sym != 0:
             self.known_symmetry = sym
             self._ensure_enemy_core(ct)
@@ -214,8 +214,8 @@ class BulletinMixin:
         if ct.get_entity_type(bid) != EntityType.MARKER or ct.get_team(bid) != ct.get_team():
             return
         value = ct.get_marker_value(bid)
-        if (value >> 4) & 0b11 != 0:
+        if (value >> BULLETIN_SYM_SHIFT) & BULLETIN_SYM_MASK != 0:
             return  # already has symmetry
-        new_value = (self.known_symmetry << 4) | (value & 0b1111)
+        new_value = (self.known_symmetry << BULLETIN_SYM_SHIFT) | (value & BULLETIN_ROLE_MASK)
         if ct.can_place_marker(self.bulletin_tile):
             ct.place_marker(self.bulletin_tile, new_value)

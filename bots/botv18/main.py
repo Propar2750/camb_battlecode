@@ -43,7 +43,7 @@ from constants import (
     ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD,
     ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK,
     ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_CONVEYOR_ATTACK, ROLE_ATTACK_OUTER,
-    ROLE_ORE_BLOCKER, ROLE_AX_CONVEYOR, ROLE_AX_ATTACK,
+    ROLE_ORE_BLOCKER, ROLE_AX_CONVEYOR, ROLE_AX_ATTACK, ROLE_CONVEYOR_PATROL,
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
     AXC_EXPLORE_INITIAL_RADIUS,
 )
@@ -69,6 +69,7 @@ from role_outer_attacker import OuterAttackerMixin
 from role_ore_blocker import OreBlockerMixin
 from role_ax_conveyor import AxConveyorMixin
 from role_ax_attack import AxAttackMixin
+from role_conveyor_patrol import ConveyorPatrolMixin
 from role_launcher import LauncherMixin
 from role_breach import BreachMixin
 from flow_measure import FlowMeasureMixin
@@ -97,6 +98,7 @@ class Player(
     OreBlockerMixin,
     AxConveyorMixin,
     AxAttackMixin,
+    ConveyorPatrolMixin,
     LauncherMixin,
     BreachMixin,
     FlowMeasureMixin,
@@ -122,6 +124,7 @@ class Player(
         self.num_attack_support_spawned = 0
         self.num_attack_outer_spawned = 0
         self.num_ax_conveyor_spawned = 0
+        self.num_conveyor_patrol_spawned = 0
         self.enemy_core_pos = None    # (x, y) shared enemy core position (set by vision or symmetry)
         self._marker_guard_spawned = False
         self._detected_enemy_pos = None   # Position of enemy detected by core (for defender spawn direction)
@@ -414,6 +417,7 @@ class Player(
         ROLE_ORE_BLOCKER:       (0, 128, 0),      # dark green
         ROLE_AX_CONVEYOR:       (255, 105, 180),  # pink
         ROLE_AX_ATTACK:         (139, 0, 0),      # dark red
+        ROLE_CONVEYOR_PATROL:   (0, 200, 200),    # teal
     }
 
     def _run_bot(self, ct: Controller):
@@ -470,6 +474,8 @@ class Player(
             self._run_ax_conveyor(ct)
         elif self.role == ROLE_AX_ATTACK:
             self._run_ax_attack(ct)
+        elif self.role == ROLE_CONVEYOR_PATROL:
+            self._run_conveyor_patrol(ct)
 
         # Fallback: use self.goal if role didn't set _debug_goal explicitly
         if self._debug_goal is None and self.goal is not None:

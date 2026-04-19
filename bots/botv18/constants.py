@@ -14,8 +14,8 @@ Exports (by category):
         intermediate-waypoint thresholds (INTERMEDIATE_TRIGGER_DIST_SQ etc.).
     Role codes: ROLE_HARVESTER=1 ... ROLE_AX_CONVEYOR=15, plus VALID_ROLES tuple.
     Symmetry codes: SYM_ROTATION=1, SYM_VERTICAL=2, SYM_HORIZONTAL=3.
-    Bulletin encoding: value = (symmetry << 4) | role. Bits 0-3 role (1-15),
-        bits 4-5 symmetry. role=0 means "scout symmetry report, no role".
+    Bulletin encoding: value = (symmetry << 5) | role. Bits 0-4 role (1-31),
+        bits 5-6 symmetry. role=0 means "scout symmetry report, no role".
     Entity codes: E_NONE..E_MARKER (15 codes) for the local map's entity layer.
         Enemy entities = base code + ENEMY_OFFSET (16). `_ETYPE_TO_CODE` maps
         cambc EntityType to our codes.
@@ -113,6 +113,10 @@ AX_CONVEYOR_TI_THRESHOLD = 150     # Ti needed before spawning an ax conveyor bu
 AX_CONVEYOR_ROUND_THRESHOLD = 0    # no round gate — spawn as soon as Ti threshold is met
 AXC_EXPLORE_INITIAL_RADIUS = 15    # Chebyshev half-width of exploration box around our core; opens to whole map after first chain_back completes
 
+MAX_CONVEYOR_PATROL = 0            # conveyor-patrol bots (stub role — feature-flagged off)
+CONVEYOR_PATROL_TI_THRESHOLD = 200 # Ti required before spawning a conveyor patrol
+CONVEYOR_PATROL_ROUND_THRESHOLD = 100  # min round before spawning
+
 MAX_ATTACK_AMBUSH = 0              # ambush/decoy bots — draw fire, break conveyors, place sentinels
 MAX_ATTACK_SUPPORT = 0             # support bots — heal leader, place launchers
 MAX_ATTACK_OUTER = 0              # outer attacker — breaks conveyors at 6-7 tiles, places sentinels
@@ -134,17 +138,21 @@ ROLE_ATTACK_OUTER = 13
 ROLE_ORE_BLOCKER = 14
 ROLE_AX_CONVEYOR = 15
 ROLE_AX_ATTACK = 16
-VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT, ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD, ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK, ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_CONVEYOR_ATTACK, ROLE_ATTACK_OUTER, ROLE_ORE_BLOCKER, ROLE_AX_CONVEYOR, ROLE_AX_ATTACK)
+ROLE_CONVEYOR_PATROL = 17
+VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT, ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD, ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK, ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_CONVEYOR_ATTACK, ROLE_ATTACK_OUTER, ROLE_ORE_BLOCKER, ROLE_AX_CONVEYOR, ROLE_AX_ATTACK, ROLE_CONVEYOR_PATROL)
 
-# Symmetry types (stored in bits 4-5 of bulletin marker)
+# Symmetry types (stored in bits 5-6 of bulletin marker)
 SYM_ROTATION = 1    # 180° rotation: (W-1-x, H-1-y)
 SYM_VERTICAL = 2    # vertical (top-bottom) reflection: (x, H-1-y)
 SYM_HORIZONTAL = 3  # horizontal (left-right) reflection: (W-1-x, y)
 
 # Bulletin marker encoding:
-#   bits 0-3: role (1-15), 0 = scout report (no role)
-#   bits 4-5: symmetry (0 = unknown, 1-3 = see SYM_* above)
-# Value = (symmetry << 4) | role
+#   bits 0-4: role (1-31), 0 = scout report (no role)
+#   bits 5-6: symmetry (0 = unknown, 1-3 = see SYM_* above)
+# Value = (symmetry << 5) | role
+BULLETIN_ROLE_MASK = 0b11111       # 5-bit role field
+BULLETIN_SYM_SHIFT = 5
+BULLETIN_SYM_MASK = 0b11           # 2-bit symmetry field
 
 # ---------------------------------------------------------------------------
 # Entity codes (for local map entity layer)

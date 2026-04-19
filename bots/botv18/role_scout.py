@@ -18,7 +18,7 @@ Algorithm (no "visit 3 candidates" exhaustive search — cheaper):
     5. If an enemy core is spotted along the way → symmetry is directly
        confirmed from the core-pair geometry (no elimination needed).
     6. Once confirmed (_scout_found_symmetry), return to bulletin-adjacent tile
-       and place a marker with `value = symmetry << 4` (role bits=0 signals a
+       and place a marker with `value = symmetry << 5` (role bits=0 signals a
        scout report, not a role assignment).
     7. After reporting, the scout converts itself to ROLE_HARVESTER_AX and
        continues from there.
@@ -275,7 +275,8 @@ class ScoutMixin:
 
     def _scout_return_and_report(self, ct, pos, map_w, map_h):
         """Navigate back to core and overwrite bulletin marker with symmetry."""
-        marker_value = self._scout_found_symmetry << 4  # role bits = 0 (scout report)
+        from constants import BULLETIN_SYM_SHIFT
+        marker_value = self._scout_found_symmetry << BULLETIN_SYM_SHIFT  # role bits = 0 (scout report)
 
         dist_to_bulletin = (pos.x - self.bulletin_tile.x) ** 2 + (pos.y - self.bulletin_tile.y) ** 2
         if dist_to_bulletin <= 2:
