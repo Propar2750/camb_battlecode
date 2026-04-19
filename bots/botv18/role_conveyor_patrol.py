@@ -14,13 +14,17 @@ Spawn gating (see constants.py):
 from __future__ import annotations
 
 import math
+import random
 import sys
 
 from cambc import Controller
 
 from constants import (
     E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_BRIDGE, E_HARVESTER,
+    E_FOUNDRY,
 )
+
+_CP_PULL_SRC_CODES = frozenset((E_HARVESTER, E_FOUNDRY))
 
 _CP_CONV_CODES = frozenset((E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_BRIDGE))
 _CP_VISION_RSQ = 20
@@ -102,8 +106,13 @@ class ConveyorPatrolMixin:
         """Unit vector summed from weighted forces on nearby tiles.
 
         Pulls (toward): each friendly conveyor-like tile within vision (w=1),
-        each broken-feeder conveyor (w=3, estimated feeder = tile itself).
-        Pushes (away): each builder bot within vision (w=5).
+        each harvester/foundry within vision (w=4), each broken-feeder
+        conveyor (w=3, estimated feeder = tile itself).
+        Pushes (away): each builder bot within vision, weight varies linearly
+        with distance: w=10 at d=1, w=5 at d=4 (only when bot stands on a
+        conveyor tile); non-conveyor bots push with w=2.
+        A small random jitter (magnitude up to 0.5) is added before
+        normalization to avoid getting stuck.
         Returns (0.0, 0.0) if no net force.
         """
         pos = ct.get_position()
@@ -120,6 +129,19 @@ class ConveyorPatrolMixin:
             fx += dx / dist
             fy += dy / dist
 
+        for (x, y), code in self.entity_map.items():
+            if code not in _CP_PULL_SRC_CODES:
+                continue
+            if x == px and y == py:
+                continue
+            dx = x - px
+            dy = y - py
+            if dx * dx + dy * dy > _CP_VISION_RSQ:
+                continue
+            dist = math.sqrt(dx * dx + dy * dy)
+            fx += 4.0 * dx / dist
+            fy += 4.0 * dy / dist
+
         for (x, y) in self.temp_entity_map:
             if x == px and y == py:
                 continue
@@ -127,8 +149,12 @@ class ConveyorPatrolMixin:
             dy = y - py
             if dx * dx + dy * dy > _CP_VISION_RSQ:
                 continue
-            weight = 5.0 if self.entity_map.get((x, y)) in _CP_CONV_CODES else 2.0
             dist = math.sqrt(dx * dx + dy * dy)
+            if self.entity_map.get((x, y)) in _CP_CONV_CODES:
+                # Linear in distance: d=1 -> 10, d=4 -> 5.
+                weight = 10.0 - (5.0 / 3.0) * (dist - 1.0)
+            else:
+                weight = 2.0
             fx -= weight * dx / dist
             fy -= weight * dy / dist
 
@@ -140,6 +166,11 @@ class ConveyorPatrolMixin:
             dist = math.sqrt(dx * dx + dy * dy)
             fx += 3.0 * dx / dist
             fy += 3.0 * dy / dist
+
+        noise_mag = random.random() * 0.5
+        noise_angle = random.random() * 2.0 * math.pi
+        fx += noise_mag * math.cos(noise_angle)
+        fy += noise_mag * math.sin(noise_angle)
 
         mag = math.sqrt(fx * fx + fy * fy)
         if mag == 0.0:
