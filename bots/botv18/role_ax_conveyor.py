@@ -19,15 +19,18 @@ once behavior is implemented.
 from __future__ import annotations
 
 import heapq
+import random
 from typing import TYPE_CHECKING
 
 from cambc import Controller, Position
 
 from constants import (
     _CARDINAL_DELTAS, _CONV_IMPASSABLE, _IMPASSABLE_ENTITIES,
+    DIRECTIONS,
     T_ORE_TI, T_ORE_AX, T_WALL, T_UNKNOWN,
     E_NONE, E_ROAD, E_BUILDER_BOT, E_HARVESTER,
     E_BARRIER, E_MARKER, ENEMY_OFFSET,
+    ROLE_AX_CONVEYOR, ROLE_HARVESTER,
 )
 
 if TYPE_CHECKING:
@@ -59,6 +62,18 @@ class AxConveyorMixin:
         """
         if getattr(self, "_axc_phase", None) == "chain":
             self._axc_ti_chain_tiles |= self._my_chain_tiles | self._my_bridge_tiles
+
+    def _ca_on_turret_placed(self, ct: Controller):
+        """Role-exit hook. For the ax-chain attacker we stay in ROLE_AX_CONVEYOR
+        / _axc_phase == "ax_attack" so the unified driver keeps maintaining the
+        turret (teardown/reorient, follow-up vision-triggered placements). For
+        the Ti-chain attacker we fall back to the default (flip role to
+        ROLE_HARVESTER + reset conveyor state) — this override sits in the MRO
+        ahead of ConveyorAttackMixin so we dispatch here for every bot."""
+        if self.role == ROLE_AX_CONVEYOR:
+            return
+        self._reset_conveyor_state()
+        self.role = ROLE_HARVESTER
 
     def _axc_passive_symmetry(self, ct: Controller):
         """Passive per-round symmetry inference for ax-conveyor bots.
@@ -102,6 +117,15 @@ class AxConveyorMixin:
           done               — unused; the machine now loops after chain_back.
         """
         self._axc_passive_symmetry(ct)
+        # Sync enemy_core_pos from any available source: bulletin symmetry,
+        # validated passive-scout symmetry, or (for ax_attack phase) the
+        # active scout guess — ax_attack's driver needs enemy_core_pos set.
+        if self.enemy_core_pos is None:
+            self._ensure_enemy_core(ct)
+        if (self.enemy_core_pos is None
+                and self._scout_found_symmetry is not None
+                and self._scout_enemy_core is not None):
+            self.enemy_core_pos = self._scout_enemy_core
         if self._axc_phase == "ax_attack":
             self._run_ax_attack(ct)
             return
@@ -201,6 +225,9 @@ class AxConveyorMixin:
             if not self._conveyor_mode and self._axc_phase == "chain_back":
                 # Chain to core closed — go back to exploring for another pair.
                 self._axc_conveyors_completed += 1
+                # Open the exploration box to the full map now that the first
+                # foundry pipeline is online.
+                self._axc_explore_radius = max(ct.get_map_width(), ct.get_map_height())
                 self._axc_reset_selection()
                 self.goal = None
                 self._goal_is_ore = False
@@ -238,8 +265,12 @@ class AxConveyorMixin:
             return
 
         dx, dy = ore_x - px, ore_y - py
-        is_cardinal_adj = (dx == 0 or dy == 0) and (dx * dx + dy * dy == 1)
-        if is_cardinal_adj:
+        dist_sq = dx * dx + dy * dy
+        if next_phase == "build_foundry":
+            in_range = 0 < dist_sq <= 2
+        else:
+            in_range = (dx == 0 or dy == 0) and dist_sq == 1
+        if in_range:
             print(f"[AXC] R{ct.get_current_round()} approach_ore({ore_pos}): arrived -> {next_phase}")
             self._axc_phase = next_phase
             return
@@ -275,7 +306,8 @@ class AxConveyorMixin:
 
         nxt = self._astar_harness(px, py, goal_x, goal_y,
                                   self.terrain_map, self.entity_map,
-                                  map_w, map_h, self.temp_entity_map)
+                                  map_w, map_h, self.temp_entity_map,
+                                  strict_goal=True)
         if nxt is False:
             return
         if nxt is None:
@@ -367,10 +399,21 @@ class AxConveyorMixin:
             cost_ti, _ = ct.get_foundry_cost()
             if self._check_ti_reserve(ct, cost_ti) and ct.can_build_foundry(target_position):
                 ct.build_foundry(target_position)
-                if self._axc_conveyors_completed > 1:
+                enemy_core_known = (
+                    getattr(self, "enemy_core_pos", None) is not None
+                    or (self._scout_found_symmetry is not None
+                        and self._scout_enemy_core is not None)
+                )
+                if self._axc_conveyors_completed > 1 and enemy_core_known:
                     self._axc_phase = "ax_attack"
                     print(f"[AXC] R{ct.get_current_round()} built foundry at {target_pos}; conveyors_completed={self._axc_conveyors_completed} -> ax_attack")
-                    self._conveyor_mode = False
+                    self._reset_conveyor_state()
+                    self._conv_astar_saved = None
+                    # Seed the CA preamble so it picks an optimal empty start
+                    # tile cardinal to the foundry and walks there before
+                    # starting the attack chain (avoids getting stuck on the
+                    # road paved during approach_foundry).
+                    self._harvester_pos = (tx, ty)
                     return
                 if start_chain:
                     self._axc_init_chain_state((tx, ty))
@@ -397,6 +440,94 @@ class AxConveyorMixin:
         self._my_chain_tiles = set()
         self._my_bridge_tiles = set()
         self._bad_merge_edges = set()
+
+    def _axc_explore_box(self, ct: Controller):
+        """Return (x_lo, x_hi, y_lo, y_hi) inclusive bounds of the Chebyshev
+        box around our core, intersected with the map rectangle. Falls back
+        to the full map if core_pos is not yet known."""
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        if self.core_pos is None:
+            return 0, map_w - 1, 0, map_h - 1
+        r = self._axc_explore_radius
+        cx, cy = self.core_pos.x, self.core_pos.y
+        x_lo = max(0, cx - r)
+        x_hi = min(map_w - 1, cx + r)
+        y_lo = max(0, cy - r)
+        y_hi = min(map_h - 1, cy + r)
+        return x_lo, x_hi, y_lo, y_hi
+
+    def _axc_least_explored_dir_boxed(self, ct: Controller):
+        """Variant of shared._least_explored_direction that only counts
+        unexplored tiles lying inside the axc exploration box. Stops each
+        15-tile ray at the box edge. Returns a (dx, dy) delta tuple."""
+        pos = ct.get_position()
+        x_lo, x_hi, y_lo, y_hi = self._axc_explore_box(ct)
+        terrain_map = self.terrain_map
+        best_count = -1
+        best_dirs = []
+        for d in DIRECTIONS:
+            dx, dy = d.delta()
+            count = 0
+            x, y = pos.x, pos.y
+            for _ in range(15):
+                x += dx
+                y += dy
+                if x < x_lo or x > x_hi or y < y_lo or y > y_hi:
+                    break
+                if (x, y) not in terrain_map:
+                    count += 1
+            if count > best_count:
+                best_count = count
+                best_dirs = [d]
+            elif count == best_count:
+                best_dirs.append(d)
+        return random.choice(best_dirs).delta()
+
+    def _axc_calculate_exploration_goal(self, ct: Controller):
+        """Box-aware clone of shared._calculate_exploration_goal.
+
+        Walks up to 10 tiles along self.init_dir, stopping at the axc
+        exploration-box boundary (not just the map edge). If the ray is
+        fully explored or zero-length, rotates init_dir via
+        _axc_least_explored_dir_boxed and retries.
+        """
+        pos = ct.get_position()
+        x_lo, x_hi, y_lo, y_hi = self._axc_explore_box(ct)
+
+        dx, dy = self.init_dir
+        if dx == 0 and dy == 0:
+            dx, dy = 1, 0
+
+        gx, gy = pos.x, pos.y
+        n = 0
+        all_explored = True
+        while True:
+            nx, ny = gx + dx, gy + dy
+            if nx < x_lo or nx > x_hi or ny < y_lo or ny > y_hi:
+                break
+            gx, gy = nx, ny
+            if (gx, gy) not in self.terrain_map:
+                all_explored = False
+            n += 1
+            if n > 10:
+                break
+
+        if all_explored or n == 0:
+            self.init_dir = self._axc_least_explored_dir_boxed(ct)
+            dx, dy = self.init_dir
+            gx, gy = pos.x, pos.y
+            n = 0
+            while True:
+                nx, ny = gx + dx, gy + dy
+                if nx < x_lo or nx > x_hi or ny < y_lo or ny > y_hi:
+                    break
+                gx, gy = nx, ny
+                n += 1
+                if n > 10:
+                    break
+
+        self.goal = (gx, gy)
 
     def _axc_explore(self, ct: Controller):
         """Push the vision frontier outward when no Ti/Ax pair is visible.
@@ -433,13 +564,13 @@ class AxConveyorMixin:
             self._stuck_pos = cur
             self._stuck_count = 0
         if self._stuck_count >= 8:
-            self.init_dir = self._least_explored_dir(ct)
+            self.init_dir = self._axc_least_explored_dir_boxed(ct)
             self._recalc_goal = True
             self._stuck_count = 0
 
         # --- Goal (re)calc ---
         if self.goal is None or self._recalc_goal:
-            self._calculate_exploration_goal(ct)
+            self._axc_calculate_exploration_goal(ct)
             self._recalc_goal = False
             self._goal_is_ore = False
             self._goal_is_steal = False
@@ -463,7 +594,7 @@ class AxConveyorMixin:
             return
         if nxt is None:
             self.unreachable_tiles.add(self.goal)
-            self.init_dir = self._least_explored_dir(ct)
+            self.init_dir = self._axc_least_explored_dir_boxed(ct)
             self._recalc_goal = True
             return
 
@@ -544,7 +675,7 @@ class AxConveyorMixin:
             disable_merge=True,
         )
 
-    def _axc_pick_foundry_tile(self, ct: Controller, ax_pos: Position):
+    def _axc_pick_foundry_tile(self, ct: Controller, ax_pos: Position, ti_pos: Optional[Position] = None):
         """Pick a cardinal neighbour of `ax_pos` to host the foundry.
 
         Primary path: delegate to `_pick_conv_start_from_harvester` by
@@ -579,7 +710,12 @@ class AxConveyorMixin:
         if result == "resume":
             return "resume"
         if result is not None:
-            return result
+            rx, ry = result
+            ti_tuple = None
+            if ti_pos is not None:
+                ti_tuple = (ti_pos.x, ti_pos.y) if isinstance(ti_pos, Position) else (ti_pos[0], ti_pos[1])
+            if ti_tuple is None or (rx, ry) != ti_tuple:
+                return result
 
         # Fallback: any passable cardinal neighbour of the ax ore.
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
@@ -597,13 +733,13 @@ class AxConveyorMixin:
                 continue
             if self.temp_entity_map.get((nx, ny), E_NONE) == E_BUILDER_BOT:
                 continue
-            if not self._axc_validate_foundry_pos(ct, (nx, ny)):
+            if not self._axc_validate_foundry_pos(ct, (nx, ny), ti_pos=ti_pos):
                 continue
             return (nx, ny)
 
         return None
 
-    def _axc_validate_foundry_pos(self, ct: Controller, foundry_pos) -> bool:
+    def _axc_validate_foundry_pos(self, ct: Controller, foundry_pos, ti_pos=None) -> bool:
         """Return True iff `foundry_pos` has at least TWO passable cardinal
         neighbours. Two are needed because one will host the ax harvester (on
         the ax ore) and another has to host the terminating conveyor of the
@@ -628,6 +764,13 @@ class AxConveyorMixin:
 
         if self._axc_ti_pos is not None and (fx, fy) == tuple(self._axc_ti_pos):
             return False
+        if ti_pos is not None:
+            if isinstance(ti_pos, Position):
+                tx, ty = ti_pos.x, ti_pos.y
+            else:
+                tx, ty = ti_pos[0], ti_pos[1]
+            if (fx, fy) == (tx, ty):
+                return False
 
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
@@ -758,7 +901,7 @@ class AxConveyorMixin:
             return None
 
         for ti_pos, ax_pos in candidates:
-            foundry = self._axc_pick_foundry_tile(ct, ax_pos)
+            foundry = self._axc_pick_foundry_tile(ct, ax_pos, ti_pos=ti_pos)
             if foundry == "resume":
                 return "resume"
             if foundry is None:

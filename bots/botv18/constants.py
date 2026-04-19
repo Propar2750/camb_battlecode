@@ -111,6 +111,7 @@ ORE_BLOCKER_SPAWN_AFTER = 3        # spawn ore blocker after this many harvester
 MAX_AX_CONVEYOR = 1                # ax conveyor builders — spawned early once Ti threshold is met
 AX_CONVEYOR_TI_THRESHOLD = 150     # Ti needed before spawning an ax conveyor builder
 AX_CONVEYOR_ROUND_THRESHOLD = 0    # no round gate — spawn as soon as Ti threshold is met
+AXC_EXPLORE_INITIAL_RADIUS = 15    # Chebyshev half-width of exploration box around our core; opens to whole map after first chain_back completes
 
 MAX_ATTACK_AMBUSH = 0              # ambush/decoy bots — draw fire, break conveyors, place sentinels
 MAX_ATTACK_SUPPORT = 0             # support bots — heal leader, place launchers

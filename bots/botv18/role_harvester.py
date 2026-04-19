@@ -540,12 +540,18 @@ class HarvesterMixin:
                 else:
                     self._conv_astar_saved = None
 
+            # dest_tiles (foundry / core 3x3) are valid bridge targets that
+            # terminate the chain directly (resources land in the delivery
+            # building). Only pass when NOT using intermediate goals, since
+            # terminating at an intermediate point is not arrival.
+            bridge_dest = dest_tiles if (dest_tiles is not None and not using_intermediate) else None
             path, is_merge = conveyor_astar(px, py, use_goals, self.terrain_map,
                                    self.entity_map, map_w, map_h,
                                    self.forbidden_tiles, dest_cx, dest_cy,
                                    merge_tiles=merge_tiles,
                                    saved_state=conv_saved,
-                                   bad_merge_edges=self._bad_merge_edges)
+                                   bad_merge_edges=self._bad_merge_edges,
+                                   bridge_dest_tiles=bridge_dest)
 
             # Check if conveyor A* needs to resume next round
             if isinstance(path, tuple) and len(path) > 0 and path[0] == "resume":
@@ -706,7 +712,9 @@ class HarvesterMixin:
         elif edge_type == EDGE_BRIDGE:
             self._execute_bridge_step(ct, pos, step, path, map_w, map_h,
                                       disable_merge=disable_merge,
-                                      forbidden_merge_tiles=forbidden_merge_tiles)
+                                      forbidden_merge_tiles=forbidden_merge_tiles,
+                                      goals=goals,
+                                      dest_tiles=dest_tiles)
 
     # ------------------------------------------------------------------
     # Conveyor build phase methods
@@ -1047,7 +1055,8 @@ class HarvesterMixin:
             ct.move(move_dir)
 
     def _execute_bridge_step(self, ct, pos, step, path, map_w, map_h, *,
-                             disable_merge=False, forbidden_merge_tiles=None):
+                             disable_merge=False, forbidden_merge_tiles=None,
+                             goals=None, dest_tiles=None):
         # Bridge step: (bridge_x, bridge_y, EDGE_BRIDGE, target_x, target_y)
         bridge_x, bridge_y = step[0], step[1]
         target_x, target_y = step[3], step[4]
@@ -1118,6 +1127,14 @@ class HarvesterMixin:
             self._my_bridge_tiles.add((bridge_x, bridge_y))
             # If bridge target is an existing friendly conveyor/bridge, chain is complete
             if self._is_foreign_conveyor(target_x, target_y):
+                self._reset_conveyor_state()
+                return
+            # Bridge landed directly on a delivery building (foundry / core 3x3
+            # tile): the resource stack is deposited into the building, chain
+            # complete. This is the EXACT-match arrival for bridges — adjacency
+            # to a goal tile is NOT sufficient; only landing on the dest_tiles
+            # (the delivery block itself) short-circuits.
+            if dest_tiles is not None and (target_x, target_y) in dest_tiles:
                 self._reset_conveyor_state()
                 return
             self._walk_waypoint = (target_x, target_y)

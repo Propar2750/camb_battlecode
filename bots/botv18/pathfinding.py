@@ -240,8 +240,16 @@ def _has_wall_between(x1, y1, x2, y2, terrain_map, entity_map):
     return False
 
 
-def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidden, cx=0, cy=0, merge_tiles=None, saved_state=None, bad_merge_edges=None):
-    """Cardinal + bridge A* from (sx, sy) to any tile in goals or merge_tiles.
+def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidden, cx=0, cy=0, merge_tiles=None, saved_state=None, bad_merge_edges=None, bridge_dest_tiles=None):
+    """Cardinal + bridge A* from (sx, sy) to any tile in goals, merge_tiles, or
+    bridge_dest_tiles.
+
+    bridge_dest_tiles: optional set of tiles that bridges are allowed to land on
+        even if `tile_cost` would otherwise reject them (e.g., foundry, core).
+        These tiles terminate the chain when reached via a bridge edge — the
+        resource stack is deposited directly into the delivery building.
+        Conveyor edges never route through these tiles (they remain impassable
+        for conveyors).
 
     Returns (path, is_merge) tuple:
       path: list of tuples — (x, y, EDGE_CONVEYOR) or (x, y, EDGE_BRIDGE, tx, ty)
@@ -255,7 +263,9 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
         merge_tiles = set()
     if bad_merge_edges is None:
         bad_merge_edges = set()
-    if not goals and not merge_tiles:
+    if bridge_dest_tiles is None:
+        bridge_dest_tiles = set()
+    if not goals and not merge_tiles and not bridge_dest_tiles:
         return None, False
     if (sx, sy) in goals:
         return [], False
@@ -300,8 +310,12 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
         # Resume from saved state
         _, heap, g_score, cf_parent, cf_is_bridge, counter, total_expansions, all_goals, si = saved_state
     else:
-        # Fresh start
-        all_goals = goals | merge_tiles if merge_tiles else goals
+        # Fresh start. bridge_dest_tiles count as goals (only reachable via bridge).
+        all_goals = set(goals)
+        if merge_tiles:
+            all_goals |= merge_tiles
+        if bridge_dest_tiles:
+            all_goals |= bridge_dest_tiles
         size = map_w * map_h
         g_score = [999999] * size
         cf_parent = [-1] * size
@@ -411,6 +425,11 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
                         if (cur_x, cur_y, nx, ny) in bad_merge_edges:
                             continue
                         tc = CONV_COST_MERGE_PENALTY
+                    elif (nx, ny) in bridge_dest_tiles:
+                        # Delivery building (foundry/core) — impassable to
+                        # conveyors but a valid bridge target; resource stack
+                        # lands directly in the building and terminates chain.
+                        tc = CONV_COST_BRIDGE
                     else:
                         tc = tile_cost(nx, ny)
                         if tc < 0:

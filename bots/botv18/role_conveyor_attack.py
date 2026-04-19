@@ -1,70 +1,97 @@
 # pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportIncompatibleVariableOverride=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false,reportIndexIssue=false, reportUnboundVariable=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportOptionalIterable=false,reportArgumentType=false
-"""Bot v18 — Conveyor Attack mixin: extend a conveyor chain into enemy territory.
+"""Bot v18 — Conveyor Attack mixin: extend a conveyor chain into enemy territory,
+then turret up. Shared driver for the Ti-chain attacker (ROLE_CONVEYOR_ATTACK)
+and the ax-chain attacker (role_ax_attack.py delegates here).
 
-Triggered mid-run from HarvesterMixin when a planned conveyor tile sits 4× closer
-to the enemy core than to ours — the chain is crossing the map, so instead of
-completing it as a supply line, we flip self.role = ROLE_CONVEYOR_ATTACK and
-redirect it toward the enemy core. The bot keeps building cardinal conveyors +
-bridges toward the enemy, stops within CONV_ATTACK_STOP_DIST_SQ (32) of the
-enemy core, places a sentinel there (pointed at enemy core), and then enters
-"guardian" mode to heal friendly buildings in the area.
-
-Phases (driven by multiple flags, no single enum):
-    • Building chain — extend conveyor_astar path toward enemy core; stop when
-      the next tile would be within dist²<=32 of enemy core. Uses HarvesterMixin's
-      _conv_walk_to_waypoint for post-bridge walks.
-    • Pending sentinel (self._ca_sentinel_target set) — use _execute_build to
-      navigate to the step-off tile and place a sentinel facing the enemy core.
-      On success, flip self.role = ROLE_HARVESTER (goes back to normal harvesting)
-      and set self._ca_guardian=True via ... no, role change resets. In current
-      code, guardian mode is entered by setting _ca_guardian=True separately.
-    • Guardian (self._ca_guardian=True) — scan for damaged friendly buildings,
-      walk to them via DefenderMixin helpers, heal them, drives
-      _ca_heal_phase ∈ {None, "heal_walk", "heal"}.
+Flow each tick (driven by _ca_turret_target / _ca_placed_turret state, no enum):
+    1. Pending turret build — if _ca_turret_target set, step toward target
+       tile and place the BREACH/SENTINEL. On success, call _ca_on_turret_placed
+       (default: flip role back to ROLE_HARVESTER + reset; ax override keeps
+       bot in its own role so the FSM can continue maintaining the turret).
+    2. Feed-target pre-breach — if no turret yet and the bot is standing on a
+       friendly conveyor/splitter/bridge whose output tile is within breach
+       range of the enemy core, schedule a BREACH at the feed tile. (Ax-side
+       bonus: the foundry-to-core conveyor often already sits within range.)
+    3. Turret maintenance — if a turret has been placed, ping its status. On
+       "inactive"/"reorient" tear it down (destroys free, walks onto tile) so
+       a fresh placement can be scheduled next tick.
+    4. Guardian heal (Ti-side legacy) — _ca_guardian flag; unchanged.
+    5. Vision-triggered placement — if enemy bots/turrets visible, immediately
+       schedule a turret at the bot's current tile (BREACH vs SENTINEL picker).
+    6. Conveyor extension — extend conveyor_astar path toward enemy core; stop
+       within CONV_ATTACK_STOP_DIST_SQ and schedule a SENTINEL at the stop tile
+       (preserves Ti-side semantics). Bridge step-off check likewise schedules
+       at the bridge target if it landed in the stop zone.
 
 Public API (ConveyorAttackMixin):
-    _run_conveyor_attack(ct) — main dispatch from main.run() for ROLE_CONVEYOR_ATTACK.
+    _run_conveyor_attack(ct) — main dispatch for ROLE_CONVEYOR_ATTACK and
+                                for role_ax_attack._run_ax_attack (delegates).
 
-Helpers:
-    _ca_reset()                — clear conveyor chain state (path cache,
-                                  my_chain_tiles, walk waypoint) but keep
-                                  sentinel/guardian state intact.
-    _run_ca_guardian(ct)       — heal-patrol FSM.
-    _get_enemy_core_adjacent_goals(...)  — module-level function analogous to
-                                           _get_core_adjacent_goals, for
-                                           cardinal neighbors of the 3x3 enemy
-                                           core.
+Hook:
+    _ca_on_turret_placed(ct)  — default implementation flips role to
+                                ROLE_HARVESTER and calls _reset_conveyor_state.
+                                AxConveyorMixin overrides it to stay in
+                                ROLE_AX_CONVEYOR / _axc_phase == "ax_attack".
 
 State on self:
-    _ca_sentinel_target   — (x, y) pending sentinel placement.
-    _ca_guardian          — True once sentinel placed, enter heal patrol.
-    _ca_heal_target       — (x, y) current heal target.
-    _ca_heal_phase        — None | "heal_walk" | "heal".
+    _ca_turret_target  — (tx, ty, btype, bdir) | None pending turret placement.
+    _ca_placed_turret  — (tx, ty, btype, bdir) | None durable record.
+    _ca_idle_turns     — consecutive rounds the placed turret saw no targets.
+    _ca_guardian       — True to enter heal patrol (Ti-side legacy).
+    _ca_heal_target    — (x, y) current heal target in guardian mode.
+    _ca_heal_phase     — None | "heal_walk" | "heal".
     (inherits HarvesterMixin conveyor state: _conveyor_path, _my_chain_tiles,
      _walk_waypoint, _walk_phase, _conv_astar_saved, etc.)
 
 Interactions:
-    - Reuses HarvesterMixin._conv_walk_to_waypoint and _compute_intermediate_goals.
+    - Reuses HarvesterMixin._conv_walk_to_waypoint, _compute_intermediate_goals,
+      _reset_conveyor_state, _invalidate_path_cache.
     - Reuses DefenderMixin._defender_walk_toward, _find_damaged_friendly.
-    - Calls _execute_build (shared.py) for sentinel placement.
-    - Mid-run role transition from HarvesterMixin._run_conveyor_build.
+    - Calls _execute_build (shared.py) for turret placement.
+    - Ti-side entry: HarvesterMixin._run_conveyor_build flips role mid-chain
+      when the next tile is 4× closer to enemy core than to ours.
+    - Ax-side entry: role_ax_conveyor foundry-build completion sets
+      _axc_phase = "ax_attack", which routes through _run_ax_attack -> here.
 """
 
 from __future__ import annotations
 
-from cambc import Controller, Position
+from collections import namedtuple
+
+from cambc import Controller, Direction, EntityType, Position
 
 from constants import (
     _CARDINAL_DELTAS, _DELTA_TO_DIRECTION, _CONV_IMPASSABLE,
+    DIRECTIONS,
     EDGE_CONVEYOR, EDGE_BRIDGE,
     T_UNKNOWN, T_WALL,
-    E_NONE, E_CONVEYOR, E_BRIDGE, E_MARKER,
+    E_NONE, E_CORE, E_CONVEYOR, E_BRIDGE, E_MARKER,
     ENEMY_OFFSET,
     CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES,
     CONV_ATTACK_STOP_DIST_SQ,
-    ROLE_HARVESTER,
+    ROLE_HARVESTER, ROLE_AX_CONVEYOR,
 )
 from pathfinding import conveyor_astar
+
+
+CAVision = namedtuple("CAVision", ["convs", "bots", "turrets"])
+
+_CONVEYOR_TYPES = (
+    EntityType.CONVEYOR,
+    EntityType.SPLITTER,
+    EntityType.BRIDGE,
+    EntityType.ARMOURED_CONVEYOR,
+)
+_TURRET_TYPES = (
+    EntityType.GUNNER,
+    EntityType.SENTINEL,
+    EntityType.BREACH,
+    EntityType.LAUNCHER,
+)
+
+_SENTINEL_RANGE_SQ = 32
+_BREACH_RANGE_SQ = 24
+_CA_IDLE_THRESHOLD = 2  # rounds with no reachable target before turret treated as idle
 
 
 def _get_enemy_core_adjacent_goals(ex, ey, terrain_map, entity_map, map_w, map_h, forbidden):
@@ -95,14 +122,13 @@ def _get_enemy_core_adjacent_goals(ex, ey, terrain_map, entity_map, map_w, map_h
 
 
 class ConveyorAttackMixin:
-    """Mixin for conveyor attack role: extend conveyor chain toward enemy, sentinel, guardian-heal.
+    """Mixin for conveyor-attack role + shared driver for ax-attack delegation.
 
-    State: _ca_sentinel_target, _ca_guardian, _ca_heal_target, _ca_heal_phase;
-    plus inherited HarvesterMixin conveyor-build state.
+    See module docstring for flow.
     """
 
     def _ca_reset(self):
-        """Reset conveyor chain-building state. Preserves sentinel/guardian state."""
+        """Reset conveyor chain-building state. Preserves turret/guardian state."""
         self._conveyor_path = None
         self._conveyor_cache_pos = None
         self._my_chain_tiles = set()
@@ -110,22 +136,400 @@ class ConveyorAttackMixin:
         self._walk_waypoint = None
         self._conv_astar_saved = None
 
+    # ------------------------------------------------------------------
+    # Turret-placement hook — default is Ti-side behavior.
+    # ------------------------------------------------------------------
+
+    def _ca_on_turret_placed(self, ct: Controller):
+        """Called once a pending _ca_turret_target has been successfully placed.
+
+        Default: Ti-chain attacker returns to harvester role.
+        AxConveyorMixin overrides this to stay in ROLE_AX_CONVEYOR so the
+        FSM can continue maintaining the turret (teardown/reorient).
+        """
+        self._reset_conveyor_state()
+        self.role = ROLE_HARVESTER
+
+    # ------------------------------------------------------------------
+    # Vision / turret-picking helpers (migrated from AxAttackMixin).
+    # ------------------------------------------------------------------
+
+    def _ca_scan_vision(self, ct: Controller) -> CAVision:
+        """Count enemy convs / bots / turrets in vision."""
+        my_team = ct.get_team()
+        convs = 0
+        turrets = 0
+        for bid in ct.get_nearby_buildings():
+            if ct.get_team(bid) == my_team:
+                continue
+            etype = ct.get_entity_type(bid)
+            if etype in _CONVEYOR_TYPES:
+                convs += 1
+            elif etype in _TURRET_TYPES:
+                turrets += 1
+
+        bots = 0
+        for uid in ct.get_nearby_units():
+            if ct.get_team(uid) == my_team:
+                continue
+            if ct.get_entity_type(uid) == EntityType.BUILDER_BOT:
+                bots += 1
+
+        return CAVision(convs=convs, bots=bots, turrets=turrets)
+
+    def _ca_pick_turret_type(self, ct: Controller, vision: CAVision) -> EntityType:
+        """Decide BREACH vs SENTINEL for vision-triggered placement.
+
+        BREACH is only used on the ax-conveyor path; Ti-side conveyor attackers
+        always place SENTINEL to avoid friendly-fire splash on our own chain."""
+        if self.role != ROLE_AX_CONVEYOR:
+            return EntityType.SENTINEL
+        if vision.turrets > 0:
+            return EntityType.BREACH
+        ec = getattr(self, "enemy_core_pos", None)
+        if ec is not None:
+            px, py = ct.get_position()
+            dx, dy = px - ec[0], py - ec[1]
+            if dx * dx + dy * dy <= 64:
+                return EntityType.BREACH
+        if vision.bots <= 2:
+            return EntityType.SENTINEL
+        return EntityType.BREACH
+
+    def _ca_pick_sentinel_dir(self, ct: Controller) -> Direction:
+        """Point a sentinel at the nearest visible enemy bot; default NORTH."""
+        my_team = ct.get_team()
+        px, py = ct.get_position()
+        pos = Position(px, py)
+        best_uid = None
+        best_d2 = None
+        for uid in ct.get_nearby_units():
+            if ct.get_team(uid) == my_team:
+                continue
+            if ct.get_entity_type(uid) != EntityType.BUILDER_BOT:
+                continue
+            upos = ct.get_position(uid)
+            d2 = (upos.x - px) ** 2 + (upos.y - py) ** 2
+            if best_d2 is None or d2 < best_d2:
+                best_d2 = d2
+                best_uid = uid
+        if best_uid is None:
+            return Direction.NORTH
+        target = ct.get_position(best_uid)
+        d = pos.direction_to(target)
+        if d == Direction.CENTRE:
+            return Direction.NORTH
+        return d
+
+    def _ca_pick_breach_dir(self, ct: Controller) -> Direction:
+        """Pick breach facing: enemy-core-in-cone wins; else most bots+turrets covered."""
+        my_team = ct.get_team()
+        px, py = ct.get_position()
+        pos = Position(px, py)
+
+        enemy_core_code = E_CORE + ENEMY_OFFSET
+        enemy_unit_tiles = set()
+        for uid in ct.get_nearby_units():
+            if ct.get_team(uid) == my_team:
+                continue
+            if ct.get_entity_type(uid) != EntityType.BUILDER_BOT:
+                continue
+            up = ct.get_position(uid)
+            enemy_unit_tiles.add((up.x, up.y))
+
+        enemy_turret_tiles = set()
+        for bid in ct.get_nearby_buildings():
+            if ct.get_team(bid) == my_team:
+                continue
+            etype = ct.get_entity_type(bid)
+            if etype in _TURRET_TYPES:
+                bp = ct.get_position(bid)
+                enemy_turret_tiles.add((bp.x, bp.y))
+
+        best_dir = Direction.NORTH
+        best_count = -1
+        for d in DIRECTIONS:
+            tiles = ct.get_attackable_tiles_from(pos, d, EntityType.BREACH)
+            count = 0
+            core_hit = False
+            for t in tiles:
+                tx, ty = t.x, t.y
+                if self.entity_map.get((tx, ty), 0) == enemy_core_code:
+                    core_hit = True
+                if (tx, ty) in enemy_unit_tiles:
+                    count += 1
+                if (tx, ty) in enemy_turret_tiles:
+                    count += 1
+            if core_hit:
+                return d
+            if count > best_count:
+                best_count = count
+                best_dir = d
+        return best_dir
+
+    def _ca_pick_breach_dir_from(self, ct: Controller, tx: int, ty: int,
+                                 ex: int, ey: int) -> Direction | None:
+        """Pick a breach facing at (tx, ty) whose attack cone covers the enemy
+        core (ex, ey). Returns None if no direction covers the core."""
+        tile_pos = Position(tx, ty)
+        for d in DIRECTIONS:
+            if d == Direction.CENTRE:
+                continue
+            tiles = ct.get_attackable_tiles_from(tile_pos, d, EntityType.BREACH)
+            for t in tiles:
+                if t.x == ex and t.y == ey:
+                    return d
+        return None
+
+    def _ca_get_feed_target(self, ct: Controller):
+        """If bot stands on friendly CONVEYOR/SPLITTER/ARMOURED_CONVEYOR/BRIDGE,
+        return the (x, y) tile it feeds into. Else None."""
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        bid = ct.get_tile_building_id(pos)
+        if bid is None:
+            return None
+        etype = ct.get_entity_type(bid)
+        if etype == EntityType.BRIDGE:
+            target = ct.get_bridge_target(bid)
+            if target is None:
+                return None
+            return (target.x, target.y)
+        if etype in (EntityType.CONVEYOR, EntityType.SPLITTER, EntityType.ARMOURED_CONVEYOR):
+            d = ct.get_direction(bid)
+            if d is None or d == Direction.CENTRE:
+                return None
+            dx, dy = d.delta()
+            return (px + dx, py + dy)
+        return None
+
+    def _ca_scan_visible_enemies(self, ct: Controller):
+        """Return (bots, turrets, convs, barriers) lists of (x, y), in priority order."""
+        my_team = ct.get_team()
+
+        enemy_bots = []
+        for uid in ct.get_nearby_units():
+            if ct.get_team(uid) != my_team:
+                epos = ct.get_position(uid)
+                enemy_bots.append((epos.x, epos.y))
+
+        enemy_turrets = []
+        enemy_conveyors = []
+        enemy_barriers = []
+        for bid in ct.get_nearby_buildings():
+            if ct.get_team(bid) == my_team:
+                continue
+            etype = ct.get_entity_type(bid)
+            if etype in _TURRET_TYPES:
+                bp = ct.get_position(bid)
+                enemy_turrets.append((bp.x, bp.y))
+            elif etype in _CONVEYOR_TYPES:
+                bp = ct.get_position(bid)
+                enemy_conveyors.append((bp.x, bp.y))
+            elif etype == EntityType.BARRIER:
+                bp = ct.get_position(bid)
+                enemy_barriers.append((bp.x, bp.y))
+
+        return enemy_bots, enemy_turrets, enemy_conveyors, enemy_barriers
+
+    def _ca_find_reachable_enemy_for_turret(self, ct: Controller, tx: int, ty: int,
+                                             turret_type, range_sq: int,
+                                             current_dir=None):
+        """Return (ex, ey, fire_dir) for best-priority reachable enemy, or None."""
+        groups = self._ca_scan_visible_enemies(ct)
+        tile_pos = Position(tx, ty)
+
+        for group in groups:
+            candidates = []
+            for ex, ey in group:
+                d2 = (tx - ex) ** 2 + (ty - ey) ** 2
+                if d2 <= range_sq:
+                    candidates.append((d2, ex, ey))
+            candidates.sort()
+
+            for _d2, ex, ey in candidates:
+                epos = Position(ex, ey)
+                if current_dir is not None:
+                    if ct.can_fire_from(tile_pos, current_dir, turret_type, epos):
+                        return (ex, ey, current_dir)
+                for d in DIRECTIONS:
+                    if d == current_dir:
+                        continue
+                    if ct.can_fire_from(tile_pos, d, turret_type, epos):
+                        return (ex, ey, d)
+
+        return None
+
+    def _ca_handle_turret_status(self, ct: Controller) -> str:
+        """Report status of the turret this bot placed, or 'none'.
+
+        States: none | out_of_vision | inactive | idle | reorient | active.
+        """
+        placed = self._ca_placed_turret
+        if placed is None:
+            return "none"
+        tx, ty, btype, _bdir = placed
+        tpos = Position(tx, ty)
+
+        if not ct.is_in_vision(tpos):
+            return "out_of_vision"
+
+        bid = ct.get_tile_building_id(tpos)
+        if bid is None:
+            self._ca_placed_turret = None
+            self._ca_idle_turns = 0
+            return "inactive"
+        etype = ct.get_entity_type(bid)
+        if etype not in (EntityType.SENTINEL, EntityType.BREACH):
+            self._ca_placed_turret = None
+            self._ca_idle_turns = 0
+            return "inactive"
+        if ct.get_team(bid) != ct.get_team():
+            self._ca_placed_turret = None
+            self._ca_idle_turns = 0
+            return "inactive"
+
+        range_sq = _SENTINEL_RANGE_SQ if btype == "sentinel" else _BREACH_RANGE_SQ
+        turret_dir = ct.get_direction(bid)
+
+        result = self._ca_find_reachable_enemy_for_turret(
+            ct, tx, ty, etype, range_sq, current_dir=turret_dir)
+
+        if result is not None:
+            self._ca_idle_turns = 0
+            _ex, _ey, best_dir = result
+            return "active" if best_dir == turret_dir else "reorient"
+
+        self._ca_idle_turns += 1
+        if self._ca_idle_turns >= _CA_IDLE_THRESHOLD:
+            return "inactive"
+        return "idle"
+
+    def _ca_teardown_turret(self, ct: Controller) -> bool:
+        """Destroy the placed turret and step onto its tile. Returns True if
+        the tick was spent on teardown (caller must return)."""
+        placed = self._ca_placed_turret
+        if placed is None:
+            return False
+        tx, ty, _btype, _bdir = placed
+        tpos = Position(tx, ty)
+
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        d2 = (px - tx) ** 2 + (py - ty) ** 2
+
+        bid = ct.get_tile_building_id(tpos)
+        turret_still_there = False
+        if bid is not None and ct.get_team(bid) == ct.get_team():
+            etype = ct.get_entity_type(bid)
+            if etype in (EntityType.SENTINEL, EntityType.BREACH):
+                turret_still_there = True
+
+        if not turret_still_there and d2 == 0:
+            self._ca_placed_turret = None
+            self._ca_idle_turns = 0
+            self._ca_turret_target = None
+            return False
+
+        if not turret_still_there:
+            if d2 <= 2:
+                move_dir = pos.direction_to(tpos)
+                if ct.can_build_road(tpos):
+                    ct.build_road(tpos)
+                if ct.can_move(move_dir):
+                    ct.move(move_dir)
+                return True
+            map_w = ct.get_map_width()
+            map_h = ct.get_map_height()
+            nxt = self._astar_harness(px, py, tx, ty,
+                                      self.terrain_map, self.entity_map,
+                                      map_w, map_h, self.temp_entity_map)
+            if nxt is False:
+                return True
+            if nxt is None:
+                self._ca_placed_turret = None
+                self._ca_idle_turns = 0
+                self._ca_turret_target = None
+                return False
+            move_pos = Position(nxt[0], nxt[1])
+            move_dir = pos.direction_to(move_pos)
+            if ct.can_build_road(move_pos):
+                ct.build_road(move_pos)
+            if ct.can_move(move_dir):
+                ct.move(move_dir)
+            return True
+
+        if d2 > 2:
+            map_w = ct.get_map_width()
+            map_h = ct.get_map_height()
+            nxt = self._astar_harness(px, py, tx, ty,
+                                      self.terrain_map, self.entity_map,
+                                      map_w, map_h, self.temp_entity_map)
+            if nxt is False:
+                return True
+            if nxt is None:
+                self._ca_placed_turret = None
+                self._ca_idle_turns = 0
+                self._ca_turret_target = None
+                return False
+            move_pos = Position(nxt[0], nxt[1])
+            move_dir = pos.direction_to(move_pos)
+            if ct.can_build_road(move_pos):
+                ct.build_road(move_pos)
+            if ct.can_move(move_dir):
+                ct.move(move_dir)
+            return True
+
+        if ct.can_destroy(tpos):
+            ct.destroy(tpos)
+        if ct.can_build_road(tpos):
+            ct.build_road(tpos)
+        move_dir = pos.direction_to(tpos)
+        if ct.can_move(move_dir):
+            ct.move(move_dir)
+        return True
+
+    def _ca_try_schedule_feed_breach(self, ct: Controller, ex: int, ey: int):
+        """If the bot stands on a friendly conveyor whose feed tile is within
+        breach range of the enemy core, schedule a BREACH at the feed tile."""
+        feed = self._ca_get_feed_target(ct)
+        if feed is None:
+            return
+        fx, fy = feed
+        if (fx - ex) ** 2 + (fy - ey) ** 2 > _BREACH_RANGE_SQ:
+            return
+        feed_pos = Position(fx, fy)
+        bdir = None
+        for d in DIRECTIONS:
+            if d == Direction.CENTRE:
+                continue
+            tiles = ct.get_attackable_tiles_from(feed_pos, d, EntityType.BREACH)
+            for t in tiles:
+                if t.x == ex and t.y == ey:
+                    bdir = d
+                    break
+            if bdir is not None:
+                break
+        if bdir is not None:
+            self._ca_turret_target = (fx, fy, "breach", bdir)
+
+    # ------------------------------------------------------------------
+    # Guardian heal (Ti-side legacy).
+    # ------------------------------------------------------------------
+
     def _run_ca_guardian(self, ct: Controller):
         """Guardian mode: scan for damaged friendly buildings, walk to them, heal."""
         pos = ct.get_position()
 
-        # Phase: actively healing
         if self._ca_heal_phase == "heal":
             tx, ty = self._ca_heal_target
             target_pos = Position(tx, ty)
             if ct.can_heal(target_pos):
                 ct.heal(target_pos)
                 return
-            # Target fully healed or gone
             self._ca_heal_phase = None
             self._ca_heal_target = None
 
-        # Phase: walking to damaged entity
         if self._ca_heal_phase == "heal_walk":
             tx, ty = self._ca_heal_target
             target_pos = Position(tx, ty)
@@ -149,7 +553,6 @@ class ConveyorAttackMixin:
                 self._defender_walk_toward(ct, tx, ty)
                 return
 
-        # Scan for damaged friendlies
         target = self._find_damaged_friendly(ct)
         if target:
             dx, dy = target
@@ -164,48 +567,115 @@ class ConveyorAttackMixin:
                 self._ca_heal_phase = "heal_walk"
                 self._defender_walk_toward(ct, dx, dy)
 
+    # ------------------------------------------------------------------
+    # Main driver.
+    # ------------------------------------------------------------------
+
     def _run_conveyor_attack(self, ct: Controller):
+        self._ensure_enemy_core(ct)
+        if self.enemy_core_pos is None:
+            print(f"[CA] round={ct.get_current_round()} role={self.role} no enemy_core_pos; abort")
+            return
+        ex, ey = self.enemy_core_pos
+
         pos = ct.get_position()
         px, py = pos.x, pos.y
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
 
-        # Ensure we know the enemy core position
-        self._ensure_enemy_core(ct)
-        if self.enemy_core_pos is None:
-            return
-        ex, ey = self.enemy_core_pos
-
-        # --- Pending sentinel placement ---
-        if self._ca_sentinel_target is not None:
-            sx, sy = self._ca_sentinel_target
-            sentinel_dir = Position(sx, sy).direction_to(Position(ex, ey))
-            result = self._execute_build(ct, "sentinel", sx, sy, build_dir=sentinel_dir)
-            if result is True:
-                self._ca_sentinel_target = None
-                self._reset_conveyor_state()
-                self.role = ROLE_HARVESTER
-            elif result is None:
-                self._ca_sentinel_target = None  # unreachable, give up
-            return
-
-        # --- Guardian mode: heal damaged friendly buildings nearby ---
-        if self._ca_guardian:
-            self._run_ca_guardian(ct)
-            return
+        rnd = ct.get_current_round()
+        print(f"[CA] r={rnd} role={self.role} pos=({px},{py}) enemy_core=({ex},{ey}) "
+              f"turret_target={self._ca_turret_target} placed={self._ca_placed_turret} "
+              f"idle={self._ca_idle_turns} guardian={self._ca_guardian}")
 
         self._debug_goal = (ex, ey)
 
-        # --- Walk to waypoint after bridge ---
-        if self._conv_walk_to_waypoint(ct, pos, px, py, map_w, map_h):
+        # 1. Pending turret build.
+        if self._ca_turret_target is not None:
+            tx, ty, btype, bdir = self._ca_turret_target
+            print(f"[CA] r={rnd} step1 pending turret build {btype}@({tx},{ty}) dir={bdir}")
+            result = self._execute_build(ct, btype, tx, ty, build_dir=bdir)
+            print(f"[CA] r={rnd} step1 build result={result}")
+            if result is True:
+                self._ca_placed_turret = (tx, ty, btype, bdir)
+                self._ca_idle_turns = 0
+                self._ca_turret_target = None
+                self._ca_on_turret_placed(ct)
+                print(f"[CA] r={rnd} step1 turret placed; on_turret_placed ran")
+            elif result is None:
+                self._ca_turret_target = None
+                print(f"[CA] r={rnd} step1 turret target cleared (build failed permanently)")
             return
 
-        # --- Compute enemy-core-adjacent goal tiles ---
+        # 2. Feed-target pre-breach (ax-conveyor only; Ti-side avoids breach).
+        if self._ca_placed_turret is None and self.role == ROLE_AX_CONVEYOR:
+            self._ca_try_schedule_feed_breach(ct, ex, ey)
+            if self._ca_turret_target is not None:
+                print(f"[CA] r={rnd} step2 scheduled feed breach target={self._ca_turret_target}")
+                return
+
+        # 3. Turret maintenance.
+        if self._ca_placed_turret is not None:
+            status = self._ca_handle_turret_status(ct)
+            print(f"[CA] r={rnd} step3 turret status={status}")
+            if status in ("inactive", "reorient"):
+                if self._ca_teardown_turret(ct):
+                    print(f"[CA] r={rnd} step3 teardown in progress")
+                    return
+
+        # 4. Guardian heal (legacy Ti-side; _ca_guardian never set in current code).
+        if self._ca_guardian:
+            print(f"[CA] r={rnd} step4 guardian heal")
+            self._run_ca_guardian(ct)
+            return
+
+        # 5. Vision-triggered placement.
+        vision = self._ca_scan_vision(ct)
+        print(f"[CA] r={rnd} step5 vision bots={vision.bots} turrets={vision.turrets} convs={vision.convs}")
+        if vision.bots > 0 or vision.turrets > 0:
+            etype = self._ca_pick_turret_type(ct, vision)
+            if etype == EntityType.SENTINEL:
+                bdir = self._ca_pick_sentinel_dir(ct)
+                btype = "sentinel"
+            else:
+                bdir = self._ca_pick_breach_dir(ct)
+                btype = "breach"
+            print(f"[CA] r={rnd} step5 vision-triggered build {btype}@({px},{py}) dir={bdir}")
+            self._ca_turret_target = (px, py, btype, bdir)
+            result = self._execute_build(ct, btype, px, py, build_dir=bdir)
+            print(f"[CA] r={rnd} step5 build result={result}")
+            if result is True:
+                self._ca_placed_turret = (px, py, btype, bdir)
+                self._ca_idle_turns = 0
+                self._ca_turret_target = None
+                self._ca_on_turret_placed(ct)
+            elif result is None:
+                self._ca_turret_target = None
+            return
+
+        # 6. Conveyor extension.
+        # Preamble: if a handoff (e.g. ax-attack after foundry build) seeded
+        # _harvester_pos, pick an optimal empty start tile cardinal to that
+        # anchor and walk there before starting the chain. Mirrors the
+        # preamble in role_harvester._run_conveyor_build.
         goals = _get_enemy_core_adjacent_goals(ex, ey, self.terrain_map,
                                                 self.entity_map, map_w, map_h,
                                                 self.forbidden_tiles)
+        print(f"[CA] r={rnd} step6 conveyor-extend enemy_core_adj_goals={len(goals)}")
+        if self._conv_navigate_to_start(ct, pos, px, py, map_w, map_h):
+            print(f"[CA] r={rnd} step6 navigate_to_start consumed tick")
+            return
+        if self._conv_plan_from_harvester(ct, px, py, map_w, map_h, ex, ey,
+                                          dest_cx=ex, dest_cy=ey,
+                                          dest_goals=goals,
+                                          disable_merge=True):
+            print(f"[CA] r={rnd} step6 plan_from_harvester consumed tick")
+            return
 
-        # --- Intermediate targets for long distances ---
+        if self._conv_walk_to_waypoint(ct, pos, px, py, map_w, map_h):
+            print(f"[CA] r={rnd} step6 walk_to_waypoint consumed tick wp={self._walk_waypoint}")
+            return
+
         int_goals, using_intermediate = self._compute_intermediate_goals(
             px, py, ex, ey, map_w, map_h, CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES)
         if int_goals:
@@ -218,7 +688,6 @@ class ConveyorAttackMixin:
         if not use_goals:
             return
 
-        # --- Cache path, only recompute when position changes ---
         if (self._conveyor_path is not None
                 and self._conveyor_cache_pos == (px, py)):
             path = self._conveyor_path
@@ -230,34 +699,37 @@ class ConveyorAttackMixin:
                 else:
                     self._conv_astar_saved = None
 
-            path, is_merge = conveyor_astar(px, py, use_goals, self.terrain_map,
-                                            self.entity_map, map_w, map_h,
-                                            self.forbidden_tiles, ex, ey,
-                                            saved_state=conv_saved)
+            path, _is_merge = conveyor_astar(px, py, use_goals, self.terrain_map,
+                                             self.entity_map, map_w, map_h,
+                                             self.forbidden_tiles, ex, ey,
+                                             saved_state=conv_saved)
 
             if isinstance(path, tuple) and len(path) > 0 and path[0] == "resume":
                 self._conv_astar_saved = ((px, py), path)
+                print(f"[CA] r={rnd} step6 conveyor_astar resume saved")
                 return
             self._conv_astar_saved = None
 
             self._conveyor_path = path
             self._conveyor_cache_pos = (px, py)
+            print(f"[CA] r={rnd} step6 conveyor_astar path_len={len(path) if path else None} "
+                  f"using_intermediate={using_intermediate} goals={len(use_goals)}")
         if path is None:
             self._conv_stuck_count += 1
+            print(f"[CA] r={rnd} step6 conveyor_astar FAILED stuck={self._conv_stuck_count}")
             if self._conv_stuck_count >= 5:
                 self._ca_reset()
                 self._conv_stuck_count = 0
+                print(f"[CA] r={rnd} step6 stuck-limit hit; reset")
             return
         self._conv_stuck_count = 0
 
-        # --- Determine direction for conveyor at current tile ---
         if len(path) > 0:
             next_x, next_y = path[0][0], path[0][1]
         else:
             if using_intermediate:
                 self._invalidate_path_cache()
                 return
-            # At goal tile — find adjacent enemy core tile to point at
             next_x, next_y = px, py
             for ddx, ddy in _CARDINAL_DELTAS:
                 ct_x, ct_y = px + ddx, py + ddy
@@ -269,21 +741,32 @@ class ConveyorAttackMixin:
         ddy = next_y - py
         conv_dir = _DELTA_TO_DIRECTION.get((ddx, ddy))
 
-        # --- Stop condition: next conveyor tile too close to enemy core ---
+        # Stop condition: next conveyor tile close enough to enemy core → schedule turret.
+        # Breach-attack mode stops at breach range and places a BREACH; otherwise sentinel.
         next_dist_sq = (next_x - ex) ** 2 + (next_y - ey) ** 2
-        if next_dist_sq < CONV_ATTACK_STOP_DIST_SQ:
-            self._ca_sentinel_target = (next_x, next_y)
+        print(f"[CA] r={rnd} step6 next=({next_x},{next_y}) dir={conv_dir} next_d2={next_dist_sq}")
+        if self._breach_attack:
+            if next_dist_sq <= _BREACH_RANGE_SQ:
+                bdir = self._ca_pick_breach_dir_from(ct, next_x, next_y, ex, ey)
+                if bdir is None:
+                    bdir = Position(next_x, next_y).direction_to(Position(ex, ey))
+                self._ca_turret_target = (next_x, next_y, "breach", bdir)
+                print(f"[CA] r={rnd} step6 STOP-ZONE schedule breach@({next_x},{next_y}) dir={bdir}")
+        elif next_dist_sq < CONV_ATTACK_STOP_DIST_SQ:
+            sentinel_dir = Position(next_x, next_y).direction_to(Position(ex, ey))
+            self._ca_turret_target = (next_x, next_y, "sentinel", sentinel_dir)
+            print(f"[CA] r={rnd} step6 STOP-ZONE schedule sentinel@({next_x},{next_y}) dir={sentinel_dir}")
 
-        # --- Build conveyor at current tile if needed ---
         cur_ent = self.entity_map.get((px, py), E_NONE)
         needs_build = cur_ent not in (E_CONVEYOR, E_BRIDGE)
+        print(f"[CA] r={rnd} step6 cur_ent={cur_ent} needs_build={needs_build}")
         if needs_build and conv_dir is not None:
             my_pos = Position(px, py)
             if cur_ent != E_NONE:
                 if cur_ent == E_MARKER + ENEMY_OFFSET:
-                    pass  # enemy marker — build over it
+                    pass
                 elif cur_ent >= ENEMY_OFFSET:
-                    self._ca_sentinel_target = None  # stay in build mode until tile is clear
+                    self._ca_turret_target = None  # stay in build mode until tile is clear
                     if ct.can_fire(my_pos):
                         ct.fire(my_pos)
                     return
@@ -293,23 +776,25 @@ class ConveyorAttackMixin:
                     else:
                         return
             conv_ti, _ = ct.get_conveyor_cost()
-            if self._check_ti_reserve(ct, conv_ti) and ct.can_build_conveyor(my_pos, conv_dir):
+            if self._check_ti_reserve(ct, conv_ti, discount=0.5) and ct.can_build_conveyor(my_pos, conv_dir):
                 ct.build_conveyor(my_pos, conv_dir)
                 self._my_chain_tiles.add((px, py))
                 self._invalidate_path_cache()
-                # Chain complete at real goal (enemy-core-adjacent)
                 if len(path) == 0 and not using_intermediate:
                     self._ca_reset()
                     return
-                # After building conveyor, also try to move forward
-                if len(path) > 0 and path[0][2] == EDGE_CONVEYOR and self._ca_sentinel_target is None:
+                if len(path) > 0 and path[0][2] == EDGE_CONVEYOR and self._ca_turret_target is None:
                     step_x, step_y = path[0][0], path[0][1]
                     move_dir = pos.direction_to(Position(step_x, step_y))
                     if ct.can_move(move_dir):
                         ct.move(move_dir)
+            else:
+                conv_ti, conv_ax = ct.get_conveyor_cost()
+                ti, ax = ct.get_global_resources()
+                if ti < conv_ti or ax < conv_ax:
+                    return
             return
 
-        # --- Current tile already has conveyor, advance to next tile ---
         if len(path) == 0:
             if using_intermediate:
                 self._invalidate_path_cache()
@@ -321,14 +806,27 @@ class ConveyorAttackMixin:
         step = path[0]
         edge_type = step[2]
 
+        print(f"[CA] r={rnd} step6 walk-step edge={edge_type} step={step}")
         if edge_type == EDGE_CONVEYOR:
             self._advance_to_next(ct, pos, step, map_w, map_h)
         elif edge_type == EDGE_BRIDGE:
-            self._execute_bridge_step(ct, pos, step, path, map_w, map_h)
-            # Bridge landed in stop zone → place sentinel at bridge target
+            # Pass goals so _execute_bridge_step can exact-match the bridge target
+            # against a goal tile and terminate the chain (bridges land stacks on
+            # their target; adjacency to goal is NOT sufficient for bridges).
+            self._execute_bridge_step(ct, pos, step, path, map_w, map_h,
+                                      disable_merge=True, goals=goals)
+            # Bridge landed in stop zone → schedule turret at bridge target.
             if self._walk_waypoint is not None:
                 wx, wy = self._walk_waypoint
                 wd = (wx - ex) ** 2 + (wy - ey) ** 2
-                if wd <= CONV_ATTACK_STOP_DIST_SQ:
-                    self._ca_sentinel_target = (wx, wy)
+                if self._breach_attack:
+                    if wd <= _BREACH_RANGE_SQ:
+                        bdir = self._ca_pick_breach_dir_from(ct, wx, wy, ex, ey)
+                        if bdir is None:
+                            bdir = Position(wx, wy).direction_to(Position(ex, ey))
+                        self._ca_turret_target = (wx, wy, "breach", bdir)
+                        self._walk_waypoint = None
+                elif wd <= CONV_ATTACK_STOP_DIST_SQ:
+                    sentinel_dir = Position(wx, wy).direction_to(Position(ex, ey))
+                    self._ca_turret_target = (wx, wy, "sentinel", sentinel_dir)
                     self._walk_waypoint = None

@@ -45,6 +45,7 @@ from constants import (
     ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_CONVEYOR_ATTACK, ROLE_ATTACK_OUTER,
     ROLE_ORE_BLOCKER, ROLE_AX_CONVEYOR, ROLE_AX_ATTACK,
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
+    AXC_EXPLORE_INITIAL_RADIUS,
 )
 from bulletin import _pick_bulletin_tile, BulletinMixin
 from local_map import LocalMapMixin
@@ -69,6 +70,7 @@ from role_ore_blocker import OreBlockerMixin
 from role_ax_conveyor import AxConveyorMixin
 from role_ax_attack import AxAttackMixin
 from role_launcher import LauncherMixin
+from role_breach import BreachMixin
 from flow_measure import FlowMeasureMixin
 
 
@@ -96,6 +98,7 @@ class Player(
     AxConveyorMixin,
     AxAttackMixin,
     LauncherMixin,
+    BreachMixin,
     FlowMeasureMixin,
 ):
     def __init__(self):
@@ -172,10 +175,13 @@ class Player(
         self._walk_stuck_pos = None       # last (px, py) seen during walk/retreat
         self._walk_stuck_count = 0        # rounds at same _walk_stuck_pos
         self._walk_sentinel_stepoff = None  # (x, y) bot position when entering sentinel phase
-        self._ca_sentinel_target = None  # (x, y) pending sentinel placement for conveyor attack
-        self._ca_guardian = False        # True after sentinel placed, enters heal patrol
+        self._ca_turret_target = None    # (tx, ty, btype, bdir) pending turret placement
+        self._ca_placed_turret = None    # (tx, ty, btype, bdir) durable record of turret we built
+        self._ca_idle_turns = 0          # consecutive rounds placed turret had no reachable enemy
+        self._ca_guardian = False        # True after sentinel placed, enters heal patrol (Ti legacy, unused)
         self._ca_heal_target = None      # (x, y) current heal target in guardian mode
         self._ca_heal_phase = None       # None, "heal_walk", or "heal"
+        self._breach_attack = False      # True when ax-attack wants a BREACH at chain end instead of SENTINEL
         self._harvester_pos = None    # (x, y) harvester just built (for initial conveyor_astar)
         self._conv_start_tile = None  # (x, y) optimal first conveyor tile from harvester
 
@@ -186,11 +192,7 @@ class Player(
         self._axc_phase = "select"    # "select"|"approach_ti"|"build_harvester"|"chain"|"done"
         self._axc_ti_chain_tiles = set()  # cumulative Ti-chain tiles across all pairs; forbidden as merge targets during chain_back
         self._axc_conveyors_completed = 0  # count of chain_back conveyors completed; switches to ax_attack once >1
-
-        # --- Ax attack state ---
-        self._axa_turret_target = None   # (tx, ty, btype, bdir) — pending build target
-        self._axa_placed_turret = None   # (tx, ty, btype, bdir) — durable record of turret we built
-        self._axa_idle_turns = 0         # consecutive rounds placed turret had no reachable enemy
+        self._axc_explore_radius = AXC_EXPLORE_INITIAL_RADIUS  # Chebyshev box half-width around core; set to map size after first chain_back
 
         # --- Attack follower state ---
         self._afol_phase = 1               # 1 = detect leader, 2 = follow leader, 3 = attack
@@ -274,6 +276,9 @@ class Player(
 
         # --- Gunner state ---
         self._gunner_target_id = None  # entity ID of locked-on target
+
+        # --- Breach state ---
+        self._breach_target_id = None  # entity ID of locked-on target
 
         # --- Random attacker state ---
         self._ra_phase = "travel_mid"      # "travel_mid", "visit_targets", "attack_harvester", "attack_conv", "placing_sentinel", "random_walk"
@@ -386,6 +391,8 @@ class Player(
             self._run_sentinel(ct)
         elif self.entity_type == EntityType.LAUNCHER:
             self._run_launcher(ct)
+        elif self.entity_type == EntityType.BREACH:
+            self._run_breach(ct)
 
     # ------------------------------------------------------------------
     # Bot dispatch
