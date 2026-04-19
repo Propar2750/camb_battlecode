@@ -20,11 +20,20 @@ import sys
 from cambc import Controller
 
 from constants import (
-    E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_BRIDGE, E_HARVESTER,
-    E_FOUNDRY,
+    E_CORE, E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_BRIDGE,
+    E_HARVESTER, E_FOUNDRY, E_BARRIER, E_GUNNER, E_SENTINEL, E_BREACH,
+    E_LAUNCHER, E_MARKER, ENEMY_OFFSET, T_WALL, T_UNKNOWN,
 )
 
 _CP_PULL_SRC_CODES = frozenset((E_HARVESTER, E_FOUNDRY))
+
+# Friendly entity codes that block a cardinal (impassable friendly + marker +
+# friendly conveyor-like). Friendly road and friendly builder bots do NOT block.
+_CP_BLOCKING_FRIENDLY = frozenset((
+    E_CORE, E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_BRIDGE,
+    E_HARVESTER, E_FOUNDRY, E_BARRIER, E_GUNNER, E_SENTINEL, E_BREACH,
+    E_LAUNCHER, E_MARKER,
+))
 
 _CP_CONV_CODES = frozenset((E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_BRIDGE))
 _CP_VISION_RSQ = 20
@@ -40,8 +49,63 @@ class ConveyorPatrolMixin:
     conv_forward: dict
     _cp_phase: "str | None"
     _cp_move_target: "tuple[int, int] | None"
+    _cp_barrier_target: "tuple[int, int] | None"
+    _cp_barrier_blacklist: set
     _def_phase: "str | None"
     _def_heal_target: "tuple[int, int] | None"
+
+    def _cp_empty_cardinals(
+        self, ct: Controller, x: int, y: int
+    ) -> list[tuple[int, int]]:
+        """Return cardinals of (x,y) that are 'empty' for a harvester/foundry.
+
+        A cardinal is NOT empty if it has: an enemy building/unit, a friendly
+        conveyor/splitter/armoured conveyor/bridge, any friendly impassable
+        entity (core, harvester, foundry, barrier, gunner, sentinel, breach,
+        launcher) or a friendly marker, or wall terrain, or is out of bounds.
+        Friendly roads and friendly builder bots do NOT block.
+        Unknown tiles (no terrain info) are logged and skipped.
+        """
+        mw = ct.get_map_width()
+        mh = ct.get_map_height()
+        tmap = self.terrain_map
+        emap = self.entity_map
+        out: list[tuple[int, int]] = []
+        for dx, dy in _CP_CARDINALS:
+            nx, ny = x + dx, y + dy
+            if nx < 0 or ny < 0 or nx >= mw or ny >= mh:
+                continue
+            key = (nx, ny)
+            terrain = tmap.get(key, T_UNKNOWN)
+            if terrain == T_UNKNOWN:
+                print(
+                    f"[cp] unknown terrain at {key} adjacent to ({x},{y}) "
+                    "— skipping")
+                continue
+            if terrain == T_WALL:
+                continue
+            code = emap.get(key)
+            if code is not None:
+                if code >= ENEMY_OFFSET:
+                    continue
+                if code in _CP_BLOCKING_FRIENDLY:
+                    continue
+            out.append(key)
+        return out
+
+    def _cp_build_barrier(self, ct: Controller, tx: int, ty: int):
+        """Build a barrier at (tx, ty) via shared _execute_build.
+
+        Returns the _execute_build result: True on success, False if still
+        navigating/stepping off, None on failure.
+        """
+        return self._execute_build(ct, "barrier", tx, ty)
+
+    def _cp_has_empty_cardinal(
+        self, ct: Controller, x: int, y: int
+    ) -> bool:
+        """True iff harvester/foundry at (x,y) has at least one empty cardinal."""
+        return bool(self._cp_empty_cardinals(ct, x, y))
 
     def _cp_adjacent_flow_tiles(self, ct: Controller) -> list[tuple[int, int]] | None:
         """Tiles that feed into, or are fed by, the conveyor/bridge under the bot.
@@ -208,6 +272,29 @@ class ConveyorPatrolMixin:
                 best = (x, y)
         return best
 
+    def _cp_pick_barrier_target(
+        self, ct: Controller
+    ) -> tuple[int, int] | None:
+        """Scan friendly harvesters/foundries in entity_map for an empty
+        cardinal tile we haven't blacklisted. Returns the cardinal tile
+        (where a barrier should be placed), or None."""
+        blacklist = self._cp_barrier_blacklist
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        best: tuple[int, int] | None = None
+        best_d = 10 ** 9
+        for (hx, hy), code in self.entity_map.items():
+            if code != E_HARVESTER and code != E_FOUNDRY:
+                continue
+            for (cx, cy) in self._cp_empty_cardinals(ct, hx, hy):
+                if (cx, cy) in blacklist:
+                    continue
+                d = (cx - px) ** 2 + (cy - py) ** 2
+                if d < best_d:
+                    best_d = d
+                    best = (cx, cy)
+        return best
+
     def _cp_walk_to(self, ct: Controller, tx: int, ty: int) -> None:
         """A* walk to (tx, ty). Delegates to DefenderMixin._defender_walk_toward."""
         self._defender_walk_toward(ct, tx, ty)
@@ -234,6 +321,49 @@ class ConveyorPatrolMixin:
             self._cp_phase = None
             self._def_phase = None
             self._def_heal_target = None
+
+        # ── Barrier placement around friendly harvesters/foundries ──
+        # Drop a stale target if the cardinal is no longer "empty" (something
+        # got built there already, enemy arrived, etc.) — don't blacklist in
+        # that case, the spot simply doesn't need a barrier anymore.
+        if self._cp_barrier_target is not None:
+            btx, bty = self._cp_barrier_target
+            host_ok = False
+            for (hx, hy), code in self.entity_map.items():
+                if code != E_HARVESTER and code != E_FOUNDRY:
+                    continue
+                if abs(hx - btx) + abs(hy - bty) == 1:
+                    if (btx, bty) in self._cp_empty_cardinals(ct, hx, hy):
+                        host_ok = True
+                        break
+            if not host_ok:
+                self._cp_barrier_target = None
+
+        if self._cp_barrier_target is None:
+            pick = self._cp_pick_barrier_target(ct)
+            if pick is not None:
+                self._cp_barrier_target = pick
+                self._cp_move_target = None
+                print(f"[cp] phase=barricading new_target={pick} pos=({pos.x},{pos.y})")
+
+        if self._cp_barrier_target is not None:
+            self._cp_phase = "barricading"
+            btx, bty = self._cp_barrier_target
+            result = self._cp_build_barrier(ct, btx, bty)
+            if result is True:
+                print(f"[cp] barrier placed at ({btx},{bty})")
+                self._cp_barrier_target = None
+                self._cp_phase = None
+                return
+            if result is False:
+                # Still navigating / firing / stepping off — keep the target.
+                return
+            # result is None — _execute_build failed (unreachable, etc.).
+            print(f"[cp] barrier FAILED at ({btx},{bty}) — blacklisting")
+            self._cp_barrier_blacklist.add((btx, bty))
+            self._cp_barrier_target = None
+            self._cp_phase = None
+            # Fall through to conveyor drift this round.
 
         if self._cp_move_target is not None:
             tx, ty = self._cp_move_target

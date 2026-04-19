@@ -321,8 +321,10 @@ class Player(
         self._def_patrol_target = None   # (x, y) last chosen ring patrol tile
 
         # --- Conveyor patrol state ---
-        self._cp_phase = None           # None, "defending", "calculating", "moving"
+        self._cp_phase = None           # None, "defending", "barricading", "calculating", "moving"
         self._cp_move_target = None     # (x, y) persistent patrol destination
+        self._cp_barrier_target = None  # (x, y) cardinal tile we are trying to barrier
+        self._cp_barrier_blacklist = set()  # tiles we've failed to barrier
 
         # --- Launcher state ---
         self._launcher_core_pos = None  # (x, y) nearest core seen from launcher vision
