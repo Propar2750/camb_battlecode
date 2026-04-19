@@ -216,8 +216,8 @@ class CoreMixin:
             self.spawn_queue.extend([ROLE_HARVESTER_AX] * needed)
 
         # Foundry builder (triggered when raw axionite detected on conveyors near core)
-        if self._raw_ax_detected and self.num_foundry_builders_spawned < 1:
-            self.spawn_queue.append(ROLE_FOUNDRY_BUILDER)
+        # if self._raw_ax_detected and self.num_foundry_builders_spawned < 1:
+        #     self.spawn_queue.append(ROLE_FOUNDRY_BUILDER)
 
         # Attack squad (requires known symmetry) — ambush, support, outer, then leader
         if ti > ATTACKER_TI_THRESHOLD * scale and current_round > ATTACKER_ROUND_THRESHOLD and self._bulletin_has_symmetry:
