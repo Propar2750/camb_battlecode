@@ -121,6 +121,7 @@ class HarvesterAxMixin:
         if best is not None:
             self.goal = best
             self._ax_goal_is_ore = True
+            print(f"[AX R{ct.get_current_round()} @({pos.x},{pos.y})] goal=ORE {best} dist²={best_dist}")
             return
 
         # Fallback: extend init_dir from current position outward
@@ -158,23 +159,26 @@ class HarvesterAxMixin:
 
         self.goal = (gx, gy)
         self._ax_goal_is_ore = False
+        print(f"[AX R{ct.get_current_round()} @({pos.x},{pos.y})] goal=EXPLORE ({gx},{gy}) dir={self.init_dir}")
 
     def _run_harvester_ax(self, ct: Controller):
         """Axionite harvester: find ax ore → build harvester → conveyor back to core → foundry setup.
         Same pattern as _run_harvester but targets T_ORE_AX, with an extra foundry phase."""
+        _rnd = ct.get_current_round()
+        _p = ct.get_position()
+        print(f"[AX R{_rnd} @({_p.x},{_p.y})] tick goal={self.goal} is_ore={self._ax_goal_is_ore} "
+            f"conv_mode={self._conveyor_mode} stuck={self._stuck_count}")
+
         # --- Conveyor building mode ---
         if self._conveyor_mode:
             if self._def_phase is not None:
                 self._def_phase = None
                 self._def_heal_target = None
-            self._run_conveyor_build(ct)
+            print(f"[AX R{_rnd} @({_p.x},{_p.y})] -> conveyor_build "
+                f"harvester_pos={self._harvester_pos} start_tile={self._conv_start_tile} "
+                f"path_len={len(self._conveyor_path) if self._conveyor_path else 'None'}")
+            self._run_conveyor_build(ct, prefer_merge_only=True)
             return
-
-        # --- Barrier protection phase ---
-        if self._barrier_phase:
-            if self._run_barrier_phase(ct):
-                return
-            # Barrier phase done or aborted — fall through to normal logic
 
         # --- Opportunistic heal: damaged friendlies within dist² ≤ 13 ---
         pos = ct.get_position()
@@ -202,6 +206,7 @@ class HarvesterAxMixin:
             self._stuck_pos = cur
             self._stuck_count = 0
         if self._stuck_count >= 8:
+            print(f"[AX R{_rnd} @({pos.x},{pos.y})] STUCK>=8 -> reset dir={self._least_explored_dir(ct)} recalc goal")
             self.init_dir = self._least_explored_dir(ct)
             self._recalc_goal = True
             self._stuck_count = 0
@@ -217,66 +222,46 @@ class HarvesterAxMixin:
         map_h = ct.get_map_height()
         goal_x, goal_y = self.goal
 
-        # --- If goal is ore and we're cardinally adjacent, build harvester ---
+        # --- If goal is ore, delegate placement to _execute_build ---
         if self._ax_goal_is_ore:
             ore_x, ore_y = goal_x, goal_y
             ent = self.entity_map.get((ore_x, ore_y), E_NONE)
-            if ent == E_HARVESTER:
+            if ent == E_HARVESTER or ent == E_HARVESTER + ENEMY_OFFSET:
+                print(f"[AX R{_rnd} @({pos.x},{pos.y})] ore {self.goal} already has HARVESTER -> unreachable")
                 self._ax_goal_is_ore = False
                 self.unreachable_tiles.add(self.goal)
                 self._recalc_goal = True
                 return
             if self.temp_entity_map.get((ore_x, ore_y), E_NONE) == E_BUILDER_BOT:
-                # Another friendly builder bot is on this ore — abandon and
-                # pick a different ore (mark unreachable so recalc skips it).
+                print(f"[AX R{_rnd} @({pos.x},{pos.y})] ore {self.goal} blocked by friendly BOT -> unreachable")
                 self.unreachable_tiles.add(self.goal)
                 self._ax_goal_is_ore = False
                 self._recalc_goal = True
                 return
-            dx, dy = ore_x - pos.x, ore_y - pos.y
-            is_cardinal_adj = (dx == 0 or dy == 0) and (dx * dx + dy * dy == 1)
-            if is_cardinal_adj:
-                ore_pos = Position(ore_x, ore_y)
-                # Enemy impassable building on ore — builder bots can't attack it.
-                if ent in _ENEMY_IMPASSABLE_BUILDINGS:
-                    self.unreachable_tiles.add(self.goal)
-                    self._ax_goal_is_ore = False
-                    self._recalc_goal = True
-                    return
-                if ent >= ENEMY_OFFSET and ent != E_MARKER + ENEMY_OFFSET:
-                    if ct.can_fire(ore_pos):
-                        ct.fire(ore_pos)
-                    return
-                if ent != E_NONE and ent != E_ROAD and ent != E_BARRIER and ent != E_MARKER + ENEMY_OFFSET:
-                    self.unreachable_tiles.add(self.goal)
-                    self._ax_goal_is_ore = False
-                    self._recalc_goal = True
-                    return
-                # Enter barrier protection phase: walk onto ore, place barriers on
-                # non-conveyor cardinal neighbors, then step off and build harvester.
-                self._enter_barrier_phase(ct, ore_x, ore_y)
+            if ent in _ENEMY_IMPASSABLE_BUILDINGS:
+                print(f"[AX R{_rnd} @({pos.x},{pos.y})] ore {self.goal} has enemy impassable bldg -> unreachable")
+                self.unreachable_tiles.add(self.goal)
                 self._ax_goal_is_ore = False
+                self._recalc_goal = True
                 return
 
-            # Retarget A* to nearest cardinal neighbor of the ore
-            best_adj = None
-            best_dist = float('inf')
-            for ddx, ddy in _CARDINAL_DELTAS:
-                ax, ay = ore_x + ddx, ore_y + ddy
-                if ax < 0 or ax >= map_w or ay < 0 or ay >= map_h:
-                    continue
-                t = self.terrain_map.get((ax, ay), T_UNKNOWN)
-                if t in (T_WALL, T_ORE_TI, T_ORE_AX):
-                    continue
-                dist = (ax - pos.x) ** 2 + (ay - pos.y) ** 2
-                if dist < best_dist:
-                    best_dist = dist
-                    best_adj = (ax, ay)
-            if best_adj is None:
+            result = self._execute_build(ct, "harvester", ore_x, ore_y)
+            if result is True:
+                print(f"[AX MINE SUCCESS] round={_rnd} ore=({ore_x},{ore_y})")
+                self._conveyor_mode = True
+                self._harvester_pos = (ore_x, ore_y)
+                self._conv_start_tile = None
+                self._my_chain_tiles = set()
+                self._bad_merge_edges = set()
+                self._my_bridge_tiles = set()
+                self._ax_goal_is_ore = False
+            elif result is None:
+                print(f"[AX R{_rnd} @({pos.x},{pos.y})] _execute_build UNREACHABLE ore={self.goal}")
                 self.unreachable_tiles.add(self.goal)
+                self._ax_goal_is_ore = False
                 self._recalc_goal = True
-                return
-            goal_x, goal_y = best_adj
+            # result False: still working (navigating / waiting) — just return
+            return
 
         # --- Reached non-ore goal ---
         if pos.x == goal_x and pos.y == goal_y:
@@ -287,8 +272,10 @@ class HarvesterAxMixin:
                                   self.terrain_map, self.entity_map,
                                   map_w, map_h, self.temp_entity_map)
         if nxt is False:
+            print(f"[AX R{_rnd} @({pos.x},{pos.y})] A* resuming to ({goal_x},{goal_y})")
             return
         if nxt is None:
+            print(f"[AX R{_rnd} @({pos.x},{pos.y})] A* FAILED to ({goal_x},{goal_y}) goal={self.goal} -> unreachable")
             self.unreachable_tiles.add(self.goal)
             if not self._ax_goal_is_ore:
                 self.init_dir = self._least_explored_dir(ct)
@@ -309,12 +296,16 @@ class HarvesterAxMixin:
         road_ti, _ = ct.get_road_cost()
         if self._check_ti_reserve(ct, road_ti) and ct.can_build_road(move_pos):
             ct.build_road(move_pos)
+            print(f"[AX R{_rnd} @({pos.x},{pos.y})] build_road {nxt} goal={self.goal}")
         elif not ct.can_move(move_dir):
             ti, _ax = ct.get_global_resources()
             road_ti, road_ax = ct.get_road_cost()
+            print(f"[AX R{_rnd} @({pos.x},{pos.y})] BLOCKED can't move {move_dir.name} to {nxt} "
+                f"ti={ti}/{road_ti} ax={_ax}/{road_ax} goal={self.goal}")
             if ti < road_ti or _ax < road_ax:
                 if self._stuck_count > 0:
                     self._stuck_count -= 1
             return
         if ct.can_move(move_dir):
             ct.move(move_dir)
+            print(f"[AX R{_rnd} @({pos.x},{pos.y})] move {move_dir.name} -> {nxt} goal={self.goal}")

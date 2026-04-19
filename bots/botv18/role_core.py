@@ -226,13 +226,16 @@ class CoreMixin:
             self.spawn_queue.extend([ROLE_HARVESTER] * needed)
 
         # Axionite harvesters
-        if ti > HARVESTER_AX_TI_THRESHOLD * scale and current_round > HARVESTER_AX_ROUND_THRESHOLD and self.num_harvesters_ax_spawned < MAX_HARVESTERS_AX:
+        # WARNING: TEMPORARILY DISABLED — `current_round > 2000` is unreachable
+        # (matches end at round 2000), so ROLE_HARVESTER_AX will NEVER spawn.
+        # Remove the `and current_round > 2000` clause to re-enable ax harvesters.
+        if ti > HARVESTER_AX_TI_THRESHOLD * scale and current_round > HARVESTER_AX_ROUND_THRESHOLD and self.num_harvesters_ax_spawned < MAX_HARVESTERS_AX and current_round > 2000:
             needed = MAX_HARVESTERS_AX - self.num_harvesters_ax_spawned
             self.spawn_queue.extend([ROLE_HARVESTER_AX] * needed)
 
         # Foundry builder (triggered when raw axionite detected on conveyors near core)
-        # if self._raw_ax_detected and self.num_foundry_builders_spawned < 1:
-        #     self.spawn_queue.append(ROLE_FOUNDRY_BUILDER)
+        if self._raw_ax_detected and self.num_foundry_builders_spawned < 1:
+            self.spawn_queue.append(ROLE_FOUNDRY_BUILDER)
 
         # Attack squad (requires known symmetry) — ambush, support, outer, then leader
         if ti > ATTACKER_TI_THRESHOLD * scale and current_round > ATTACKER_ROUND_THRESHOLD and self._bulletin_has_symmetry:

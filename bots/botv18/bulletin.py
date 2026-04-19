@@ -98,13 +98,18 @@ def _pick_bulletin_tile(core_pos: Position, ct: Controller) -> Position:
     for pos in all_candidates:
         if pos.x < 0 or pos.x >= map_w or pos.y < 0 or pos.y >= map_h:
             continue
-        env = ct.get_tile_env(pos)
-        if env != Environment.EMPTY:
-            continue
-        # Skip tiles occupied by enemy buildings (e.g., road built over our marker)
-        bid = ct.get_tile_building_id(pos)
-        if bid is not None and ct.get_team(bid) != my_team:
-            continue
+        # Bots may be spawned far enough from the core that some candidate
+        # tiles are outside their r²=20 vision. Trust the core's deterministic
+        # choice for out-of-vision tiles rather than probing (which would raise).
+        in_vis = ct.is_in_vision(pos)
+        if in_vis:
+            env = ct.get_tile_env(pos)
+            if env != Environment.EMPTY:
+                continue
+            # Skip tiles occupied by enemy buildings (e.g., road built over our marker)
+            bid = ct.get_tile_building_id(pos)
+            if bid is not None and ct.get_team(bid) != my_team:
+                continue
         if is_core and not ct.can_place_marker(pos):
             continue
         return pos
@@ -112,9 +117,10 @@ def _pick_bulletin_tile(core_pos: Position, ct: Controller) -> Position:
     for pos in all_candidates:
         if not (0 <= pos.x < map_w and 0 <= pos.y < map_h):
             continue
-        bid = ct.get_tile_building_id(pos)
-        if bid is not None and ct.get_team(bid) != my_team:
-            continue
+        if ct.is_in_vision(pos):
+            bid = ct.get_tile_building_id(pos)
+            if bid is not None and ct.get_team(bid) != my_team:
+                continue
         if is_core and not ct.can_place_marker(pos):
             continue
         return pos

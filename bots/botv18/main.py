@@ -195,6 +195,7 @@ class Player(
         self._barrier_ore_pos = None      # (x, y) ore tile to protect
         self._barrier_conv_tile = None    # (x, y) cardinal neighbor reserved for conveyor chain
         self._barrier_remaining = []      # list of (x, y) cardinal neighbors still needing barriers
+        self._barrier_bot_wait = {}       # (x,y) -> rounds waited for a friendly bot to vacate
 
         # --- Ax conveyor state ---
         self._axc_ti_pos = None       # (x, y) selected Ti ore tile for this chain
@@ -261,11 +262,17 @@ class Player(
         # --- Foundry builder state ---
         self._fb_target_pos = None        # (x, y) conveyor tile carrying raw ax to destroy
         self._fb_target_dir = None        # Direction the target conveyor was pointing
-        self._fb_phase = 1                # 1 = find & replace with splitter, 2 = place foundry, 3 = connect, 4 = done
+        self._fb_target_kind = None       # 'conveyor' | 'bridge' | None — how terminus feeds core
+        self._fb_phase = 1                # 1 = find & replace with splitter, 2 = place foundry, 3 = connect (legacy), 4 = done, 5 = reconnect supply chain
         self._fb_foundry_target = None    # (x, y) tile chosen for foundry placement (saved once)
         self._fb_stepped_off = False      # True after bot walked onto target and stepped off
         self._fb_ax_chain = set()         # tiles belonging to the current incoming ax supply chain
         self._fb_all_processed_chains = set()  # union of all ax chains we've already set up foundries for
+        self._fb_foundry_replaced_conveyor = False  # True if phase 2 demolished a conveyor — phase 5 needed
+        self._fb_p5_step = None           # 'find' | 'place' | 'check_connect' | 'connect' | None
+        self._fb_p5_splitter_pos = None   # (x, y) where the 2nd splitter goes (= upstream conveyor of foundry)
+        self._fb_p5_splitter_dir = None   # primary Direction for the 2nd splitter
+        self._fb_p5_connect_pos = None    # perpendicular output tile we route to core
 
         # --- Marker guard state ---
         self._mg_phase = None  # "attack" when on tile firing, "retreat" when stepping off

@@ -20,7 +20,7 @@ Algorithm (no "visit 3 candidates" exhaustive search — cheaper):
     6. Once confirmed (_scout_found_symmetry), return to bulletin-adjacent tile
        and place a marker with `value = symmetry << 5` (role bits=0 signals a
        scout report, not a role assignment).
-    7. After reporting, the scout converts itself to ROLE_AX_CONVEYOR and
+    7. After reporting, the scout converts itself to ROLE_HARVESTER_AX and
        continues from there.
 
 Public API (ScoutMixin):
@@ -67,7 +67,7 @@ from constants import (
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
     T_WALL, T_EMPTY, T_ORE_TI, T_ORE_AX, T_UNKNOWN,
     E_NONE, E_MARKER, ENEMY_OFFSET, E_CORE,
-    ROLE_AX_CONVEYOR,
+    ROLE_HARVESTER_AX,
     _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
 )
 if TYPE_CHECKING:
@@ -302,10 +302,10 @@ class ScoutMixin:
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
 
-        # --- Already reported → become ax_conveyor ---
+        # --- Already reported → become harvester_ax ---
         if self._scout_reported:
-            self.role = ROLE_AX_CONVEYOR
-            self._run_ax_conveyor(ct)
+            self.role = ROLE_HARVESTER_AX
+            self._run_harvester_ax(ct)
             return
 
         # --- First-run init ---

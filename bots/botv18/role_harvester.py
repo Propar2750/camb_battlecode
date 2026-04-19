@@ -158,6 +158,7 @@ class HarvesterMixin:
     _barrier_ore_pos: Optional[tuple]
     _barrier_conv_tile: Optional[tuple]
     _barrier_remaining: list
+    _barrier_bot_wait: dict
 
     # Entities that should NOT be destroyed on a barrier target tile.
     _BARRIER_SKIP_FRIENDLY = frozenset((
@@ -283,6 +284,7 @@ class HarvesterMixin:
         self._barrier_ore_pos = (ore_x, ore_y)
         self._barrier_conv_tile = None
         self._barrier_remaining = []
+        self._barrier_bot_wait = {}
         print(f"[BARRIER R{ct.get_current_round()}] ENTER ore=({ore_x},{ore_y}) -> phase=plan")
 
     def _run_barrier_phase(self, ct: Controller) -> bool:
@@ -467,13 +469,32 @@ class HarvesterMixin:
                     self._barrier_remaining.pop(0)
                     continue
 
-                # Another builder bot standing on target — rotate and retry next round
+                # Another builder bot standing on target
                 if self.temp_entity_map.get((bx, by), E_NONE) == E_BUILDER_BOT:
-                    print(f"[BARRIER R{ct.get_current_round()}] place: ROTATE builder bot on ({bx},{by})")
+                    # If the bot is on an ore tile, the ore blocks barrier
+                    # placement anyway — skip this cardinal permanently.
+                    tcode = self.terrain_map.get((bx, by), 0)
+                    if tcode in (T_ORE_TI, T_ORE_AX):
+                        print(f"[BARRIER R{ct.get_current_round()}] place: SKIP builder bot on ore tile ({bx},{by})")
+                        self._barrier_remaining.pop(0)
+                        self._barrier_bot_wait.pop((bx, by), None)
+                        continue
+                    waited = self._barrier_bot_wait.get((bx, by), 0) + 1
+                    self._barrier_bot_wait[(bx, by)] = waited
+                    if waited >= 10:
+                        print(f"[BARRIER R{ct.get_current_round()}] place: SKIP builder bot still on ({bx},{by}) after {waited} rounds")
+                        self._barrier_remaining.pop(0)
+                        self._barrier_bot_wait.pop((bx, by), None)
+                        continue
+                    print(f"[BARRIER R{ct.get_current_round()}] place: ROTATE builder bot on ({bx},{by}) (waited={waited})")
                     self._barrier_remaining.append(self._barrier_remaining.pop(0))
                     return True
 
                 if ent == E_ROAD:
+                    barrier_ti, _ = ct.get_barrier_cost()
+                    if not self._check_ti_reserve(ct, barrier_ti):
+                        print(f"[BARRIER R{ct.get_current_round()}] place: WAIT can't afford barrier, skip destroying road at ({bx},{by})")
+                        return True
                     print(f"[BARRIER R{ct.get_current_round()}] place: DESTROY road at ({bx},{by}) before barrier")
                     if ct.can_destroy(target_pos):
                         ct.destroy(target_pos)
@@ -708,7 +729,10 @@ class HarvesterMixin:
                         ct.fire(ore_pos)
                     return
                 # Skip building Ti harvester if axionite is nearby (ax priority).
-                if self._axionite_nearby(ct, ore_x, ore_y):
+                # WARNING: TEMPORARILY DISABLED — `ct.get_current_round() > 2000` is
+                # unreachable (matches end at round 2000), so harvesters will NEVER
+                # convert to ROLE_AX_CONVEYOR. Remove the extra clause to re-enable.
+                if self._axionite_nearby(ct, ore_x, ore_y) and ct.get_current_round() > 2000:
                     self.role = ROLE_AX_CONVEYOR
                     self._goal_is_ore = False
                     self._recalc_goal = True
@@ -796,7 +820,8 @@ class HarvesterMixin:
                             dest_cx=None, dest_cy=None,
                             dest_goals=None, dest_tiles=None,
                             disable_merge=False,
-                            forbidden_merge_tiles=None):
+                            forbidden_merge_tiles=None,
+                            prefer_merge_only=False):
         """Build a conveyor chain from the harvester tile back to the core.
         Uses conveyor A* to plan an optimal path (cardinal conveyors + bridges).
         For long distances, uses intermediate waypoints to stay within the A*
@@ -829,7 +854,8 @@ class HarvesterMixin:
                                           dest_cx=dest_cx, dest_cy=dest_cy,
                                           dest_goals=dest_goals,
                                           disable_merge=disable_merge,
-                                          forbidden_merge_tiles=forbidden_merge_tiles):
+                                          forbidden_merge_tiles=forbidden_merge_tiles,
+                                          prefer_merge_only=prefer_merge_only):
             return
         if self._conv_walk_to_waypoint(ct, pos, px, py, map_w, map_h):
             return
@@ -871,6 +897,16 @@ class HarvesterMixin:
             merge_tiles -= self._my_bridge_tiles
             if forbidden_merge_tiles:
                 merge_tiles -= forbidden_merge_tiles
+
+        # prefer_merge_only: once any friendly conveyor/bridge exists to merge
+        # into, drop the core-fallback goal so the chain is forced to merge
+        # rather than routing all the way to the core. If no merge target is
+        # available yet, retain the core goals so the bot doesn't stall.
+        if prefer_merge_only and merge_tiles:
+            use_goals = []
+            goals = []
+            using_intermediate = False
+            self._using_intermediate = False
 
         if not use_goals and not merge_tiles:
             return
@@ -1098,7 +1134,8 @@ class HarvesterMixin:
     def _conv_plan_from_harvester(self, ct, px, py, map_w, map_h, cx, cy, *,
                                    dest_cx=None, dest_cy=None,
                                    dest_goals=None, disable_merge=False,
-                                   forbidden_merge_tiles=None):
+                                   forbidden_merge_tiles=None,
+                                   prefer_merge_only=False):
         """Plan conveyor path from harvester position. Returns True if this phase is active.
 
         Destination kwargs pass through to `_pick_conv_start_from_harvester`;
@@ -1109,7 +1146,8 @@ class HarvesterMixin:
             px, py, map_w, map_h, cx, cy,
             dest_cx=dest_cx, dest_cy=dest_cy,
             dest_goals=dest_goals, disable_merge=disable_merge,
-            forbidden_merge_tiles=forbidden_merge_tiles)
+            forbidden_merge_tiles=forbidden_merge_tiles,
+            prefer_merge_only=prefer_merge_only)
         if start_tile == "resume":
             # A* still computing; keep _harvester_pos so we retry next round.
             return True
@@ -1123,7 +1161,8 @@ class HarvesterMixin:
     def _pick_conv_start_from_harvester(self, px, py, map_w, map_h, cx, cy, *,
                                          dest_cx=None, dest_cy=None,
                                          dest_goals=None, disable_merge=False,
-                                         forbidden_merge_tiles=None):
+                                         forbidden_merge_tiles=None,
+                                         prefer_merge_only=False):
         """Heavy lifting for _conv_plan_from_harvester.
 
         Runs conveyor_astar seeded at the harvester tile.
@@ -1161,9 +1200,16 @@ class HarvesterMixin:
             self._conv_astar_saved = None
             return None
 
-        int_goals, _ = self._compute_intermediate_goals(
-            hx, hy, dest_cx, dest_cy, map_w, map_h, 10, 10)
-        use_goals = int_goals if int_goals else goals
+        if prefer_merge_only and merge_tiles:
+            # Force merge: drop core goals so the chain must join an existing
+            # friendly conveyor line rather than routing to the core.
+            goals = []
+            int_goals = []
+            use_goals = []
+        else:
+            int_goals, _ = self._compute_intermediate_goals(
+                hx, hy, dest_cx, dest_cy, map_w, map_h, 10, 10)
+            use_goals = int_goals if int_goals else goals
 
         conv_saved = None
         if self._conv_astar_saved is not None:
