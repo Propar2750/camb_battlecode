@@ -201,19 +201,25 @@ class CoreMixin:
                 )
                 return
 
-        # Offensive defense, marker guard & defenders — on-demand when enemy detected near core
+        # Defenders — any enemy near the core. Odef only when an enemy turret
+        # is actually visible (odef is tuned for cracking turret emplacements).
         enemy_pos = self._detect_nearby_enemy(ct)
         if enemy_pos is not None:
             self._detected_enemy_pos = enemy_pos
             threat_count = self._count_nearby_threats(ct)
-            odef_cap = 1 if threat_count <= 2 else MAX_OFFENSIVE_DEFENDERS
-            if self.num_offensive_defenders_spawned < odef_cap:
-                self.spawn_queue.append(ROLE_OFFENSIVE_DEFENSE)
-            if not self._marker_guard_spawned:
-                self.spawn_queue.append(ROLE_MARKER_GUARD)
             defender_cap = min(MAX_DEFENDERS, threat_count)
             if self.num_defenders_spawned < defender_cap:
                 self.spawn_queue.append(ROLE_DEFENDER)
+            if self._enemy_turret_visible(ct):
+                odef_cap = 1 if threat_count <= 2 else MAX_OFFENSIVE_DEFENDERS
+                if self.num_offensive_defenders_spawned < odef_cap:
+                    self.spawn_queue.append(ROLE_OFFENSIVE_DEFENSE)
+
+        # Marker guard — independent trigger: enemy within dist² ≤ 9 of bulletin tile.
+        if (not self._marker_guard_spawned
+                and self.bulletin_tile is not None
+                and self._enemy_near_bulletin(ct)):
+            self.spawn_queue.append(ROLE_MARKER_GUARD)
 
         # Scouts
         if not self._bulletin_has_symmetry and ti > SCOUT_TI_THRESHOLD * scale and current_round > SCOUT_ROUND_THRESHOLD and self.num_scouts_spawned < MAX_SCOUTS:
@@ -299,6 +305,40 @@ class CoreMixin:
                              EntityType.BREACH, EntityType.LAUNCHER):
                     count += 1
         return count
+
+    def _enemy_turret_visible(self, ct: Controller) -> bool:
+        """True iff any enemy turret is visible to the core."""
+        my_team = ct.get_team()
+        for bid in ct.get_nearby_buildings():
+            if ct.get_team(bid) == my_team:
+                continue
+            etype = ct.get_entity_type(bid)
+            if etype in (EntityType.GUNNER, EntityType.SENTINEL,
+                         EntityType.BREACH, EntityType.LAUNCHER):
+                return True
+        return False
+
+    def _enemy_near_bulletin(self, ct: Controller) -> bool:
+        """True iff an enemy unit/turret is within dist² ≤ 9 of the bulletin tile."""
+        if self.bulletin_tile is None:
+            return False
+        my_team = ct.get_team()
+        bt = self.bulletin_tile
+        for uid in ct.get_nearby_units():
+            if ct.get_team(uid) == my_team:
+                continue
+            if bt.distance_squared(ct.get_position(uid)) <= 9:
+                return True
+        for bid in ct.get_nearby_buildings():
+            if ct.get_team(bid) == my_team:
+                continue
+            etype = ct.get_entity_type(bid)
+            if etype not in (EntityType.GUNNER, EntityType.SENTINEL,
+                             EntityType.BREACH, EntityType.LAUNCHER):
+                continue
+            if bt.distance_squared(ct.get_position(bid)) <= 9:
+                return True
+        return False
 
     def _pick_spawn_toward(self, ct: Controller, target: Position):
         """Pick the spawn tile (adjacent to core) closest to target. Falls back to any available."""
