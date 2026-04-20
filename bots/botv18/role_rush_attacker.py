@@ -84,6 +84,12 @@ _STAGING_ALLOWED_TERRAIN = frozenset((T_EMPTY, T_ORE_TI, T_ORE_AX))
 _STAGING_BOT_SCAN_R2 = 13
 _STAGING_CLOSE_BOT_DIST_SQ = 9
 _STAGING_TAG_ORDER = {"none": 0, "far": 1, "close": 2}
+_STAGING_CONVEYOR_ENTS = frozenset((
+    E_CONVEYOR + ENEMY_OFFSET,
+    E_SPLITTER + ENEMY_OFFSET,
+    E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
+    E_BRIDGE + ENEMY_OFFSET,
+))
 
 _RU_FAIL_FORGET_ROUNDS = 100
 
@@ -286,7 +292,11 @@ class RushAttackerMixin:
         # adjacent tiles preferred over a far "safer" tile, but within the
         # same distance ring we still pick the one with fewer enemy bots
         # nearby.
-        results.sort(key=lambda r: (r[3], _STAGING_TAG_ORDER[r[1]]))
+        results.sort(key=lambda r: (
+            _STAGING_TAG_ORDER[r[1]],
+            0 if r[2] in _STAGING_CONVEYOR_ENTS else 1,
+            r[3],
+        ))
         return results
 
     def _ru_pick_sentinel_dir(self, ct: Controller, sx: int, sy: int) -> Direction:
@@ -712,7 +722,12 @@ class RushAttackerMixin:
                 return (x - lx) * (x - lx) + (y - ly) * (y - ly)
             harv.sort(key=d2, reverse=True)
             fed.sort(key=d2, reverse=True)
-            stage.sort(key=lambda r: (-d2(r[0]), r[3], _STAGING_TAG_ORDER[r[1]]))
+            stage.sort(key=lambda r: (
+                -d2(r[0]),
+                _STAGING_TAG_ORDER[r[1]],
+                0 if r[2] in _STAGING_CONVEYOR_ENTS else 1,
+                r[3],
+            ))
 
         pos = ct.get_position()
         stage_xy = [row[0] for row in stage[:3]]

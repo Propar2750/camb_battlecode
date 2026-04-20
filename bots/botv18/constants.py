@@ -87,7 +87,7 @@ RESERVE_MULTIPLIER = 2       # 2x the cost of (builder bot + sentinel)
 # Spawn configuration
 # ---------------------------------------------------------------------------
 
-INITIAL_HARVESTERS = 2          # harvesters spawned unconditionally at start
+INITIAL_HARVESTERS = 3          # harvesters spawned unconditionally at start
 INITIAL_HARVESTER_TI_THRESHOLD = 0  # no resource gate for initial harvesters
 
 MAX_SCOUTS = 1
@@ -98,7 +98,7 @@ MAX_HARVESTERS = 5              # total harvesters (including initial)
 HARVESTER_TI_THRESHOLD = 400
 HARVESTER_ROUND_THRESHOLD = 300   # min round before spawning extra harvesters
 
-MAX_DEFENDERS = 3                # defenders spawned on-demand when core sees enemy
+MAX_DEFENDERS = 5                # defenders spawned on-demand when core sees enemy
 DEFENDER_MAX_CORE_DIST_SQ = 100   # max dist² from friendly core a defender may patrol to
 MAX_OFFENSIVE_DEFENDERS = 2# offensive defenders spawned on-demand when core sees enemy
 
@@ -129,7 +129,7 @@ AX_CONVEYOR_TI_THRESHOLD = 350     # Ti needed before spawning an ax conveyor bu
 AX_CONVEYOR_ROUND_THRESHOLD = 350    # no round gate — spawn as soon as Ti threshold is met
 AXC_EXPLORE_INITIAL_RADIUS = 15    # Chebyshev half-width of exploration box around our core; opens to whole map after first chain_back completes
 
-MAX_RUSH_ATTACKERS = 2             # rush attackers — spawned at match start before initial harvesters
+MAX_RUSH_ATTACKERS = 1             # rush attackers — spawned at match start before initial harvesters
 
 MAX_CONVEYOR_PATROL = 3            # conveyor-patrol bots (stub role — feature-flagged off)
 CONVEYOR_PATROL_TI_THRESHOLD = 200 # Ti required before spawning a conveyor patrol
