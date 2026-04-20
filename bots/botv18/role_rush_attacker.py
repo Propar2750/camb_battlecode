@@ -31,6 +31,9 @@ from constants import (
     ENEMY_OFFSET,
 )
 
+_RU_BOT_MAX_HP = 40
+_RU_RETREAT_HP_THRESHOLD = 28
+_RU_RETREAT_SCAN_R = 5
 _HARVESTER_CARDINAL_ALLOWED = frozenset((E_NONE, E_ROAD, E_MARKER, _ENEMY_MARKER))
 _FRIENDLY_TURRET_CODES = frozenset((E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER))
 _HARVESTER_MAX_FRIENDLY_TURRET_CARDINALS = 1
@@ -349,7 +352,6 @@ class RushAttackerMixin:
         etc.) so _execute_attack_on_tile starts from a clean slate."""
         self._ru_atk_target_bid = None
         self._ru_atk_target_hp = None
-        self._ru_atk_self_hp = None
         self._ru_atk_stalled = False
 
     def _execute_attack_on_tile(self, ct: Controller, *, reset: bool = False) -> str:
@@ -359,23 +361,14 @@ class RushAttackerMixin:
             "Attack failed"     — fired but target HP did not drop, or no
                                   target on the tile to begin with.
             "Attack in progress" — fight ongoing (fired or couldn't fire yet).
-            "Under attack"      — our own HP has dropped since last call.
 
         Pass reset=True on the first call for a new target (or after the bot
         moved) to re-initialise HP tracking.
         """
         pos = ct.get_position()
-        my_hp = ct.get_hp()
 
         if reset:
             self._reset_attack_target()
-
-        # Under-attack check first — caller may want to disengage regardless
-        # of target state.
-        if self._ru_atk_self_hp is not None and my_hp < self._ru_atk_self_hp:
-            self._ru_atk_self_hp = my_hp
-            return "Under attack"
-        self._ru_atk_self_hp = my_hp
 
         bid = ct.get_tile_building_id(pos)
         if bid is None:
@@ -433,7 +426,6 @@ class RushAttackerMixin:
         attempt (new target tile, or after abandoning)."""
         self._ru_bld_target = None
         self._ru_bld_dir = None
-        self._ru_bld_self_hp = None
         self._ru_bld_stalled = False
         self._ru_bld_fail_count = 0
         self._ru_bld_attacking = False
@@ -447,7 +439,6 @@ class RushAttackerMixin:
                                   unsupported).
             "Attack in progress" — stepping off, waiting for cooldown/Ti, or
                                   build command just issued this round.
-            "Under attack"      — our own HP dropped since last call.
 
         Supported `etype`: EntityType.SENTINEL, EntityType.LAUNCHER,
         EntityType.GUNNER. Pass reset=True on the first call for a new target
@@ -483,18 +474,12 @@ class RushAttackerMixin:
             return "Attack failed"
 
         pos = ct.get_position()
-        my_hp = ct.get_hp()
         r = ct.get_current_round()
 
         if reset:
             print(f"[RU-BLD r{r} ({pos.x},{pos.y})] reset etype={etype}")
             self._reset_build_target()
 
-        if self._ru_bld_self_hp is not None and my_hp < self._ru_bld_self_hp:
-            print(f"[RU-BLD r{r} ({pos.x},{pos.y})] under_attack hp {self._ru_bld_self_hp}->{my_hp}")
-            self._ru_bld_self_hp = my_hp
-            return "Under attack"
-        self._ru_bld_self_hp = my_hp
 
         if self._ru_bld_target is None:
             self._ru_bld_target = (pos.x, pos.y)
@@ -531,8 +516,6 @@ class RushAttackerMixin:
             if atk == "Attack failed":
                 self._ru_bld_stalled = True
                 return "Attack failed"
-            if atk == "Under attack":
-                return "Under attack"
             return "Attack in progress"
 
         # Friendly occupant of the target: destroy it (destroy() uses no
@@ -653,12 +636,16 @@ class RushAttackerMixin:
         to prefer the one farthest from self._ru_last_goal.
         """
         cur_round = ct.get_current_round()
+        danger = self.dangerous_tiles
         harv = [xy for xy in self._find_nearby_attackable_harvesters(ct)
-                if not self._ru_is_blacklisted(xy, cur_round)]
+                if not self._ru_is_blacklisted(xy, cur_round)
+                and xy not in danger]
         fed = [xy for xy in self._find_conveyor_fed_targets(ct)
-               if not self._ru_is_blacklisted(xy, cur_round)]
+               if not self._ru_is_blacklisted(xy, cur_round)
+               and xy not in danger]
         stage = [row for row in self._find_empty_core_staging_tiles(ct)
-                 if not self._ru_is_blacklisted(row[0], cur_round)]
+                 if not self._ru_is_blacklisted(row[0], cur_round)
+                 and row[0] not in danger]
 
         reroute = (self._ru_last_goal_result == "failed"
                    and self._ru_last_goal is not None)
@@ -804,12 +791,71 @@ class RushAttackerMixin:
 
         self.walk_toward(ct, gx, gy, strict_goal=False, reserve_discount=0.5)
 
-    def _ru_under_attack_response(self, ct: Controller) -> None:
-        """STUB — invoked after build helper returns "Under attack". Intentionally
-        not implemented; fill in later."""
-        r = ct.get_current_round()
+    def _ru_check_under_attack(self, ct: Controller) -> bool:
+        """Global HP-drop detection. Returns True iff HP dropped since last
+        tick. Always updates self._ru_last_hp. Safe to call every tick in
+        every phase."""
+        my_hp = ct.get_hp()
+        prev = self._ru_last_hp
+        self._ru_last_hp = my_hp
+        if prev is not None and my_hp < prev:
+            pos = ct.get_position()
+            r = ct.get_current_round()
+            print(f"[RU r{r} ({pos.x},{pos.y})] under_attack detected "
+                  f"hp {prev}->{my_hp}")
+            return True
+        return False
+
+    def _ru_pick_retreat_tile(self, ct: Controller):
+        """Scan a _RU_RETREAT_SCAN_R-radius square around the bot and pick
+        the closest passable tile that is NOT in self.dangerous_tiles. Falls
+        back to the bot's own position if nothing qualifies."""
         pos = ct.get_position()
-        print(f"[RU r{r} ({pos.x},{pos.y})] under_attack_response STUB")
+        px, py = pos.x, pos.y
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        terrain = self.terrain_map
+        danger = self.dangerous_tiles
+        best = None
+        best_d = None
+        R = _RU_RETREAT_SCAN_R
+        for dx in range(-R, R + 1):
+            for dy in range(-R, R + 1):
+                tx, ty = px + dx, py + dy
+                if tx < 0 or tx >= map_w or ty < 0 or ty >= map_h:
+                    continue
+                t = terrain.get((tx, ty))
+                if t is None or t == T_WALL:
+                    continue
+                if (tx, ty) in danger:
+                    continue
+                d = dx * dx + dy * dy
+                if best_d is None or d < best_d:
+                    best_d = d
+                    best = (tx, ty)
+        return best if best is not None else (px, py)
+
+    def _ru_under_attack_response(self, ct: Controller) -> None:
+        """Retreat+heal tick. Heals self and steps one tile toward the
+        nearest non-dangerous tile. Caller is expected to return after
+        this."""
+        pos = ct.get_position()
+        r = ct.get_current_round()
+
+        if (self._ru_retreat_goal is None
+                or self._ru_retreat_goal == (pos.x, pos.y)
+                or self._ru_retreat_goal in self.dangerous_tiles):
+            self._ru_retreat_goal = self._ru_pick_retreat_tile(ct)
+            print(f"[RU r{r} ({pos.x},{pos.y})] retreat new_goal={self._ru_retreat_goal}")
+
+        gx, gy = self._ru_retreat_goal
+        self._debug_goal = (gx, gy)
+
+        if ct.can_heal(pos):
+            ct.heal(pos)
+
+        if (pos.x, pos.y) != (gx, gy):
+            self.walk_toward(ct, gx, gy, strict_goal=False, reserve_discount=0.5)
 
     def _run_rush_attacker(self, ct: Controller):
         pos = ct.get_position()
@@ -819,6 +865,30 @@ class RushAttackerMixin:
         if not getattr(self, "_ru_logged_init", False):
             print(f"[RU r{r} ({px},{py})] rush attacker spawned, phase={self._ru_phase}")
             self._ru_logged_init = True
+
+        my_hp = ct.get_hp()
+        self._ru_check_under_attack(ct)
+
+        if self._ru_retreating:
+            if my_hp >= _RU_BOT_MAX_HP:
+                self._ru_retreating = False
+                self._ru_retreat_goal = None
+                print(f"[RU r{r} ({px},{py})] retreat->resume hp={my_hp}")
+            else:
+                self._ru_under_attack_response(ct)
+                return
+        elif my_hp < _RU_RETREAT_HP_THRESHOLD:
+            if self._ru_current_goal is not None:
+                gx, gy = self._ru_current_goal
+                self._ru_mark_goal_result(ct, gx, gy, "failed")
+                self._ru_clear_current_goal()
+            self._reset_build_target()
+            self._ru_retreating = True
+            self._ru_retreat_goal = None
+            print(f"[RU r{r} ({px},{py})] retreat enter hp={my_hp} "
+                  f"threshold={_RU_RETREAT_HP_THRESHOLD}")
+            self._ru_under_attack_response(ct)
+            return
 
         if self._ru_phase == "scouting":
             # Seed predicted enemy core on first run.
@@ -915,10 +985,5 @@ class RushAttackerMixin:
             if result == "Attack failed":
                 self._ru_mark_goal_result(ct, gx, gy, "failed")
                 self._ru_clear_current_goal()
-                return
-            if result == "Under attack":
-                self._ru_mark_goal_result(ct, gx, gy, "failed")
-                self._ru_clear_current_goal()
-                self._ru_under_attack_response(ct)
                 return
             return

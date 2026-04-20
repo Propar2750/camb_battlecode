@@ -365,11 +365,9 @@ class Player(
         self._ru_phase = "scouting"         # "scouting" -> "walking_to_enemy_core"
         self._ru_atk_target_bid = None      # building id currently being attacked
         self._ru_atk_target_hp = None       # last observed target HP
-        self._ru_atk_self_hp = None         # last observed own HP (detects "Under attack")
         self._ru_atk_stalled = False        # latched True once "Attack failed" is detected
         self._ru_bld_target = None          # (tx, ty) tile we're trying to plant a sentinel on
         self._ru_bld_dir = None             # Direction chosen at latch time, cached
-        self._ru_bld_self_hp = None         # last observed own HP (detects "Under attack")
         self._ru_bld_stalled = False        # latched True once "Attack failed" is detected
         self._ru_bld_fail_count = 0         # consecutive can_build_sentinel failures
         self._ru_goal_history = {}          # {(x,y) -> ("success", None) | ("failed", round)}
@@ -383,6 +381,9 @@ class Player(
         self._ru_explore_goal = None        # (gx, gy) current exploration waypoint, or None
         self._ru_target_pos = None          # Position of the currently-latched goal, mirrors _ru_current_goal
         self._ru_unreachable = set()        # {(x,y)} tiles A* has failed on — excluded from picker
+        self._ru_last_hp = None             # last-seen hp across all phases, global attack detection
+        self._ru_retreating = False         # sticky: True while retreating + healing back to max
+        self._ru_retreat_goal = None        # (x,y) nearest safe tile for retreat, cached
 
         # --- Flow measurement state ---
         self._flow_target = None       # (x,y) conveyor tile to measure
