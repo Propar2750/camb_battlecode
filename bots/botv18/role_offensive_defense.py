@@ -128,7 +128,7 @@ _SENTINEL_RANGE_SQ = 32
 _GUNNER_RANGE_SQ = 13
 _ODEF_IDLE_THRESHOLD = 5  # consecutive turns with no enemy before sentinel considered inactive
 _ODEF_NAV_TIMEOUT = 20    # max rounds in navigate phase before aborting
-_HEAL_LEASH_SQ = 9        # heal damaged friendlies within this dist² of turret
+_HEAL_LEASH_SQ = 16        # heal damaged friendlies within this dist² of turret
 
 # Tiles where we can't place a sentinel (entity codes)
 _UNBUILDABLE_ENTITIES = frozenset((
