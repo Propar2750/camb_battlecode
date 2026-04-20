@@ -686,9 +686,14 @@ class HarvesterMixin:
         else:
             self._stuck_pos = cur
             self._stuck_count = 0
-        if self._stuck_count >= 8:
-            print(f"[HV r{_r} ({pos.x},{pos.y})] phase=stuck count={self._stuck_count} new_dir={self._least_explored_dir(ct)}")
-            self.init_dir = self._least_explored_dir(ct)
+        if self._stuck_count >= 10:
+            new_dir = self._least_explored_dir(ct)
+            if self.goal is not None:
+                self._temp_unreachable_until[self.goal] = ct.get_current_round() + 30
+                print(f"[HV r{_r} ({pos.x},{pos.y})] phase=stuck count={self._stuck_count} temp_block={self.goal} until+30 new_dir={new_dir}")
+            else:
+                print(f"[HV r{_r} ({pos.x},{pos.y})] phase=stuck count={self._stuck_count} new_dir={new_dir}")
+            self.init_dir = new_dir
             self._recalc_goal = True
             self._stuck_count = 0
 

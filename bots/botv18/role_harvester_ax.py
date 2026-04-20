@@ -210,9 +210,14 @@ class HarvesterAxMixin:
         else:
             self._stuck_pos = cur
             self._stuck_count = 0
-        if self._stuck_count >= 8:
-            print(f"[AX R{_rnd} @({pos.x},{pos.y})] STUCK>=8 -> reset dir={self._least_explored_dir(ct)} recalc goal")
-            self.init_dir = self._least_explored_dir(ct)
+        if self._stuck_count >= 10:
+            new_dir = self._least_explored_dir(ct)
+            if self.goal is not None:
+                self._temp_unreachable_until[self.goal] = ct.get_current_round() + 30
+                print(f"[AX R{_rnd} @({pos.x},{pos.y})] STUCK>=10 temp_block={self.goal} until+30 dir={new_dir}")
+            else:
+                print(f"[AX R{_rnd} @({pos.x},{pos.y})] STUCK>=10 dir={new_dir}")
+            self.init_dir = new_dir
             self._recalc_goal = True
             self._stuck_count = 0
 

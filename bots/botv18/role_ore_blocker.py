@@ -398,6 +398,20 @@ class OreBlockerMixin:
         px, py = pos.x, pos.y
         r = ct.get_current_round()
 
+        # --- Position-stuck reset: clear A* state if pinned for 10+ rounds ---
+        cur = (px, py)
+        if cur == self._stuck_pos:
+            self._stuck_count += 1
+        else:
+            self._stuck_pos = cur
+            self._stuck_count = 0
+        if self._stuck_count >= 10:
+            print(f"[OB r{r} ({px},{py})] STUCK>=10 reset astar_saved/visited")
+            self._astar_saved = None
+            self._visited_tiles.clear()
+            self._intermediate_goal = None
+            self._stuck_count = 0
+
         # --- First-run init ---
         if self._ob_phase == "init":
             if self.known_symmetry != 0:

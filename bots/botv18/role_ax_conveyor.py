@@ -553,7 +553,9 @@ class AxConveyorMixin:
         else:
             self._stuck_pos = cur
             self._stuck_count = 0
-        if self._stuck_count >= 8:
+        if self._stuck_count >= 10:
+            if self.goal is not None:
+                self._temp_unreachable_until[self.goal] = ct.get_current_round() + 30
             self.init_dir = self._axc_least_explored_dir_boxed(ct)
             self._recalc_goal = True
             self._stuck_count = 0

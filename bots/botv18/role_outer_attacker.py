@@ -391,6 +391,22 @@ class OuterAttackerMixin:
             print(f"[OA r{rnd} ({px},{py})] init, oatk_phase={self._oatk_phase}, atk_phase={getattr(self, '_atk_phase', None)}")
             self._oatk_logged_init = True
 
+        # --- Position-stuck reset: clear A* state if pinned for 10+ rounds ---
+        # Skip during wait phase (intentional idle).
+        if self._oatk_phase != "wait":
+            cur = (px, py)
+            if cur == self._stuck_pos:
+                self._stuck_count += 1
+            else:
+                self._stuck_pos = cur
+                self._stuck_count = 0
+            if self._stuck_count >= 10:
+                print(f"[OA r{rnd} ({px},{py})] STUCK>=10 reset astar_saved/visited")
+                self._astar_saved = None
+                self._visited_tiles.clear()
+                self._intermediate_goal = None
+                self._stuck_count = 0
+
         # --- WAIT phase: poll bulletin for leader spawn ---
         if self._oatk_phase == "wait":
             self._oatk_phase_wait(ct)
