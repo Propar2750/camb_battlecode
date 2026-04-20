@@ -1,8 +1,8 @@
 #!/bin/bash
 # Run downloadedbotv15 vs botv14 on all maps in parallel and tally results
 
-BOT1="bots/downloadedbotv15"
-BOT2="bots/botv18"
+BOT1="bots/botv18"
+BOT2="bots/botv18_uploaded"
 MAPS_DIR="maps"
 RESULTS_DIR="/tmp/cambc_results_$$"
 PARALLEL=${1:-4}  # number of parallel jobs, default 4
@@ -49,10 +49,10 @@ run_match() {
     } > "$outfile"
 
     # Print live progress
-    if [ "$winner" = "downloadedbotv15" ]; then
-        tag="v15 WIN"
-    elif [ "$winner" = "botv18" ]; then
+    if [ "$winner" = "botv18" ]; then
         tag="v18 WIN"
+    elif [ "$winner" = "botv18_uploaded" ]; then
+        tag="v18_uploaded WIN"
     else
         tag="UNKNOWN"
     fi
@@ -102,12 +102,12 @@ for f in $(ls "$RESULTS_DIR"/*.txt 2>/dev/null | sort); do
     units_raw=$(grep "Units" "$f" | sed 's/^  Units//' | tr -s ' ')
     buildings_raw=$(grep "Buildings" "$f" | sed 's/^  Buildings//' | tr -s ' ')
 
-    if [ "$result" = "downloadedbotv15" ]; then
+    if [ "$result" = "botv18" ]; then
         wins_bot1=$((wins_bot1 + 1))
-        wtag="v15"
-    elif [ "$result" = "botv18" ]; then
-        wins_bot2=$((wins_bot2 + 1))
         wtag="v18"
+    elif [ "$result" = "botv18_uploaded" ]; then
+        wins_bot2=$((wins_bot2 + 1))
+        wtag="v18_up"
     else
         errors=$((errors + 1))
         wtag="???"
@@ -122,14 +122,14 @@ echo "=========================================="
 echo "RESULTS SUMMARY"
 echo "=========================================="
 echo "Total maps:            $total"
-echo "downloadedbotv15 wins: $wins_bot1"
-echo "botv18 wins:           $wins_bot2"
+echo "botv18 wins:           $wins_bot1"
+echo "botv18_uploaded wins:  $wins_bot2"
 echo "Errors/Unknown:        $errors"
 if [ $((wins_bot1 + wins_bot2)) -gt 0 ]; then
     pct=$(( wins_bot1 * 100 / (wins_bot1 + wins_bot2) ))
     echo ""
-    echo "downloadedbotv15 win rate: ${pct}% ($wins_bot1/$((wins_bot1 + wins_bot2)))"
-    echo "botv18 win rate:           $((100 - pct))% ($wins_bot2/$((wins_bot1 + wins_bot2)))"
+    echo "botv18 win rate:           ${pct}% ($wins_bot1/$((wins_bot1 + wins_bot2)))"
+    echo "botv18_uploaded win rate:  $((100 - pct))% ($wins_bot2/$((wins_bot1 + wins_bot2)))"
 fi
 
 # Cleanup

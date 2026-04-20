@@ -98,9 +98,9 @@ MAX_ATTACKERS = 1
 ATTACKER_TI_THRESHOLD = 200
 ATTACKER_ROUND_THRESHOLD = 200    # min round before spawning attackers
 
-MAX_HARVESTERS_AX = 0           # max axionite harvesters
+MAX_HARVESTERS_AX = 1           # max axionite harvesters
 HARVESTER_AX_TI_THRESHOLD = 100   # Ti needed before spawning ax harvesters
-HARVESTER_AX_ROUND_THRESHOLD = 400  # min round before spawning ax harvesters
+HARVESTER_AX_ROUND_THRESHOLD = 600  # min round before spawning ax harvesters
 
 RANDOM_ATTACK_TI_THRESHOLD = 60
 RANDOM_ATTACK_ROUND_THRESHOLD = 51
@@ -109,7 +109,7 @@ RANDOM_ATTACK_COOLDOWN = 200         # minimum rounds between two random attacke
 MAX_ORE_BLOCKERS = 0               # ore blockers spawned early to deny enemy ore
 ORE_BLOCKER_SPAWN_AFTER = 3        # spawn ore blocker after this many harvesters
 
-MAX_AX_CONVEYOR = 1                # ax conveyor builders — spawned early once Ti threshold is met
+MAX_AX_CONVEYOR = 0                # ax conveyor builders — spawned early once Ti threshold is met
 AX_CONVEYOR_TI_THRESHOLD = 350     # Ti needed before spawning an ax conveyor builder
 AX_CONVEYOR_ROUND_THRESHOLD = 350    # no round gate — spawn as soon as Ti threshold is met
 AXC_EXPLORE_INITIAL_RADIUS = 15    # Chebyshev half-width of exploration box around our core; opens to whole map after first chain_back completes
