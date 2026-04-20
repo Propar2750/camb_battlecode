@@ -66,6 +66,7 @@ from constants import (
     EDGE_CONVEYOR, EDGE_BRIDGE,
     T_UNKNOWN, T_WALL,
     E_NONE, E_CORE, E_CONVEYOR, E_BRIDGE, E_MARKER, E_BARRIER,
+    E_HARVESTER, E_FOUNDRY,
     ENEMY_OFFSET,
     CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES,
     CONV_ATTACK_STOP_DIST_SQ,
@@ -196,30 +197,78 @@ class ConveyorAttackMixin:
             return EntityType.SENTINEL
         return EntityType.BREACH
 
-    def _ca_pick_sentinel_dir(self, ct: Controller) -> Direction:
-        """Point a sentinel at the nearest visible enemy bot; default NORTH."""
-        my_team = ct.get_team()
-        px, py = ct.get_position()
-        pos = Position(px, py)
-        best_uid = None
-        best_d2 = None
-        for uid in ct.get_nearby_units():
-            if ct.get_team(uid) == my_team:
+    def _ca_feed_directions(self, tx: int, ty: int) -> set:
+        """Cardinal Directions from (tx,ty) toward any tile that would feed
+        ammo into a turret placed here — friendly/enemy conveyor, splitter,
+        armoured conveyor, bridge pointed at (tx,ty), or an adjacent
+        harvester/foundry. Used to avoid aiming a sentinel back along its
+        own ammo feed."""
+        feeds: set = set()
+        sources = self.conv_reverse.get((tx, ty), ())
+        for (sx, sy) in sources:
+            dx, dy = sx - tx, sy - ty
+            if (dx, dy) in _DELTA_TO_DIRECTION:
+                feeds.add(_DELTA_TO_DIRECTION[(dx, dy)])
+        for (dx, dy) in _CARDINAL_DELTAS:
+            nx, ny = tx + dx, ty + dy
+            ent = self.entity_map.get((nx, ny), E_NONE)
+            base = ent - ENEMY_OFFSET if ent >= ENEMY_OFFSET else ent
+            if base == E_HARVESTER or base == E_FOUNDRY:
+                d = _DELTA_TO_DIRECTION.get((dx, dy))
+                if d is not None:
+                    feeds.add(d)
+        return feeds
+
+    def _ca_pick_sentinel_dir(self, ct: Controller,
+                              tx: int | None = None,
+                              ty: int | None = None) -> Direction:
+        """Pick a sentinel direction for a placement at (tx, ty) (default:
+        bot's current position).
+
+        Priority groups (highest first): enemy core, enemy builder bots,
+        enemy turrets, enemy conveyors/splitters/armoured/bridges. Within
+        each group the nearest candidate is tried first. Enemy harvesters,
+        barriers, and foundries are ignored. The picked direction is never
+        the feed direction of (tx,ty). If no group yields a valid direction,
+        falls back to the enemy-core bearing, then any non-feed direction,
+        then NORTH.
+        """
+        pos = ct.get_position()
+        if tx is None:
+            tx = pos.x
+        if ty is None:
+            ty = pos.y
+        src = Position(tx, ty)
+        feed_dirs = self._ca_feed_directions(tx, ty)
+
+        bots, turrets, convs, _barriers = self._ca_scan_visible_enemies(ct)
+        core_group: list[tuple[int, int]] = []
+        if self.enemy_core_pos is not None:
+            core_group.append(self.enemy_core_pos)
+        groups = (core_group, bots, turrets, convs)
+
+        for group in groups:
+            ranked = sorted(
+                (((ex - tx) ** 2 + (ey - ty) ** 2, ex, ey) for (ex, ey) in group),
+                key=lambda c: c[0],
+            )
+            for _d2, ex, ey in ranked:
+                d = src.direction_to(Position(ex, ey))
+                if d == Direction.CENTRE or d in feed_dirs:
+                    continue
+                return d
+
+        if self.enemy_core_pos is not None:
+            ex, ey = self.enemy_core_pos
+            d = src.direction_to(Position(ex, ey))
+            if d != Direction.CENTRE and d not in feed_dirs:
+                return d
+
+        for d in DIRECTIONS:
+            if d == Direction.CENTRE or d in feed_dirs:
                 continue
-            if ct.get_entity_type(uid) != EntityType.BUILDER_BOT:
-                continue
-            upos = ct.get_position(uid)
-            d2 = (upos.x - px) ** 2 + (upos.y - py) ** 2
-            if best_d2 is None or d2 < best_d2:
-                best_d2 = d2
-                best_uid = uid
-        if best_uid is None:
-            return Direction.NORTH
-        target = ct.get_position(best_uid)
-        d = pos.direction_to(target)
-        if d == Direction.CENTRE:
-            return Direction.NORTH
-        return d
+            return d
+        return Direction.NORTH
 
     def _ca_pick_breach_dir(self, ct: Controller) -> Direction:
         """Breach auto-fires — just face the enemy core."""
@@ -742,7 +791,7 @@ class ConveyorAttackMixin:
                 print(f"[CA] r={rnd} step6 STOP-ZONE schedule breach@({next_x},{next_y}) dir={bdir}")
                 print(f"[CA r{rnd} ({px},{py})] new turret target (stop-zone), tx={next_x}, ty={next_y}, btype=breach, dir={bdir}")
         elif next_dist_sq < CONV_ATTACK_STOP_DIST_SQ:
-            sentinel_dir = Position(next_x, next_y).direction_to(Position(ex, ey))
+            sentinel_dir = self._ca_pick_sentinel_dir(ct, next_x, next_y)
             self._ca_turret_target = (next_x, next_y, "sentinel", sentinel_dir)
             print(f"[CA] r={rnd} step6 STOP-ZONE schedule sentinel@({next_x},{next_y}) dir={sentinel_dir}")
             print(f"[CA r{rnd} ({px},{py})] new turret target (stop-zone), tx={next_x}, ty={next_y}, btype=sentinel, dir={sentinel_dir}")
@@ -818,6 +867,6 @@ class ConveyorAttackMixin:
                         self._ca_turret_target = (wx, wy, "breach", bdir)
                         self._walk_waypoint = None
                 elif wd <= CONV_ATTACK_STOP_DIST_SQ:
-                    sentinel_dir = Position(wx, wy).direction_to(Position(ex, ey))
+                    sentinel_dir = self._ca_pick_sentinel_dir(ct, wx, wy)
                     self._ca_turret_target = (wx, wy, "sentinel", sentinel_dir)
                     self._walk_waypoint = None
