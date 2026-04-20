@@ -651,9 +651,33 @@ class HarvesterMixin:
                     self._def_phase = "heal" if hdist <= 2 else "heal_walk"
                     should_heal = True
         if should_heal:
+            # Healing takes priority over restoring — defense-is-priority-1.
+            if self._hv_restoring:
+                self._hv_restoring = False
+                self._restore_target = None
             print(f"[HV r{_r} ({pos.x},{pos.y})] phase=heal def_phase={self._def_phase} target={self._def_heal_target}")
             self._run_defender(ct)
             return
+
+        # --- Active restoring_conveyor (only heal, above, preempts it) ---
+        if self._hv_restoring:
+            result = self._step_restore_conveyor(ct)
+            if result is False:
+                return
+            print(f"[HV r{_r} ({pos.x},{pos.y})] phase=restoring_conveyor done result={result}")
+            self._hv_restoring = False
+            # Fall through to normal flow this round.
+
+        # --- Entry: missing fed conveyor tile → start restoring ---
+        if not self._hv_restoring and self._pick_restore_target(ct):
+            rtx, rty, retype, _rd, _rbt = self._restore_target
+            print(f"[HV r{_r} ({pos.x},{pos.y})] phase=None->restoring_conveyor target=({rtx},{rty}) etype={retype.name}")
+            self._hv_restoring = True
+            result = self._step_restore_conveyor(ct)
+            if result is False:
+                return
+            self._hv_restoring = False
+            # True / None — fall through to normal exploration.
 
         # --- Stuck detection ---
         cur = (pos.x, pos.y)

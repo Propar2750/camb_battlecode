@@ -1383,6 +1383,29 @@ class OffensiveDefenseMixin:
                 self._odef_phase = "restore_navigate"
             return
 
+        # --- RESTORING_CONVEYOR phase: rebuild a missing friendly conveyor/bridge ---
+        if self._odef_phase == "restoring_conveyor":
+            # Higher-priority preempt: new turret-placement opportunity.
+            active_tiles = self._find_active_conveyor_tiles(ct)
+            placement = self._find_best_gunner_placement(ct, active_tiles)
+            turret_type = "gunner"
+            if placement is None:
+                placement = self._find_best_sentinel_placement(ct, active_tiles)
+                turret_type = "sentinel"
+            if placement is not None:
+                tile, direction, enemy = placement
+                print(f"[OD r{r} ({px},{py})] phase=restoring_conveyor->navigate preempt turret={turret_type} target={tile}")
+                self._restore_target = None
+                self._odef_target = tile
+                self._odef_phase = "navigate"
+                self._odef_turret_type = turret_type
+                return
+            result = self._step_restore_conveyor(ct)
+            if result is True or result is None:
+                print(f"[OD r{r} ({px},{py})] phase=restoring_conveyor done result={result}")
+                self._odef_phase = None
+            return
+
         # --- DEFAULT: scan for enemies and find placement ---
 
         # If we still owe a conveyor restore (e.g. previous restore timed out),
@@ -1405,13 +1428,24 @@ class OffensiveDefenseMixin:
             self._odef_phase = "navigate"
             self._odef_turret_type = "gunner"
             print(f"[OD r{r} ({px},{py})] phase=None->navigate picked turret=gunner target={tile} enemy={enemy}")
-        else:
-            placement = self._find_best_sentinel_placement(ct, active_tiles)
-            if placement is not None:
-                tile, direction, enemy = placement
-                self._odef_target = tile
-                self._odef_phase = "navigate"
-                self._odef_turret_type = "sentinel"
-                print(f"[OD r{r} ({px},{py})] phase=None->navigate picked turret=sentinel target={tile} enemy={enemy}")
-            else:
-                self._idle_roam(ct)
+            return
+        placement = self._find_best_sentinel_placement(ct, active_tiles)
+        if placement is not None:
+            tile, direction, enemy = placement
+            self._odef_target = tile
+            self._odef_phase = "navigate"
+            self._odef_turret_type = "sentinel"
+            print(f"[OD r{r} ({px},{py})] phase=None->navigate picked turret=sentinel target={tile} enemy={enemy}")
+            return
+
+        # No turret placement available — try restoring a missing conveyor.
+        if self._pick_restore_target(ct):
+            tx, ty, etype, _d, _bt = self._restore_target
+            print(f"[OD r{r} ({px},{py})] phase=None->restoring_conveyor target=({tx},{ty}) etype={etype.name}")
+            self._odef_phase = "restoring_conveyor"
+            result = self._step_restore_conveyor(ct)
+            if result is True or result is None:
+                self._odef_phase = None
+            return
+
+        self._idle_roam(ct)

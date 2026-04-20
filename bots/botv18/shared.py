@@ -69,6 +69,7 @@ from pathfinding import dbg
 from constants import (
     DIRECTIONS, T_ORE_TI, T_ORE_AX, T_WALL, E_NONE, E_HARVESTER, E_BUILDER_BOT,
     E_BRIDGE, E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_FOUNDRY,
+    E_ROAD,
     ENEMY_OFFSET,
     GOAL_ARRIVAL_DIST_SQ,
     RESERVE_ROUND_THRESHOLD, RESERVE_MULTIPLIER,
@@ -89,7 +90,20 @@ _BUILD_DISPATCH = {
     "barrier":   ("can_build_barrier",    "build_barrier",   "get_barrier_cost",   False),
     "splitter":  ("can_build_splitter",   "build_splitter",  "get_splitter_cost",  True),
     "foundry":   ("can_build_foundry",    "build_foundry",   "get_foundry_cost",   False),
+    # Walkable builds (bot stands ON tile to place). Direction/target handled in
+    # a dedicated branch inside _execute_build; these entries exist so
+    # _BUILD_DISPATCH[build_type] lookups succeed.
+    "conveyor":  ("can_build_conveyor",  "build_conveyor",  "get_conveyor_cost",  True),
+    "bridge":    ("can_build_bridge",    "build_bridge",    "get_bridge_cost",    False),
 }
+
+# Build types where the bot must stand ON the target tile (not adjacent).
+_WALKABLE_BUILD_TYPES = frozenset(("conveyor", "bridge"))
+
+# Entity codes corresponding to a freshly-restored conveyor-family building —
+# used by _step_restore_conveyor / _pick_restore_target to notice the target
+# has already been rebuilt (by us or someone else).
+_CONV_FAMILY_CODES = frozenset((E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_BRIDGE))
 
 if TYPE_CHECKING:
     from typing import Optional
@@ -133,9 +147,11 @@ class SharedBotMixin:
     entity_map: dict
     temp_entity_map: dict
     conv_reverse: dict
+    missing_entities: dict
     dangerous_tiles: dict
     unreachable_tiles: set
     _temp_unreachable_until: dict
+    _restore_target: Optional[tuple]
     goal: Optional[tuple]
     _goal_is_ore: bool
     _goal_is_steal: bool
@@ -401,13 +417,18 @@ class SharedBotMixin:
 
 
     def _execute_build(self, ct: Controller, build_type: str, tx: int, ty: int,
-                            build_dir=None, is_defender: bool = False):
-        """Navigate to (tx,ty), clear obstacles, and place a non-walkable building.
+                            build_dir=None, is_defender: bool = False,
+                            bridge_target=None):
+        """Navigate to (tx,ty), clear obstacles, and place a building.
+
+        Handles both non-walkable builds (build from adjacent tile; bot steps
+        off if standing on target) and walkable builds ("conveyor", "bridge":
+        bot must stand ON target tile to place).
 
         Returns:
             True  — building placed successfully this round
             False — still working (moving, firing, waiting), caller should return
-            None  — failed (A* unreachable)
+            None  — failed (A* unreachable or blocked)
         """
         pos = ct.get_position()
         px, py = pos.x, pos.y
@@ -430,6 +451,15 @@ class SharedBotMixin:
                 return False
             if not _can_afford():
                 return False
+            # Walkable builds have special second-arg semantics.
+            if build_type == "bridge":
+                if bridge_target is None:
+                    return False
+                bt = Position(bridge_target[0], bridge_target[1])
+                if ct.can_build_bridge(target_pos, bt):
+                    ct.build_bridge(target_pos, bt)
+                    return True
+                return False
             if needs_dir:
                 if getattr(ct, can_name)(target_pos, build_dir):
                     getattr(ct, build_name)(target_pos, build_dir)
@@ -441,6 +471,52 @@ class SharedBotMixin:
             return False
 
         ent = self.entity_map.get((tx, ty), E_NONE)
+
+        # ── WALKABLE BUILDS (conveyor, bridge): stand on the tile, then build ──
+        if build_type in _WALKABLE_BUILD_TYPES:
+            # Already the correct building? caller's pre-check should catch this,
+            # but belt-and-braces: conveyor-family present → done.
+            if ent in _CONV_FAMILY_CODES:
+                return True
+            # Not yet on the tile → A* toward it (allow stepping onto target).
+            if dist_sq > 0:
+                map_w = ct.get_map_width()
+                map_h = ct.get_map_height()
+                nxt = self._astar_harness(px, py, tx, ty,
+                                          self.terrain_map, self.entity_map,
+                                          map_w, map_h, self.temp_entity_map)
+                if nxt is False:
+                    return False
+                if nxt is None:
+                    return None
+                move_pos = Position(nxt[0], nxt[1])
+                move_dir = pos.direction_to(move_pos)
+                road_ti, _ = ct.get_road_cost()
+                # Don't lay a road on the target itself if we're about to build
+                # a conveyor/bridge there.
+                if (nxt[0], nxt[1]) != (tx, ty):
+                    if (is_defender or self._check_ti_reserve(ct, road_ti)) and ct.can_build_road(move_pos):
+                        ct.build_road(move_pos)
+                if ct.can_move(move_dir):
+                    ct.move(move_dir)
+                return False
+
+            # dist_sq == 0 — standing on target tile.
+            # Enemy building → fire.
+            if ent >= ENEMY_OFFSET and ent != _ENEMY_MARKER:
+                if ct.can_fire(target_pos):
+                    ct.fire(target_pos)
+                return False
+            # Friendly building occupying the tile → destroy (road/barrier/etc.).
+            if E_NONE < ent < ENEMY_OFFSET and ent != E_ROAD:
+                # E_ROAD is compatible with conveyor build — skip destroy.
+                if ct.can_destroy(target_pos):
+                    ct.destroy(target_pos)
+                return False
+            # Tile clear (empty, road, or enemy marker) → build.
+            if _try_build():
+                return True
+            return False
 
         # ── CASE 1: dist² > 2 — not adjacent, navigate toward target ──
         if dist_sq > 2:
@@ -521,6 +597,125 @@ class SharedBotMixin:
         if _try_build():
             return True
         return False  # waiting for funds / cooldown
+
+    # ------------------------------------------------------------------
+    # Missing-conveyor restoration (ODEF / Defender / Harvester)
+    # ------------------------------------------------------------------
+
+    def _pick_restore_target(self, ct: Controller):
+        """Scan self.missing_entities, pick the nearest tile that is currently
+        fed, not blocked, and not already restored. Sets self._restore_target
+        on success.
+
+        Returns True if a target was chosen, False otherwise. Prunes stale
+        entries (already rebuilt, or fed==None i.e. upstream also gone) as it
+        scans.
+        """
+        missing = self.missing_entities
+        if not missing:
+            return False
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        best = None
+        best_dist = None
+        to_pop = []
+        for key, info in missing.items():
+            tx, ty = key
+            # Previously failed for this bot (A* unreachable) → skip.
+            if key in self.unreachable_tiles:
+                continue
+            ent = self.entity_map.get(key, E_NONE)
+            # Already restored → drop.
+            if ent in _CONV_FAMILY_CODES:
+                to_pop.append(key)
+                continue
+            # Blocked by an impassable entity / enemy building / builder bot.
+            if ent in _IMPASSABLE_ENTITIES or ent in _ENEMY_IMPASSABLE_BUILDINGS:
+                continue
+            if self.temp_entity_map.get(key, E_NONE) == E_BUILDER_BOT:
+                continue
+            fed = self.is_feeded(tx, ty)
+            if fed is True:
+                d = (tx - px) * (tx - px) + (ty - py) * (ty - py)
+                if best is None or d < best_dist:
+                    best = info
+                    best_dist = d
+            elif fed is None:
+                # Definitely not fed any more → drop the entry.
+                to_pop.append(key)
+            # fed is False (unknown cardinals) → leave entry, skip this scan.
+        for k in to_pop:
+            missing.pop(k, None)
+        if best is None:
+            return False
+        self._restore_target = best
+        return True
+
+    def _step_restore_conveyor(self, ct: Controller, is_defender: bool = False):
+        """Advance one round of missing-conveyor restoration.
+
+        Reads self._restore_target (set by _pick_restore_target). Returns:
+            True  — tile restored (or already restored); caller clears phase.
+            False — still working this round; caller returns.
+            None  — aborted (fed gone, impassable blocker, unreachable);
+                    caller clears phase and resumes normal work.
+        """
+        info = self._restore_target
+        if info is None:
+            return True
+        tx, ty, etype, direction, bridge_target = info
+        key = (tx, ty)
+
+        # 1) Already restored (by us, by another bot, or never removed).
+        ent = self.entity_map.get(key, E_NONE)
+        if ent in _CONV_FAMILY_CODES:
+            self.missing_entities.pop(key, None)
+            self._restore_target = None
+            return True
+
+        # 2) Blocked by impassable entity or builder bot → abort.
+        if ent in _IMPASSABLE_ENTITIES or ent in _ENEMY_IMPASSABLE_BUILDINGS:
+            self._restore_target = None
+            return None
+        if self.temp_entity_map.get(key, E_NONE) == E_BUILDER_BOT:
+            # Exception: if WE are standing on the tile, that's expected.
+            pos = ct.get_position()
+            if (pos.x, pos.y) != key:
+                self._restore_target = None
+                return None
+
+        # 3) Feed check.
+        fed = self.is_feeded(tx, ty)
+        if fed is None:
+            self.missing_entities.pop(key, None)
+            self._restore_target = None
+            return None
+        if fed is False:
+            # Unknown upstream — can't conclude yet, bail this attempt.
+            self._restore_target = None
+            return None
+
+        # 4) Build. Splitter/armoured-conveyor/conveyor → "conveyor"; bridge → "bridge".
+        if etype is EntityType.BRIDGE:
+            btype = "bridge"
+        else:
+            btype = "conveyor"
+        result = self._execute_build(ct, btype, tx, ty,
+                                     build_dir=direction,
+                                     is_defender=is_defender,
+                                     bridge_target=bridge_target)
+        if result is True:
+            self.missing_entities.pop(key, None)
+            self._restore_target = None
+            return True
+        if result is None:
+            # A* unreachable or can't place — remember per-bot so we don't
+            # re-pick this tile every round. Another bot with a different
+            # unreachable_tiles set can still try.
+            self.unreachable_tiles.add(key)
+            self._restore_target = None
+            return None
+        return False
 
     def walk_toward(self, ct: Controller, tx: int, ty: int, *,
                     target_is_e_core: bool = False,

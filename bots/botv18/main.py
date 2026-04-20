@@ -146,6 +146,8 @@ class Player(
         self.conv_flow_rates = {}  # (x,y) -> (flow_rate, turn_no)
         self.missing_entities = {}  # (x,y) -> (x, y, EntityType, direction_or_None, bridge_target_or_None)
         self.dangerous_tiles = {}   # (x,y) -> round_last_seen; populated by _mark_*_danger helpers
+        self._restore_target = None  # (x, y, etype, dir, bridge_target) currently being restored, or None
+        self._hv_restoring = False   # True while harvester is in restoring_conveyor phase
 
         # --- Bot-only state ---
         self.role = None              # ROLE_HARVESTER / ROLE_ATTACKER / ROLE_DEFENDER / ROLE_SCOUT

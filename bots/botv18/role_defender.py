@@ -371,6 +371,24 @@ class DefenderMixin:
                 self._defender_walk_toward(ct, tx, ty)
                 return
 
+        # --- Phase: restoring a missing conveyor/bridge ---
+        if self._def_phase == "restoring_conveyor":
+            # Higher-priority preempt: abandon immediately for a heal target.
+            preempt = self._find_damaged_friendly(ct)
+            if preempt is None:
+                preempt = self._find_attacked_friendly(ct)
+            if preempt is not None:
+                print(f"[DEF r{r} ({px},{py})] phase=restoring_conveyor preempt heal={preempt}")
+                self._restore_target = None
+                self._def_phase = None
+                # Fall through to default scan below.
+            else:
+                result = self._step_restore_conveyor(ct, is_defender=True)
+                if result is True or result is None:
+                    print(f"[DEF r{r} ({px},{py})] phase=restoring_conveyor done result={result}")
+                    self._def_phase = None
+                return
+
         # --- Default: scan for damaged or attacked friendlies ---
         target = self._find_damaged_friendly(ct)
         src = "damaged"
@@ -396,6 +414,16 @@ class DefenderMixin:
                 print(f"[defender] ACTION=walk_to_heal (found_{src}) | target=({dx},{dy}) "
                       f"pos=({pos.x},{pos.y}) hdist²={hdist}")
                 self._defender_walk_toward(ct, dx, dy)
+            return
+
+        # No heal target — try restoring a missing conveyor before patrolling.
+        if self._pick_restore_target(ct):
+            tx, ty, etype, _d, _bt = self._restore_target
+            print(f"[DEF r{r} ({px},{py})] phase=None->restoring_conveyor target=({tx},{ty}) etype={etype.name}")
+            self._def_phase = "restoring_conveyor"
+            result = self._step_restore_conveyor(ct, is_defender=True)
+            if result is True or result is None:
+                self._def_phase = None
             return
 
         # Drift back toward core if we've strayed too far (beyond patrol range).
