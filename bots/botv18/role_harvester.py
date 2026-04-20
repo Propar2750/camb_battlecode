@@ -363,7 +363,8 @@ class HarvesterMixin:
                         self.forbidden_tiles, cx, cy,
                         merge_tiles=merge_tiles,
                         saved_state=conv_saved,
-                        bad_merge_edges=getattr(self, '_bad_merge_edges', set()))
+                        bad_merge_edges=getattr(self, '_bad_merge_edges', set()),
+                        ct=self._current_ct)
 
                     if isinstance(path, tuple) and len(path) > 0 and path[0] == "resume":
                         self._conv_astar_saved = ((px, py), path)
@@ -998,7 +999,8 @@ class HarvesterMixin:
                                    merge_tiles=merge_tiles,
                                    saved_state=conv_saved,
                                    bad_merge_edges=self._bad_merge_edges,
-                                   bridge_dest_tiles=bridge_dest)
+                                   bridge_dest_tiles=bridge_dest,
+                                   ct=self._current_ct)
 
             # Check if conveyor A* needs to resume next round
             if isinstance(path, tuple) and len(path) > 0 and path[0] == "resume":
@@ -1288,7 +1290,8 @@ class HarvesterMixin:
                                         self.forbidden_tiles, dest_cx, dest_cy,
                                         merge_tiles=merge_tiles,
                                         saved_state=conv_saved,
-                                        bad_merge_edges=self._bad_merge_edges)
+                                        bad_merge_edges=self._bad_merge_edges,
+                                        ct=self._current_ct)
 
         if isinstance(path, tuple) and len(path) > 0 and path[0] == "resume":
             self._conv_astar_saved = ((hx, hy), path)

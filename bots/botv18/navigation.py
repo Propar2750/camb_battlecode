@@ -223,7 +223,8 @@ class NavigationMixin:
                 # Resume with the saved target — skip intermediate recalculation
                 result = astar(sx, sy, s_gx, s_gy, terrain_map, entity_map,
                                map_w, map_h, temp_entity_map, s_state,
-                               dangerous_tiles=self.dangerous_tiles)
+                               dangerous_tiles=self.dangerous_tiles,
+                               ct=self._current_ct)
                 return self._handle_astar_result(result, sx, sy, s_gx, s_gy)
             else:
                 self._astar_saved = None  # start changed, discard
@@ -261,7 +262,8 @@ class NavigationMixin:
         # --- Run A* fresh ---
         result = astar(sx, sy, target_x, target_y, terrain_map, entity_map,
                        map_w, map_h, temp_entity_map,
-                       dangerous_tiles=self.dangerous_tiles)
+                       dangerous_tiles=self.dangerous_tiles,
+                       ct=self._current_ct)
         return self._handle_astar_result(result, sx, sy, target_x, target_y)
 
     def _try_move_step(self, ct: Controller, nxt, reserve_discount: float = 0.0):

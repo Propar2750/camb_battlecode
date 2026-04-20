@@ -689,7 +689,8 @@ class ConveyorAttackMixin:
             path, _is_merge = conveyor_astar(px, py, use_goals, self.terrain_map,
                                              self.entity_map, map_w, map_h,
                                              self.forbidden_tiles, ex, ey,
-                                             saved_state=conv_saved)
+                                             saved_state=conv_saved,
+                                             ct=self._current_ct)
 
             if isinstance(path, tuple) and len(path) > 0 and path[0] == "resume":
                 self._conv_astar_saved = ((px, py), path)

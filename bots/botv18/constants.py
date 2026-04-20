@@ -55,12 +55,19 @@ DIAGONALS = [
     Direction.NORTHWEST,
 ]
 
-ASTAR_BUDGET_PER_ROUND = 350  # max expansions per round; tune as needed
+ASTAR_BUDGET_PER_ROUND = 350  # legacy; unused — time-based pause via ASTAR_TIME_LIMIT_US
 ASTAR_TOTAL_EXPANSION_CAP = 2000  # cumulative cap across rounds before giving up
 ASTAR_BARRIER_STEP_COST = 10  # cost of stepping onto a friendly barrier (must destroy it first: +1 round, +2 Ti) — high so A* prefers to route around
 ASTAR_DANGER_STEP_COST = 5    # extra cost of stepping onto a tile in dangerous_tiles (turret/launcher coverage)
-CONV_ASTAR_BUDGET_PER_ROUND = 120  # conveyor A* expansions per round
+CONV_ASTAR_BUDGET_PER_ROUND = 120  # legacy; unused — time-based pause via ASTAR_TIME_LIMIT_US
 CONV_ASTAR_TOTAL_CAP = 3000  # conveyor A* cumulative cap
+
+# Time-based A* pause: check ct.get_cpu_time_elapsed() every N expansions and
+# save state if elapsed > limit. Check interval ≈ 1/30 of expansions typically
+# achieved before pausing, so ~30 checks per paused run.
+ASTAR_TIME_LIMIT_US = 1900          # microseconds — stop before 2ms hard limit
+ASTAR_TIME_CHECK_INTERVAL = 12      # expansions between time checks (astar)
+CONV_ASTAR_TIME_CHECK_INTERVAL = 4  # expansions between time checks (conveyor_astar)
 
 # Intermediate waypoint thresholds (navigation)
 INTERMEDIATE_TRIGGER_DIST_SQ = 400     # dist² above which A* uses an intermediate waypoint

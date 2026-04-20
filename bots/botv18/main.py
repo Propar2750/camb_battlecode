@@ -107,6 +107,7 @@ class Player(
         self.entity_type = None
         self.core_pos = None
         self.bulletin_tile = None
+        self._current_ct = None  # set each round by run(); used by astar time checks
 
         # --- Core-only ---
         self.spawn_order = []
@@ -422,6 +423,7 @@ class Player(
     # ------------------------------------------------------------------
 
     def run(self, ct: Controller) -> None:
+        self._current_ct = ct  # stashed for astar/conveyor_astar time-based pausing
         if self.entity_type is None:
             self.entity_type = ct.get_entity_type()
             if self.entity_type == EntityType.CORE:

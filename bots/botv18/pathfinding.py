@@ -60,9 +60,11 @@ import math
 import sys
 
 from constants import (
-    ASTAR_BUDGET_PER_ROUND, ASTAR_TOTAL_EXPANSION_CAP, ASTAR_BARRIER_STEP_COST,
+    ASTAR_TOTAL_EXPANSION_CAP, ASTAR_BARRIER_STEP_COST,
     ASTAR_DANGER_STEP_COST,
-    CONV_ASTAR_BUDGET_PER_ROUND, CONV_ASTAR_TOTAL_CAP,
+    ASTAR_TIME_LIMIT_US, ASTAR_TIME_CHECK_INTERVAL,
+    CONV_ASTAR_TIME_CHECK_INTERVAL,
+    CONV_ASTAR_TOTAL_CAP,
     _DELTAS, _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
     _CARDINAL_DELTAS, _CONV_IMPASSABLE,
     EDGE_CONVEYOR, EDGE_BRIDGE,
@@ -82,7 +84,7 @@ def dbg(*args):
 
 
 def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h,
-          temp_entity_map=None, saved_state=None, dangerous_tiles=None):
+          temp_entity_map=None, saved_state=None, dangerous_tiles=None, ct=None):
     """A* from (sx,sy) to (gx,gy). Returns:
     - (x, y) tuple: next step toward goal
     - 1: already at goal
@@ -132,11 +134,13 @@ def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h,
         total_expansions = 0
 
     expansions = 0
-    budget = ASTAR_BUDGET_PER_ROUND
+    check_iv = ASTAR_TIME_CHECK_INTERVAL
+    time_limit = ASTAR_TIME_LIMIT_US
 
     while heap:
-        if expansions >= budget:
-            return (5, heap, g_score, came_from, counter, total_expansions)
+        if ct is not None and expansions > 0 and expansions % check_iv == 0:
+            if ct.get_cpu_time_elapsed() > time_limit:
+                return (5, heap, g_score, came_from, counter, total_expansions)
         if total_expansions >= ASTAR_TOTAL_EXPANSION_CAP:
             return 3
         f, _, cx, cy = pop(heap)
@@ -247,7 +251,7 @@ def _has_wall_between(x1, y1, x2, y2, terrain_map, entity_map):
     return False
 
 
-def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidden, cx=0, cy=0, merge_tiles=None, saved_state=None, bad_merge_edges=None, bridge_dest_tiles=None):
+def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidden, cx=0, cy=0, merge_tiles=None, saved_state=None, bad_merge_edges=None, bridge_dest_tiles=None, ct=None):
     """Cardinal + bridge A* from (sx, sy) to any tile in goals, merge_tiles, or
     bridge_dest_tiles.
 
@@ -347,13 +351,15 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
         total_expansions = 0
 
     expansions = 0
-    budget = CONV_ASTAR_BUDGET_PER_ROUND
+    check_iv = CONV_ASTAR_TIME_CHECK_INTERVAL
+    time_limit = ASTAR_TIME_LIMIT_US
 
     while heap:
         expansions += 1
         total_expansions += 1
-        if expansions > budget:
-            return ("resume", heap, g_score, cf_parent, cf_is_bridge, counter, total_expansions, all_goals, si), False
+        if ct is not None and expansions % check_iv == 0:
+            if ct.get_cpu_time_elapsed() > time_limit:
+                return ("resume", heap, g_score, cf_parent, cf_is_bridge, counter, total_expansions, all_goals, si), False
         if total_expansions > CONV_ASTAR_TOTAL_CAP:
             return None, False
         f, _, cur_x, cur_y = pop(heap)
