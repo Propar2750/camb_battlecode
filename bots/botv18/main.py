@@ -380,6 +380,9 @@ class Player(
         self._ru_current_tier = None        # "harvester" | "fed" | "staging"
         self._ru_current_etype = None       # EntityType we're building for this goal
         self._ru_build_started = False      # has _execute_build_on_tile been called for this goal?
+        self._ru_explore_goal = None        # (gx, gy) current exploration waypoint, or None
+        self._ru_target_pos = None          # Position of the currently-latched goal, mirrors _ru_current_goal
+        self._ru_unreachable = set()        # {(x,y)} tiles A* has failed on — excluded from picker
 
         # --- Flow measurement state ---
         self._flow_target = None       # (x,y) conveyor tile to measure
