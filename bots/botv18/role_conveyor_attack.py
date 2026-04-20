@@ -402,6 +402,7 @@ class ConveyorAttackMixin:
             if nxt is False:
                 return True
             if nxt is None:
+                print(f"[CA r{ct.get_current_round()} ({px},{py})] astar=None in teardown, target=({tx},{ty})")
                 self._ca_placed_turret = None
                 self._ca_idle_turns = 0
                 self._ca_turret_target = None
@@ -429,6 +430,7 @@ class ConveyorAttackMixin:
             if nxt is False:
                 return True
             if nxt is None:
+                print(f"[CA r{ct.get_current_round()} ({px},{py})] astar=None in teardown, target=({tx},{ty})")
                 self._ca_placed_turret = None
                 self._ca_idle_turns = 0
                 self._ca_turret_target = None
@@ -551,6 +553,9 @@ class ConveyorAttackMixin:
         map_h = ct.get_map_height()
 
         rnd = ct.get_current_round()
+        if not getattr(self, "_ca_logged_init", False):
+            print(f"[CA r{rnd} ({px},{py})] init, role={self.role}, enemy_core=({ex},{ey})")
+            self._ca_logged_init = True
         print(f"[CA] r={rnd} role={self.role} pos=({px},{py}) enemy_core=({ex},{ey}) "
               f"turret_target={self._ca_turret_target} placed={self._ca_placed_turret} "
               f"idle={self._ca_idle_turns} guardian={self._ca_guardian}")
@@ -564,6 +569,7 @@ class ConveyorAttackMixin:
             result = self._execute_build(ct, btype, tx, ty, build_dir=bdir)
             print(f"[CA] r={rnd} step1 build result={result}")
             if result is True:
+                print(f"[CA r{rnd} ({px},{py})] build {btype}=True, at=({tx},{ty}), dir={bdir}")
                 self._ca_placed_turret = (tx, ty, btype, bdir)
                 self._ca_idle_turns = 0
                 self._ca_turret_target = None
@@ -572,6 +578,7 @@ class ConveyorAttackMixin:
                 self._ca_on_turret_placed(ct)
                 print(f"[CA] r={rnd} step1 turret placed; on_turret_placed ran")
             elif result is None:
+                print(f"[CA r{rnd} ({px},{py})] build {btype}=None, at=({tx},{ty}), dir={bdir}")
                 self._ca_turret_target = None
                 print(f"[CA] r={rnd} step1 turret target cleared (build failed permanently)")
             return
@@ -610,10 +617,12 @@ class ConveyorAttackMixin:
                 bdir = self._ca_pick_breach_dir(ct)
                 btype = "breach"
             print(f"[CA] r={rnd} step5 vision-triggered build {btype}@({px},{py}) dir={bdir}")
+            print(f"[CA r{rnd} ({px},{py})] new turret target (vision), tx={px}, ty={py}, btype={btype}, dir={bdir}")
             self._ca_turret_target = (px, py, btype, bdir)
             result = self._execute_build(ct, btype, px, py, build_dir=bdir)
             print(f"[CA] r={rnd} step5 build result={result}")
             if result is True:
+                print(f"[CA r{rnd} ({px},{py})] build {btype}=True, at=({px},{py}), dir={bdir}")
                 self._ca_placed_turret = (px, py, btype, bdir)
                 self._ca_idle_turns = 0
                 self._ca_turret_target = None
@@ -621,6 +630,7 @@ class ConveyorAttackMixin:
                     self._breach_attack = False
                 self._ca_on_turret_placed(ct)
             elif result is None:
+                print(f"[CA r{rnd} ({px},{py})] build {btype}=None, at=({px},{py}), dir={bdir}")
                 self._ca_turret_target = None
             return
 
@@ -723,10 +733,12 @@ class ConveyorAttackMixin:
                     bdir = Position(next_x, next_y).direction_to(Position(ex, ey))
                 self._ca_turret_target = (next_x, next_y, "breach", bdir)
                 print(f"[CA] r={rnd} step6 STOP-ZONE schedule breach@({next_x},{next_y}) dir={bdir}")
+                print(f"[CA r{rnd} ({px},{py})] new turret target (stop-zone), tx={next_x}, ty={next_y}, btype=breach, dir={bdir}")
         elif next_dist_sq < CONV_ATTACK_STOP_DIST_SQ:
             sentinel_dir = Position(next_x, next_y).direction_to(Position(ex, ey))
             self._ca_turret_target = (next_x, next_y, "sentinel", sentinel_dir)
             print(f"[CA] r={rnd} step6 STOP-ZONE schedule sentinel@({next_x},{next_y}) dir={sentinel_dir}")
+            print(f"[CA r{rnd} ({px},{py})] new turret target (stop-zone), tx={next_x}, ty={next_y}, btype=sentinel, dir={sentinel_dir}")
 
         cur_ent = self.entity_map.get((px, py), E_NONE)
         needs_build = cur_ent not in (E_CONVEYOR, E_BRIDGE)
@@ -740,6 +752,7 @@ class ConveyorAttackMixin:
                     self._ca_turret_target = None  # stay in build mode until tile is clear
                     if ct.can_fire(my_pos):
                         ct.fire(my_pos)
+                        print(f"[CA r{rnd} ({px},{py})] fire, target=({my_pos.x},{my_pos.y})")
                     return
                 else:
                     if ct.can_destroy(my_pos):

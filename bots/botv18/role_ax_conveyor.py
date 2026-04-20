@@ -98,6 +98,10 @@ class AxConveyorMixin:
             self._scout_compute_enemy_core(ct)
 
     def _run_ax_conveyor(self, ct: Controller):
+        if not getattr(self, "_axc_logged_init", False):
+            pos = ct.get_position()
+            print(f"[AC r{ct.get_current_round()} ({pos.x},{pos.y})] init, phase={self._axc_phase}")
+            self._axc_logged_init = True
         """Ax conveyor builder entry point.
 
         Drives the per-tick state machine through:
@@ -174,6 +178,7 @@ class AxConveyorMixin:
             self._axc_foundry_pos = (foundry_pos.x, foundry_pos.y)
             self._axc_phase = "approach_ti"
             print(f"[AXC] R{ct.get_current_round()} select->approach_ti: ti={self._axc_ti_pos} ax={self._axc_ax_pos} foundry={self._axc_foundry_pos}")
+            print(f"[AC r{ct.get_current_round()} ({pos.x},{pos.y})] phase=approach_ti, from=select, ti={self._axc_ti_pos}, ax={self._axc_ax_pos}, foundry={self._axc_foundry_pos}")
             self.goal = None
             self._goal_is_ore = False
             self._recalc_goal = False
@@ -208,6 +213,7 @@ class AxConveyorMixin:
                 self._axc_chain_ax_guard = set()
                 self._axc_phase = "approach_ax"
                 print(f"[AXC] R{ct.get_current_round()} chain->approach_ax (ti chain complete, ti_chain_tiles={len(self._axc_ti_chain_tiles)})")
+                print(f"[AC r{ct.get_current_round()} ({pos.x},{pos.y})] phase=approach_ax, from=chain, reason=ti_chain_complete")
             return
 
         if phase == "approach_ax":
@@ -243,6 +249,7 @@ class AxConveyorMixin:
                 self._stuck_count = 0
                 self.role = ROLE_HARVESTER
                 print(f"[AXC] R{ct.get_current_round()} chain_back->harvester (foundry->core chain complete)")
+                print(f"[AC r{ct.get_current_round()} ({pos.x},{pos.y})] phase=harvester, from=chain_back, reason=chain_complete")
             return
 
         # "done" — nothing to do.
@@ -281,6 +288,7 @@ class AxConveyorMixin:
         if in_range:
             print(f"[AXC] R{ct.get_current_round()} approach_ore({ore_pos}): arrived -> {next_phase}")
             self._axc_phase = next_phase
+            print(f"[AC r{ct.get_current_round()} ({px},{py})] phase={next_phase}, reason=arrived, target={ore_pos}")
             return
 
         # Retarget A* to nearest passable cardinal neighbour of the Ti ore.
@@ -393,20 +401,24 @@ class AxConveyorMixin:
             cost_ti, _ = ct.get_foundry_cost()
             if self._check_ti_reserve(ct, cost_ti) and ct.can_build_foundry(target_position):
                 ct.build_foundry(target_position)
+                print(f"[AC r{ct.get_current_round()} ({px},{py})] build foundry=True, at=({tx},{ty})")
                 if start_chain:
                     self._axc_init_chain_state((tx, ty))
                 self._axc_phase = next_phase
                 print(f"[AXC] R{ct.get_current_round()} built foundry at {target_pos} -> {next_phase}")
+                print(f"[AC r{ct.get_current_round()} ({px},{py})] phase={next_phase}, reason=foundry_built")
             return
 
         # build_kind == "harvester"
         harv_ti, _ = ct.get_harvester_cost()
         if self._check_ti_reserve(ct, harv_ti) and ct.can_build_harvester(target_position):
             ct.build_harvester(target_position)
+            print(f"[AC r{ct.get_current_round()} ({px},{py})] build harvester=True, at=({tx},{ty})")
             if start_chain:
                 self._axc_init_chain_state((tx, ty))
             self._axc_phase = next_phase
             print(f"[AXC] R{ct.get_current_round()} built harvester at {target_pos} -> {next_phase}")
+            print(f"[AC r{ct.get_current_round()} ({px},{py})] phase={next_phase}, reason=harvester_built")
             return
 
     def _axc_init_chain_state(self, start_pos):

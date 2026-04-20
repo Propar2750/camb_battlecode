@@ -113,12 +113,15 @@ class GunnerMixin:
         Rotates toward visible enemies when no target on the current ray."""
         my_team = ct.get_team()
         pos = ct.get_position()
+        px, py = pos.x, pos.y
+        r = ct.get_current_round()
 
         # Stick to current target if still fireable and no friendly bot on tile
         if self._gunner_target_id is not None:
             try:
                 tp = ct.get_position(self._gunner_target_id)
                 if ct.can_fire(tp):
+                    print(f"[GUN r{r} ({px},{py})] phase=fire locked target=({tp.x},{tp.y})")
                     ct.fire(tp)
                     return
             except Exception:
@@ -143,6 +146,7 @@ class GunnerMixin:
 
         if best_bot is not None and ct.can_fire(best_bot):
             self._gunner_target_id = best_bot_id
+            print(f"[GUN r{r} ({px},{py})] phase=fire priority=bot target=({best_bot.x},{best_bot.y})")
             ct.fire(best_bot)
             return
 
@@ -192,12 +196,14 @@ class GunnerMixin:
                     tile = Position(best_core.x + dx, best_core.y + dy)
                     if ct.can_fire(tile):
                         self._gunner_target_id = best_core_id
+                        print(f"[GUN r{r} ({px},{py})] phase=fire priority=core target=({tile.x},{tile.y})")
                         ct.fire(tile)
                         return
 
         # Priority 3: enemy turrets
         if best_turret is not None and ct.can_fire(best_turret):
             self._gunner_target_id = best_turret_id
+            print(f"[GUN r{r} ({px},{py})] phase=fire priority=turret target=({best_turret.x},{best_turret.y})")
             ct.fire(best_turret)
             return
 
@@ -205,12 +211,14 @@ class GunnerMixin:
         if best_conveyor is not None and ct.can_fire(best_conveyor):
             if (best_conveyor.x, best_conveyor.y) not in upstream_tiles:
                 self._gunner_target_id = best_conveyor_id
+                print(f"[GUN r{r} ({px},{py})] phase=fire priority=conveyor target=({best_conveyor.x},{best_conveyor.y})")
                 ct.fire(best_conveyor)
                 return
 
         # Priority 5: enemy barriers
         if best_barrier is not None and ct.can_fire(best_barrier):
             self._gunner_target_id = best_barrier_id
+            print(f"[GUN r{r} ({px},{py})] phase=fire priority=barrier target=({best_barrier.x},{best_barrier.y})")
             ct.fire(best_barrier)
             return
 
@@ -240,5 +248,6 @@ class GunnerMixin:
             for d in all_dirs:
                 if ct.can_fire_from(pos, d, EntityType.GUNNER, epos):
                     if ct.can_rotate(d):
+                        print(f"[GUN r{r} ({px},{py})] phase=rotate dir={d} target=({epos.x},{epos.y})")
                         ct.rotate(d)
                     return

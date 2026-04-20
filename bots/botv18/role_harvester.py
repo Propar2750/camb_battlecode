@@ -386,6 +386,7 @@ class HarvesterMixin:
                 return False
 
             self._barrier_conv_tile = conv_tile
+            print(f"[HV r{ct.get_current_round()} ({px},{py})] phase=barrier_plan conv_tile={conv_tile} ore=({ore_x},{ore_y})")
 
             # Build the barrier target list (all cardinals of ore except conv_tile)
             remaining = []
@@ -585,6 +586,7 @@ class HarvesterMixin:
 
             if ct.can_build_harvester(ore_pos):
                 print(f"[BARRIER R{ct.get_current_round()}] build: BUILD harvester on ore=({ore_x},{ore_y}) conv_tile={self._barrier_conv_tile} -> exit barrier phase")
+                print(f"[HV r{ct.get_current_round()} ({px},{py})] phase=barrier_build harvester OK ore=({ore_x},{ore_y}) -> conveyor_mode=True")
                 ct.build_harvester(ore_pos)
                 self._conveyor_mode = True
                 self._harvester_pos = None
@@ -612,6 +614,11 @@ class HarvesterMixin:
         2. Once ore is found, walk to a cardinal neighbor and build a harvester.
         3. Switch to conveyor-building mode to chain resources back to core.
         4. After chain is complete, loop back to step 1."""
+        _pos = ct.get_position()
+        _r = ct.get_current_round()
+        if not getattr(self, "_hv_entry_logged", False):
+            self._hv_entry_logged = True
+            print(f"[HV r{_r} ({_pos.x},{_pos.y})] phase=entry first_run role=HARVESTER goal={self.goal} conv_mode={self._conveyor_mode}")
         # --- Conveyor building mode ---
         if self._conveyor_mode:
             if self._def_phase is not None:
@@ -744,6 +751,7 @@ class HarvesterMixin:
                     return
                 # Enter barrier protection phase: walk onto ore, place barriers on
                 # non-conveyor cardinal neighbors, then step off and build harvester.
+                print(f"[HV r{ct.get_current_round()} ({pos.x},{pos.y})] phase=enter_barrier ore=({ore_x},{ore_y})")
                 self._enter_barrier_phase(ct, ore_x, ore_y)
                 self._goal_is_ore = False
                 return
@@ -779,6 +787,7 @@ class HarvesterMixin:
         if nxt is False:
             return  # A* still computing across rounds, wait
         if nxt is None:
+            print(f"[HV r{ct.get_current_round()} ({pos.x},{pos.y})] phase=move astar=None goal=({goal_x},{goal_y}) is_ore={self._goal_is_ore} is_steal={self._goal_is_steal} -> unreachable+recalc")
             if not self._goal_is_steal:
                 self.unreachable_tiles.add(self.goal)
             if not self._goal_is_ore:
@@ -1012,6 +1021,7 @@ class HarvesterMixin:
                             print(f"[AXC] R{ct.get_current_round()} chain_back proximity pivot at ({px},{py}) -> ax_attack")
                             return
                     else:
+                        print(f"[HV r{ct.get_current_round()} ({px},{py})] phase=role_switch conveyor closer to enemy -> ROLE_CONVEYOR_ATTACK")
                         self.role = ROLE_CONVEYOR_ATTACK
                         self._reset_conveyor_state()
                         return
@@ -1053,6 +1063,7 @@ class HarvesterMixin:
             conv_ti, _ = ct.get_conveyor_cost()
             if self._check_ti_reserve(ct, conv_ti, discount=0.5) and ct.can_build_conveyor(my_pos, conv_dir):
                 ct.build_conveyor(my_pos, conv_dir)
+                print(f"[HV r{ct.get_current_round()} ({px},{py})] phase=conveyor_build conveyor OK dir={conv_dir} path_remain={len(path)} merge={self._is_merge_chain}")
                 self._my_chain_tiles.add((px, py))
                 self._invalidate_path_cache()
                 # If at real goal (core-adjacent), chain is complete
@@ -1472,6 +1483,7 @@ class HarvesterMixin:
         bridge_ti, _ = ct.get_bridge_cost()
         if self._check_ti_reserve(ct, bridge_ti, discount=0.5) and ct.can_build_bridge(bridge_pos, target_pos):
             ct.build_bridge(bridge_pos, target_pos)
+            print(f"[HV r{ct.get_current_round()} ({pos.x},{pos.y})] phase=conveyor_build bridge OK at=({bridge_x},{bridge_y}) tgt=({target_x},{target_y})")
             self._my_bridge_tiles.add((bridge_x, bridge_y))
             # If bridge target is an existing friendly conveyor/bridge, chain is complete
             if self._is_foreign_conveyor(target_x, target_y):

@@ -79,6 +79,8 @@ class FlowMeasureMixin:
 
     def _flow_reset(self):
         """Reset all flow measurement state back to idle."""
+        if self._flow_target is not None:
+            print(f"[FLOW] reset target={self._flow_target} state={self._flow_state}")
         self._flow_target = None
         self._flow_state = 0
         self._flow_result = None
@@ -154,6 +156,8 @@ class FlowMeasureMixin:
         n_tiles = len(self._flow_meas_tiles)
         if result < 100:
             self._flow_propagate(tx, ty, result, rnd)
+        _pos = ct.get_position()
+        print(f"[FLOW r{ct.get_current_round()} ({_pos.x},{_pos.y})] measure_done target=({tx},{ty}) result={result} tiles={n_tiles}")
         self._flow_reset()
         return result
 

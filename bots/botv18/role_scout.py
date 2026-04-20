@@ -167,6 +167,9 @@ class ScoutMixin:
         # Two eliminated → last one confirmed
         if len(self._scout_sym_attempts) == 1:
             self._scout_found_symmetry = self._scout_assumed_sym
+            pos = ct.get_position()
+            r = ct.get_current_round()
+            print(f"[SCT r{r} ({pos.x},{pos.y})] phase=validate symmetry={self._scout_found_symmetry} found_via=elimination")
             print(f"SCOUT: sym={self._scout_assumed_sym} confirmed by elimination", file=sys.stderr)
 
         # Recompute enemy core and reset navigation
@@ -196,6 +199,9 @@ class ScoutMixin:
                 else:
                     # Unexpected position — pick closest match
                     self._scout_found_symmetry = SYM_ROTATION
+                pos = ct.get_position()
+                r = ct.get_current_round()
+                print(f"[SCT r{r} ({pos.x},{pos.y})] phase=scan symmetry={self._scout_found_symmetry} found_via=enemy_core_visible")
                 print(f"SCOUT: enemy core at ({ex},{ey}), sym={self._scout_found_symmetry}", file=sys.stderr)
                 return True
         return False
@@ -269,6 +275,8 @@ class ScoutMixin:
         if dist_to_bulletin <= 2:
             if ct.can_place_marker(self.bulletin_tile):
                 ct.place_marker(self.bulletin_tile, marker_value)
+                r = ct.get_current_round()
+                print(f"[SCT r{r} ({pos.x},{pos.y})] phase=returning marker_placed @({self.bulletin_tile.x},{self.bulletin_tile.y}) value={marker_value}")
                 self._scout_reported = True
                 return
 
@@ -299,6 +307,8 @@ class ScoutMixin:
 
     def _run_scout(self, ct: Controller):
         pos = ct.get_position()
+        px, py = pos.x, pos.y
+        r = ct.get_current_round()
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
 
@@ -311,6 +321,7 @@ class ScoutMixin:
         # --- First-run init ---
         if self._scout_enemy_core is None:
             self._scout_compute_enemy_core(ct)
+            print(f"[SCT r{r} ({px},{py})] phase=init sym={self._scout_assumed_sym} enemy_core={self._scout_enemy_core}")
             print(f"SCOUT: init sym={self._scout_assumed_sym} "
                   f"enemy_core={self._scout_enemy_core}", file=sys.stderr)
 
@@ -331,6 +342,7 @@ class ScoutMixin:
                 self._astar_saved = None
                 self._intermediate_goal = None
                 self._scout_returning = True
+                print(f"[SCT r{r} ({px},{py})] phase=*->returning bulletin={self.bulletin_tile}")
             print(f"SCOUT: symmetry={self._scout_found_symmetry}, returning to report", file=sys.stderr)
             self._scout_return_and_report(ct, pos, map_w, map_h)
             return

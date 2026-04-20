@@ -112,6 +112,8 @@ def _pick_bulletin_tile(core_pos: Position, ct: Controller) -> Position:
                 continue
         if is_core and not ct.can_place_marker(pos):
             continue
+        _cur = ct.get_position()
+        print(f"[BUL r{ct.get_current_round()} ({_cur.x},{_cur.y})] bulletin_tile picked=({pos.x},{pos.y}) core=({cx},{cy}) is_core={is_core}")
         return pos
     # fallback: first in-bounds candidate that core can place on (even on ore)
     for pos in all_candidates:
@@ -184,6 +186,10 @@ class BulletinMixin:
             self.known_symmetry = sym
             self._ensure_enemy_core(ct)
         if role in VALID_ROLES:
+            if not getattr(self, '_bulletin_read_logged', False):
+                _pos = ct.get_position()
+                print(f"[BUL r{ct.get_current_round()} ({_pos.x},{_pos.y})] decoded role={role} sym={sym} val={value}")
+                self._bulletin_read_logged = True
             self.role = role
             return
 

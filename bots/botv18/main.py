@@ -471,6 +471,11 @@ class Player(
         if self.role is None:
             self._read_bulletin(ct)
 
+        if not getattr(self, '_dispatched_logged', False):
+            _pos = ct.get_position()
+            print(f"[DISP r{ct.get_current_round()} ({_pos.x},{_pos.y})] dispatch role={self.role} entity=BUILDER_BOT")
+            self._dispatched_logged = True
+
         # Refresh symmetry + enemy core from bulletin if not yet known
         self._refresh_symmetry(ct)
 

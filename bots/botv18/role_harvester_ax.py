@@ -122,6 +122,7 @@ class HarvesterAxMixin:
             self.goal = best
             self._ax_goal_is_ore = True
             print(f"[AX R{ct.get_current_round()} @({pos.x},{pos.y})] goal=ORE {best} dist²={best_dist}")
+            print(f"[HA r{ct.get_current_round()} ({pos.x},{pos.y})] phase=goalcalc new_ax_ore_target={best}, dist_sq={best_dist}")
             return
 
         # Fallback: extend init_dir from current position outward
@@ -160,6 +161,7 @@ class HarvesterAxMixin:
         self.goal = (gx, gy)
         self._ax_goal_is_ore = False
         print(f"[AX R{ct.get_current_round()} @({pos.x},{pos.y})] goal=EXPLORE ({gx},{gy}) dir={self.init_dir}")
+        print(f"[HA r{ct.get_current_round()} ({pos.x},{pos.y})] phase=goalcalc explore_target=({gx},{gy}), init_dir={self.init_dir}")
 
     def _run_harvester_ax(self, ct: Controller):
         """Axionite harvester: find ax ore → build harvester → conveyor back to core → foundry setup.
@@ -168,6 +170,9 @@ class HarvesterAxMixin:
         _p = ct.get_position()
         print(f"[AX R{_rnd} @({_p.x},{_p.y})] tick goal={self.goal} is_ore={self._ax_goal_is_ore} "
             f"conv_mode={self._conveyor_mode} stuck={self._stuck_count}")
+        if not getattr(self, "_ha_entry_logged", False):
+            self._ha_entry_logged = True
+            print(f"[HA r{_rnd} ({_p.x},{_p.y})] phase=entry first_run role=HARVESTER_AX goal={self.goal} conv_mode={self._conveyor_mode}")
 
         # --- Conveyor building mode ---
         if self._conveyor_mode:
@@ -248,6 +253,7 @@ class HarvesterAxMixin:
             result = self._execute_build(ct, "harvester", ore_x, ore_y)
             if result is True:
                 print(f"[AX MINE SUCCESS] round={_rnd} ore=({ore_x},{ore_y})")
+                print(f"[HA r{_rnd} ({pos.x},{pos.y})] phase=build harvester OK ore=({ore_x},{ore_y}) -> conveyor_mode=True")
                 self._conveyor_mode = True
                 self._harvester_pos = (ore_x, ore_y)
                 self._conv_start_tile = None
@@ -257,6 +263,7 @@ class HarvesterAxMixin:
                 self._ax_goal_is_ore = False
             elif result is None:
                 print(f"[AX R{_rnd} @({pos.x},{pos.y})] _execute_build UNREACHABLE ore={self.goal}")
+                print(f"[HA r{_rnd} ({pos.x},{pos.y})] phase=build harvester FAIL ore=({ore_x},{ore_y}) -> unreachable+recalc")
                 self.unreachable_tiles.add(self.goal)
                 self._ax_goal_is_ore = False
                 self._recalc_goal = True
@@ -276,6 +283,7 @@ class HarvesterAxMixin:
             return
         if nxt is None:
             print(f"[AX R{_rnd} @({pos.x},{pos.y})] A* FAILED to ({goal_x},{goal_y}) goal={self.goal} -> unreachable")
+            print(f"[HA r{_rnd} ({pos.x},{pos.y})] phase=move astar=None goal=({goal_x},{goal_y}) -> unreachable+recalc")
             self.unreachable_tiles.add(self.goal)
             if not self._ax_goal_is_ore:
                 self.init_dir = self._least_explored_dir(ct)

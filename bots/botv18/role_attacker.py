@@ -221,6 +221,7 @@ class AttackerMixin:
                     _, tx, ty = candidates[0]
                     self._atk_target = (tx, ty)
                     self._atk_target_blocked_count = 0
+                    print(f"[AT r{ct.get_current_round()} ({px},{py})] new conveyor target, tx={tx}, ty={ty}")
                     break
 
         # Move toward the target
@@ -231,6 +232,7 @@ class AttackerMixin:
                 self._atk_phase = "attacking"
                 self._astar_saved = None
                 self._atk_target_blocked_count = 0
+                print(f"[AT r{ct.get_current_round()} ({px},{py})] phase=attacking, target=({tx},{ty})")
             else:
                 # Check if a bot is sitting on our target tile
                 te = self.temp_entity_map.get((tx, ty), 0)
@@ -397,8 +399,10 @@ class AttackerMixin:
         ecode = self.entity_map.get((pos.x, pos.y), E_NONE)
         if ecode not in enemy_supply_codes:
             return True  # already gone
-        if ct.can_fire(pos):
+        fired = ct.can_fire(pos)
+        if fired:
             ct.fire(pos)
+            print(f"[AT r{ct.get_current_round()} ({pos.x},{pos.y})] fire, target=({pos.x},{pos.y})")
         return False
 
     def _run_attacker(self, ct: Controller):
@@ -423,6 +427,10 @@ class AttackerMixin:
         ecx, ecy = self.enemy_core_pos
         #print(f"ATK [R{rnd}] pos=({px},{py}) phase={self._atk_phase} enemy_core=({ecx},{ecy})", file=sys.stderr)
 
+        if not getattr(self, "_atk_logged_init", False):
+            print(f"[AT r{rnd} ({px},{py})] init, phase={self._atk_phase}, enemy_core=({ecx},{ecy})")
+            self._atk_logged_init = True
+
         # --- TRAVEL phase: move toward enemy core ---
         if self._atk_phase == "travel":
             dist_sq = (px - ecx) ** 2 + (py - ecy) ** 2
@@ -430,6 +438,7 @@ class AttackerMixin:
                 self._atk_phase = "attack"
                 self._intermediate_goal = None
                 self._astar_saved = None
+                print(f"[AT r{rnd} ({px},{py})] phase=attack, from=travel, dist_sq={dist_sq}")
             else:
                 # Pause 2 turns every 5 steps so followers can catch up
                 cycle = self._atk_travel_steps % 7  # 5 move + 2 wait
@@ -468,6 +477,7 @@ class AttackerMixin:
                 # We destroyed it and already stepped off — place gunner
                 #print(f"ATK [R{rnd}] destroyed & stepped off -> phase=placing_gunner", file=sys.stderr)
                 self._atk_phase = "placing_gunner"
+                print(f"[AT r{rnd} ({px},{py})] phase=placing_gunner, from=attacking, stepoff=({tx},{ty})")
                 return
 
             if not on_target and not self._atk_destroyed:
@@ -477,6 +487,7 @@ class AttackerMixin:
                 self._atk_target = None
                 self._astar_saved = None
                 self._atk_destroyed = False
+                print(f"[AT r{rnd} ({px},{py})] phase=attack, reason=displaced")
                 return
 
             # We're on the target tile
@@ -486,6 +497,7 @@ class AttackerMixin:
                 self._atk_phase = "attack"
                 self._atk_target = None
                 self._astar_saved = None
+                print(f"[AT r{rnd} ({px},{py})] phase=attack, reason=conveyor_vanished, target=({tx},{ty})")
                 return
 
             if not conveyor_here and self._atk_destroyed:
@@ -503,6 +515,7 @@ class AttackerMixin:
                         gunner_pos = Position(px, py)
                         if ct.can_build_gunner(gunner_pos, dir_to_core):
                             ct.build_gunner(gunner_pos, dir_to_core)
+                            print(f"[AT r{rnd} ({px},{py})] build gunner=True, at=({gunner_pos.x},{gunner_pos.y}), dir={dir_to_core}")
                             self._trace_upstream_chain(ct, px, py)
                             self._trace_downstream_chain(ct, px, py)
                             self._atk_phase = "attack"
@@ -510,9 +523,11 @@ class AttackerMixin:
                             self._astar_saved = None
                             self._atk_destroyed = False
                             self._atk_stepoff_pos = None
+                            print(f"[AT r{rnd} ({px},{py})] phase=attack, from=attacking, reason=gunner_placed")
                         else:
                             # Couldn't build same turn — _execute_build handles next round
                             self._atk_phase = "placing_gunner"
+                            print(f"[AT r{rnd} ({px},{py})] phase=placing_gunner, reason=cannot_build_same_turn")
                         return
                 return  # can't move yet, retry next round
 
@@ -528,6 +543,7 @@ class AttackerMixin:
             dir_to_core = Position(sx, sy).direction_to(Position(ecx, ecy))
             result = self._execute_build(ct, "gunner", sx, sy, build_dir=dir_to_core)
             if result is True:
+                print(f"[AT r{rnd} ({px},{py})] build gunner=True, at=({sx},{sy}), dir={dir_to_core}")
                 self._trace_upstream_chain(ct, sx, sy)
                 self._trace_downstream_chain(ct, sx, sy)
                 self._atk_phase = "attack"
@@ -535,10 +551,13 @@ class AttackerMixin:
                 self._astar_saved = None
                 self._atk_destroyed = False
                 self._atk_stepoff_pos = None
+                print(f"[AT r{rnd} ({px},{py})] phase=attack, from=placing_gunner, reason=build_ok")
             elif result is None:
+                print(f"[AT r{rnd} ({px},{py})] build gunner=None, at=({sx},{sy}), dir={dir_to_core}")
                 self._atk_phase = "attack"
                 self._atk_target = None
                 self._astar_saved = None
                 self._atk_destroyed = False
                 self._atk_stepoff_pos = None
+                print(f"[AT r{rnd} ({px},{py})] phase=attack, from=placing_gunner, reason=build_failed")
             return

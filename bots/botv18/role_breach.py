@@ -16,11 +16,11 @@ class BreachMixin:
 
     def _run_breach(self, ct: Controller):
         pos = ct.get_position()
-        rnd = ct.get_current_round()
+        px, py = pos.x, pos.y
+        r = ct.get_current_round()
         direction = ct.get_direction()
         dx, dy = direction.delta()
         target = Position(pos.x + 3 * dx, pos.y + 3 * dy)
-        print(f"BREACH [R{rnd}] at ({pos.x},{pos.y}) dir={direction} target=({target.x},{target.y}) ammo={ct.get_ammo_amount()}")
         if ct.can_fire(target):
             ct.fire(target)
-            print(f"BREACH [R{rnd}] FIRED at ({target.x},{target.y})")
+            print(f"[BRC r{r} ({px},{py})] phase=fire target=({target.x},{target.y}) dir={direction}")

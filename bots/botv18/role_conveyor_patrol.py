@@ -308,12 +308,13 @@ class ConveyorPatrolMixin:
         """Per-round loop: heal damaged friendlies, else drift along conveyor
         chains following the force field produced by _cp_force_vector."""
         pos = ct.get_position()
+        r = ct.get_current_round()
 
         damaged = self._cp_find_damaged(ct)
         if damaged is not None:
             self._cp_phase = "defending"
             self._cp_move_target = None
-            print(f"[cp] phase=defending damaged={damaged} pos=({pos.x},{pos.y})")
+            print(f"[CP r{r} ({pos.x},{pos.y})] phase=*->defending damaged={damaged}")
             self._run_defender(ct)
             return
 
@@ -344,14 +345,14 @@ class ConveyorPatrolMixin:
             if pick is not None:
                 self._cp_barrier_target = pick
                 self._cp_move_target = None
-                print(f"[cp] phase=barricading new_target={pick} pos=({pos.x},{pos.y})")
+                print(f"[CP r{r} ({pos.x},{pos.y})] phase=barricading new_target={pick}")
 
         if self._cp_barrier_target is not None:
             self._cp_phase = "barricading"
             btx, bty = self._cp_barrier_target
             result = self._cp_build_barrier(ct, btx, bty)
             if result is True:
-                print(f"[cp] barrier placed at ({btx},{bty})")
+                print(f"[CP r{r} ({pos.x},{pos.y})] phase=barricading BUILD=True barrier @({btx},{bty})")
                 self._cp_barrier_target = None
                 self._cp_phase = None
                 return
@@ -359,7 +360,7 @@ class ConveyorPatrolMixin:
                 # Still navigating / firing / stepping off — keep the target.
                 return
             # result is None — _execute_build failed (unreachable, etc.).
-            print(f"[cp] barrier FAILED at ({btx},{bty}) — blacklisting")
+            print(f"[CP r{r} ({pos.x},{pos.y})] phase=barricading BUILD=None barrier @({btx},{bty}) -> blacklist")
             self._cp_barrier_blacklist.add((btx, bty))
             self._cp_barrier_target = None
             self._cp_phase = None
@@ -383,11 +384,11 @@ class ConveyorPatrolMixin:
                         key=lambda t: (t[0] - pos.x) ** 2 + (t[1] - pos.y) ** 2,
                     )
             if best is None:
-                print(f"[cp] phase=calculating target=None pos=({pos.x},{pos.y})")
+                print(f"[CP r{r} ({pos.x},{pos.y})] phase=calculating target=None idle")
                 return
             self._cp_move_target = best
 
         self._cp_phase = "moving"
         tx, ty = self._cp_move_target
-        print(f"[cp] phase=moving target=({tx},{ty}) pos=({pos.x},{pos.y})")
+        print(f"[CP r{r} ({pos.x},{pos.y})] phase=moving target=({tx},{ty})")
         self._cp_walk_to(ct, tx, ty)

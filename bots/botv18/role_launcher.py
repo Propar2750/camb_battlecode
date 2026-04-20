@@ -47,6 +47,7 @@ class LauncherMixin:
     def _run_launcher(self, ct: Controller):
         pos = ct.get_position()
         px, py = pos.x, pos.y
+        r = ct.get_current_round()
         my_team = ct.get_team()
 
         # --- 1. Scan for cores in vision, store the nearest one ---
@@ -119,5 +120,6 @@ class LauncherMixin:
                     best_target = target
 
             if best_target is not None:
+                print(f"[LCH r{r} ({px},{py})] phase=launch bot=({bot_pos.x},{bot_pos.y}) target=({best_target.x},{best_target.y}) score={best_score}")
                 ct.launch(bot_pos, best_target)
                 return

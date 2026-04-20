@@ -579,6 +579,7 @@ class OffensiveDefenseMixin:
         tx, ty = target_tile
         pos = ct.get_position()
         px, py = pos.x, pos.y
+        r = ct.get_current_round()
 
         # --- Phase: navigate to adjacent tile ---
         if self._odef_phase == "navigate":
@@ -604,6 +605,7 @@ class OffensiveDefenseMixin:
                     self._odef_phase = None
                     return None
                 # Adjacent — transition to destroy phase
+                print(f"[OD r{r} ({px},{py})] phase=navigate->destroy_and_build target=({tx},{ty})")
                 self._odef_phase = "destroy_and_build"
                 self._odef_nav_stuck = 0
             else:
@@ -611,6 +613,7 @@ class OffensiveDefenseMixin:
                 self._odef_nav_stuck += 1
                 if self._odef_nav_stuck >= _ODEF_NAV_TIMEOUT:
                     self._odef_nav_stuck = 0
+                    print(f"[OD r{r} ({px},{py})] phase=navigate->None nav_timeout target=({tx},{ty})")
                     self._odef_phase = None
                     return None  # abort
                 # Pathfind toward the target tile (A* will stop adjacent since
@@ -624,6 +627,7 @@ class OffensiveDefenseMixin:
                 if nxt is False:
                     return False
                 if nxt is None:
+                    print(f"[OD r{r} ({px},{py})] phase=navigate A*=None target=({tx},{ty}) -> abort")
                     self._odef_phase = None
                     return None
                 move_pos = Position(nxt[0], nxt[1])
@@ -713,6 +717,7 @@ class OffensiveDefenseMixin:
             best_enemy = self._rescan_best_enemy_for_tile(ct, tx, ty)
             if best_enemy is None:
                 # No enemy in range anymore — abort
+                print(f"[OD r{r} ({px},{py})] phase=destroy_and_build abort no_enemy_in_range target=({tx},{ty})")
                 self._odef_phase = None
                 return None
 
@@ -741,6 +746,7 @@ class OffensiveDefenseMixin:
             # Build sentinel on the now-empty tile
             if ct.can_build_sentinel(target_pos, fresh_dir):
                 ct.build_sentinel(target_pos, fresh_dir)
+                print(f"[OD r{r} ({px},{py})] phase=destroy_and_build BUILD=True sentinel @({tx},{ty}) dir={fresh_dir}")
                 self._odef_phase = None
                 return True
 
@@ -763,6 +769,7 @@ class OffensiveDefenseMixin:
         tx, ty = target_tile
         pos = ct.get_position()
         px, py = pos.x, pos.y
+        r = ct.get_current_round()
 
         # --- Phase: navigate to adjacent tile ---
         if self._odef_phase == "navigate":
@@ -786,12 +793,14 @@ class OffensiveDefenseMixin:
                     self._odef_phase = None
                     return None
                 # Adjacent — transition to destroy phase
+                print(f"[OD r{r} ({px},{py})] phase=navigate->destroy_and_build target=({tx},{ty}) turret=gunner")
                 self._odef_phase = "destroy_and_build"
                 self._odef_nav_stuck = 0
             else:
                 self._odef_nav_stuck += 1
                 if self._odef_nav_stuck >= _ODEF_NAV_TIMEOUT:
                     self._odef_nav_stuck = 0
+                    print(f"[OD r{r} ({px},{py})] phase=navigate->None nav_timeout target=({tx},{ty}) turret=gunner")
                     self._odef_phase = None
                     return None
                 self._visited_tiles.clear()
@@ -803,6 +812,7 @@ class OffensiveDefenseMixin:
                 if nxt is False:
                     return False
                 if nxt is None:
+                    print(f"[OD r{r} ({px},{py})] phase=navigate A*=None target=({tx},{ty}) turret=gunner -> abort")
                     self._odef_phase = None
                     return None
                 move_pos = Position(nxt[0], nxt[1])
@@ -882,6 +892,7 @@ class OffensiveDefenseMixin:
             best_enemy = self._rescan_best_enemy_for_tile(ct, tx, ty,
                                                           range_sq=_GUNNER_RANGE_SQ)
             if best_enemy is None:
+                print(f"[OD r{r} ({px},{py})] phase=destroy_and_build abort no_enemy_in_range target=({tx},{ty}) turret=gunner")
                 self._odef_phase = None
                 return None
 
@@ -905,6 +916,7 @@ class OffensiveDefenseMixin:
 
             if ct.can_build_gunner(target_pos, fresh_dir):
                 ct.build_gunner(target_pos, fresh_dir)
+                print(f"[OD r{r} ({px},{py})] phase=destroy_and_build BUILD=True gunner @({tx},{ty}) dir={fresh_dir}")
                 self._odef_phase = None
                 return True
 
@@ -1020,6 +1032,7 @@ class OffensiveDefenseMixin:
         tx, ty, etype, conv_dir, bridge_target = self._odef_destroyed_info
         pos = ct.get_position()
         px, py = pos.x, pos.y
+        r = ct.get_current_round()
         target_pos = Position(tx, ty)
 
         # --- Phase: navigate adjacent to the target tile ---
@@ -1032,6 +1045,7 @@ class OffensiveDefenseMixin:
                 self._odef_nav_stuck += 1
                 if self._odef_nav_stuck >= _ODEF_NAV_TIMEOUT:
                     self._odef_nav_stuck = 0
+                    print(f"[OD r{r} ({px},{py})] phase=restore_navigate failed reason=nav_timeout target=({tx},{ty})")
                     return "failed"
                 self._visited_tiles.clear()
                 map_w = ct.get_map_width()
@@ -1042,6 +1056,7 @@ class OffensiveDefenseMixin:
                 if nxt is False:
                     return "progress"
                 if nxt is None:
+                    print(f"[OD r{r} ({px},{py})] phase=restore_navigate A*=None target=({tx},{ty}) -> failed")
                     return "failed"
                 move_pos = Position(nxt[0], nxt[1])
                 move_dir = pos.direction_to(move_pos)
@@ -1069,6 +1084,7 @@ class OffensiveDefenseMixin:
                 cost_fn_name = _RESTORE_COST_FNS.get(etype)
                 if cost_fn_name is None:
                     # Unknown etype in stored info — shouldn't happen; bail.
+                    print(f"[OD r{r} ({px},{py})] phase=restore_clear failed reason=unknown_etype target=({tx},{ty})")
                     return "failed"
                 ti_cost, ax_cost = getattr(ct, cost_fn_name)()
                 ti, ax = ct.get_global_resources()
@@ -1090,6 +1106,7 @@ class OffensiveDefenseMixin:
                         return "progress"
                     else:
                         # Impassable enemy → can't reach, fail
+                        print(f"[OD r{r} ({px},{py})] phase=restore_clear failed reason=impassable_enemy target=({tx},{ty})")
                         return "failed"
                 # On tile — attack the enemy building
                 if ct.can_fire(pos):
@@ -1163,6 +1180,7 @@ class OffensiveDefenseMixin:
                     built = True
 
             if built:
+                print(f"[OD r{r} ({px},{py})] phase=restore_build BUILD=True etype={etype} @({tx},{ty})")
                 self._odef_destroyed_info = None
                 self._odef_phase = None
                 return "done"
@@ -1325,6 +1343,9 @@ class OffensiveDefenseMixin:
         conveyor → monitor → reorient if needed → restore conveyor when done →
         repeat or idle roam.
         """
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        r = ct.get_current_round()
         # --- RESTORING phase: rebuild the original friendly building ---
         if self._odef_phase in ("restore_navigate", "restore_clear", "restore_build"):
             result = self._restore_building(ct)
@@ -1344,12 +1365,14 @@ class OffensiveDefenseMixin:
                     ct, self._odef_target, None, None)
             if result is True:
                 # Turret placed — start monitoring
+                print(f"[OD r{r} ({px},{py})] phase->monitoring target={self._odef_target} turret={self._odef_turret_type}")
                 self._odef_phase = "monitoring"
                 self._odef_idle_turns = 0
             elif result is None:
                 # Aborted (no enemy in range)
                 if self._odef_destroyed_info is not None:
                     # We destroyed a conveyor but couldn't build — restore it
+                    print(f"[OD r{r} ({px},{py})] phase->restore_navigate target={self._odef_target}")
                     self._odef_phase = "restore_navigate"
                 else:
                     self._odef_phase = None
@@ -1402,10 +1425,12 @@ class OffensiveDefenseMixin:
                         if gunner_dir is not None:
                             self._odef_turret_type = "gunner"
                     # Either way, destroy + rebuild (gunner or sentinel)
+                    print(f"[OD r{r} ({px},{py})] phase=monitoring reorient -> navigate turret={self._odef_turret_type}")
                     self._odef_phase = "navigate"
                     # _odef_target stays the same tile
             elif status == "inactive":
                 # No enemy for 5+ turns or turret destroyed — restore conveyor
+                print(f"[OD r{r} ({px},{py})] phase->restore_navigate target={self._odef_target} reason=inactive")
                 self._odef_phase = "restore_navigate"
             return
 
@@ -1416,6 +1441,7 @@ class OffensiveDefenseMixin:
         if self._odef_destroyed_info is not None:
             self._odef_target = (self._odef_destroyed_info[0],
                                  self._odef_destroyed_info[1])
+            print(f"[OD r{r} ({px},{py})] phase->restore_navigate target={self._odef_target} reason=owed_restore")
             self._odef_phase = "restore_navigate"
             self._odef_nav_stuck = 0
             return
@@ -1429,6 +1455,7 @@ class OffensiveDefenseMixin:
             self._odef_target = tile
             self._odef_phase = "navigate"
             self._odef_turret_type = "gunner"
+            print(f"[OD r{r} ({px},{py})] phase=None->navigate picked turret=gunner target={tile} enemy={enemy}")
         else:
             placement = self._find_best_sentinel_placement(ct, active_tiles)
             if placement is not None:
@@ -1436,5 +1463,6 @@ class OffensiveDefenseMixin:
                 self._odef_target = tile
                 self._odef_phase = "navigate"
                 self._odef_turret_type = "sentinel"
+                print(f"[OD r{r} ({px},{py})] phase=None->navigate picked turret=sentinel target={tile} enemy={enemy}")
             else:
                 self._idle_roam(ct)

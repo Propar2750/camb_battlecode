@@ -130,6 +130,12 @@ class AttackFollowerMixin:
 
     def _run_attack_follower(self, ct: Controller):
         """Main entry point for attack follower each round."""
+        if not getattr(self, "_afol_logged_init", False):
+            pos = ct.get_position()
+            role_name = "AMB" if self.role == ROLE_ATTACK_AMBUSH else "SUP"
+            tag = role_name
+            print(f"[{tag} r{ct.get_current_round()} ({pos.x},{pos.y})] init, role={role_name}, phase={self._afol_phase}")
+            self._afol_logged_init = True
         if self._afol_phase == 1:
             self._afol_phase1_detect_leader(ct)
         elif self._afol_phase == 2:
@@ -213,6 +219,9 @@ class AttackFollowerMixin:
                 self._afol_known_bots.add(best_id)
                 self._afol_phase = 2  # advance to next phase
                 print(f"FOLLOWER: locked leader ID={best_id}", file=sys.stderr)
+                pos = ct.get_position()
+                role_name = "AMB" if self.role == ROLE_ATTACK_AMBUSH else "SUP"
+                print(f"[{role_name} r{ct.get_current_round()} ({pos.x},{pos.y})] phase=2, from=1, reason=leader_locked, role={role_name}, leader_id={best_id}")
                 ct.draw_indicator_dot(ct.get_position(), 255, 0, 0)
             else:
                 print(f"FOLLOWER: leader_spawning=True but no new core_bots found. core_bots={core_bots}, known_snapshot={len(self._afol_known_bots_snapshot)}", file=sys.stderr)
@@ -311,6 +320,8 @@ class AttackFollowerMixin:
             self._ensure_enemy_core(ct)
             role_name = "AMBUSH" if self.role == ROLE_ATTACK_AMBUSH else "SUPPORT"
             #print(f"FOLLOWER ({role_name}): attack begun detected!", file=sys.stderr)
+            tag = "AMB" if self.role == ROLE_ATTACK_AMBUSH else "SUP"
+            print(f"[{tag} r{ct.get_current_round()} ({px},{py})] phase=3, from=2, reason=attack_begun, role={role_name}")
             ct.draw_indicator_dot(pos, 255, 0, 255)  # magenta dot = attack detected
             return
 
@@ -584,6 +595,7 @@ class AttackFollowerMixin:
             self._afol_ambush_destroying = True
             self._afol_ambush_build_type = None
             self._astar_saved = None
+            print(f"[AMB r{ct.get_current_round()} ({px},{py})] new ambush target, tx={result[0]}, ty={result[1]}")
 
         atx, aty = self._afol_ambush_target
         target_pos = Position(atx, aty)
@@ -597,11 +609,13 @@ class AttackFollowerMixin:
 
         result = self._execute_build(ct, build_type, atx, aty)
         if result is True:
+            print(f"[AMB r{ct.get_current_round()} ({px},{py})] build {build_type}=True, at=({atx},{aty})")
             self._afol_ambush_destroying = False
             self._afol_ambush_target = None
             self._afol_ambush_build_type = None
             self._astar_saved = None
         elif result is None:
+            print(f"[AMB r{ct.get_current_round()} ({px},{py})] build {build_type}=None, at=({atx},{aty})")
             if self._afol_ambush_target is not None:
                 self.unreachable_tiles.add(self._afol_ambush_target)
             self._afol_ambush_destroying = False
@@ -922,6 +936,7 @@ class AttackFollowerMixin:
                     return
                 self._afol_launcher_locked = True
                 print(f"SUPPORT: LOCKED launcher tile ({self._afol_launcher_target[0]},{self._afol_launcher_target[1]})", file=sys.stderr)
+                print(f"[SUP r{ct.get_current_round()} ({px},{py})] new launcher target, tx={self._afol_launcher_target[0]}, ty={self._afol_launcher_target[1]}")
 
             atx, aty = self._afol_launcher_target
 
@@ -930,10 +945,12 @@ class AttackFollowerMixin:
             result = self._execute_build(ct, "launcher", atx, aty)
             if result is True:
                 print(f"SUPPORT: placed launcher at ({atx},{aty})", file=sys.stderr)
+                print(f"[SUP r{ct.get_current_round()} ({px},{py})] build launcher=True, at=({atx},{aty})")
                 self._afol_launcher_target = None
                 self._afol_launcher_locked = False
             elif result is None:
                 print(f"SUPPORT: launcher target ({atx},{aty}) unreachable", file=sys.stderr)
+                print(f"[SUP r{ct.get_current_round()} ({px},{py})] build launcher=None, at=({atx},{aty})")
                 self.unreachable_tiles.add((atx, aty))
                 self._afol_launcher_target = None
                 self._afol_launcher_locked = False

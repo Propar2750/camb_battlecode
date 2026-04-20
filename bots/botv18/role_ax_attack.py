@@ -19,5 +19,9 @@ class AxAttackMixin:
     """Ax-attack role — delegates to the unified ConveyorAttackMixin driver."""
 
     def _run_ax_attack(self, ct: Controller):
+        if not getattr(self, "_ax_logged_init", False):
+            pos = ct.get_position()
+            print(f"[AX r{ct.get_current_round()} ({pos.x},{pos.y})] init, delegating to CA, breach_attack=True")
+            self._ax_logged_init = True
         self._breach_attack = True
         self._run_conveyor_attack(ct)

@@ -107,6 +107,8 @@ class MarkerGuardMixin:
             return
 
         pos = ct.get_position()
+        px, py = pos.x, pos.y
+        r = ct.get_current_round()
         bx, by = self.bulletin_tile.x, self.bulletin_tile.y
         dist_sq = (pos.x - bx) ** 2 + (pos.y - by) ** 2
 
@@ -117,9 +119,11 @@ class MarkerGuardMixin:
                 etype = ct.get_entity_type(bid)
                 if etype == EntityType.MARKER and ct.get_team(bid) == ct.get_team():
                     # Our marker is back — retreat
+                    print(f"[MG r{r} ({px},{py})] phase=attack->retreat reason=marker_restored")
                     self._mg_phase = "retreat"
                 elif ct.get_team(bid) == ct.get_team():
                     # Friendly non-marker — step off, destroy next round from adjacent
+                    print(f"[MG r{r} ({px},{py})] phase=attack->retreat reason=friendly")
                     self._mg_phase = "retreat"
                 else:
                     # Enemy building still present — keep firing
@@ -128,6 +132,7 @@ class MarkerGuardMixin:
                     return
             else:
                 # Building destroyed — step off
+                print(f"[MG r{r} ({px},{py})] phase=attack->retreat reason=destroyed")
                 self._mg_phase = "retreat"
             # Fall through to retreat
 
@@ -136,6 +141,7 @@ class MarkerGuardMixin:
             for d in DIRECTIONS:
                 if ct.can_move(d):
                     ct.move(d)
+                    print(f"[MG r{r} ({px},{py})] phase=retreat->None stepped_off")
                     self._mg_phase = None
                     return
             return  # can't move yet, wait for next round
@@ -181,6 +187,7 @@ class MarkerGuardMixin:
                         # Fall through
                     elif hdist <= 2:
                         # In heal range — switch to heal phase
+                        print(f"[MG r{r} ({px},{py})] phase=heal_walk->heal target={self._mg_heal_target}")
                         self._mg_phase = "heal"
                         if ct.can_heal(target_pos):
                             ct.heal(target_pos)
@@ -207,11 +214,13 @@ class MarkerGuardMixin:
                         dx, dy = damaged
                         hdist = (pos.x - dx) ** 2 + (pos.y - dy) ** 2
                         if hdist <= 2:
+                            print(f"[MG r{r} ({px},{py})] phase=*->heal target={self._mg_heal_target}")
                             self._mg_phase = "heal"
                             target_pos = Position(dx, dy)
                             if ct.can_heal(target_pos):
                                 ct.heal(target_pos)
                         else:
+                            print(f"[MG r{r} ({px},{py})] phase=*->heal_walk target={self._mg_heal_target}")
                             self._mg_phase = "heal_walk"
                         return
                     # Patrol: move to a different adjacent tile of the marker
@@ -235,6 +244,7 @@ class MarkerGuardMixin:
                 move_dir = pos.direction_to(self.bulletin_tile)
                 if ct.can_move(move_dir):
                     ct.move(move_dir)
+                    print(f"[MG r{r} ({px},{py})] phase=*->attack walked_onto_bulletin=({bx},{by})")
                     self._mg_phase = "attack"
                 return
             # Tile is empty — check for damaged friendlies while waiting
@@ -244,11 +254,13 @@ class MarkerGuardMixin:
                 dx, dy = damaged
                 hdist = (pos.x - dx) ** 2 + (pos.y - dy) ** 2
                 if hdist <= 2:
+                    print(f"[MG r{r} ({px},{py})] phase=*->heal target={self._mg_heal_target}")
                     self._mg_phase = "heal"
                     target_pos = Position(dx, dy)
                     if ct.can_heal(target_pos):
                         ct.heal(target_pos)
                 else:
+                    print(f"[MG r{r} ({px},{py})] phase=*->heal_walk target={self._mg_heal_target}")
                     self._mg_phase = "heal_walk"
                 return
             # Patrol: move to a different adjacent tile of the marker
@@ -272,6 +284,7 @@ class MarkerGuardMixin:
             hdist = (pos.x - dx) ** 2 + (pos.y - dy) ** 2
             if hdist <= 2:
                 # Can heal right now — do it before continuing walk
+                print(f"[MG r{r} ({px},{py})] phase=*->heal target={damaged}")
                 self._mg_phase = "heal"
                 self._mg_heal_target = damaged
                 target_pos = Position(dx, dy)

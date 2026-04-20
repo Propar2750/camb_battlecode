@@ -131,6 +131,8 @@ class OuterAttackerMixin:
                 self._oatk_phase = "travel"
                 self._atk_phase = "travel"
                 print("OUTER_ATK: leader spawned, starting travel", file=sys.stderr)
+                pos = ct.get_position()
+                print(f"[OA r{ct.get_current_round()} ({pos.x},{pos.y})] phase=travel, from=wait, reason=leader_spawned")
             return
 
         # Check bulletin for ROLE_ATTACKER
@@ -256,6 +258,7 @@ class OuterAttackerMixin:
                     _, tx, ty = candidates[0]
                     self._atk_target = (tx, ty)
                     self._atk_target_blocked_count = 0
+                    print(f"[OA r{ct.get_current_round()} ({px},{py})] new conveyor target, tx={tx}, ty={ty}")
                     break
 
         # Move toward the target
@@ -321,6 +324,7 @@ class OuterAttackerMixin:
                 self._atk_phase = "attacking"
                 self._astar_saved = None
                 self._atk_target_blocked_count = 0
+                print(f"[OA r{ct.get_current_round()} ({px},{py})] phase=attacking, target=({tx},{ty})")
             else:
                 te = self.temp_entity_map.get((tx, ty), 0)
                 if te != 0:
@@ -378,6 +382,11 @@ class OuterAttackerMixin:
         """Outer attacker: wait for leader, travel independently, break conveyors at 6-7 tiles."""
         pos = ct.get_position()
         px, py = pos.x, pos.y
+        rnd = ct.get_current_round()
+
+        if not getattr(self, "_oatk_logged_init", False):
+            print(f"[OA r{rnd} ({px},{py})] init, oatk_phase={self._oatk_phase}, atk_phase={getattr(self, '_atk_phase', None)}")
+            self._oatk_logged_init = True
 
         # --- WAIT phase: poll bulletin for leader spawn ---
         if self._oatk_phase == "wait":
@@ -400,6 +409,7 @@ class OuterAttackerMixin:
                 self._intermediate_goal = None
                 self._astar_saved = None
                 print(f"OUTER_ATK: arrived near enemy core (dist²={dist_sq})", file=sys.stderr)
+                print(f"[OA r{rnd} ({px},{py})] phase=attack, from=travel, dist_sq={dist_sq}")
             else:
                 if self._atk_travel_goal is None:
                     self._atk_travel_goal = self._oatk_find_travel_goal(ct, px, py)
@@ -440,6 +450,7 @@ class OuterAttackerMixin:
 
             if not on_target and self._atk_destroyed:
                 self._atk_phase = "placing_sentinel"
+                print(f"[OA r{rnd} ({px},{py})] phase=placing_sentinel, from=attacking, stepoff=({tx},{ty})")
                 return
 
             if not on_target and not self._atk_destroyed:
@@ -447,12 +458,14 @@ class OuterAttackerMixin:
                 self._atk_target = None
                 self._astar_saved = None
                 self._atk_destroyed = False
+                print(f"[OA r{rnd} ({px},{py})] phase=attack, reason=displaced")
                 return
 
             if not conveyor_here and not self._atk_destroyed:
                 self._atk_phase = "attack"
                 self._atk_target = None
                 self._astar_saved = None
+                print(f"[OA r{rnd} ({px},{py})] phase=attack, reason=conveyor_vanished, target=({tx},{ty})")
                 return
 
             if not conveyor_here and self._atk_destroyed:
@@ -468,6 +481,7 @@ class OuterAttackerMixin:
                         sentinel_pos = Position(px, py)
                         if ct.can_build_sentinel(sentinel_pos, sentinel_dir):
                             ct.build_sentinel(sentinel_pos, sentinel_dir)
+                            print(f"[OA r{rnd} ({px},{py})] build sentinel=True, at=({sentinel_pos.x},{sentinel_pos.y}), dir={sentinel_dir}")
                             self._trace_upstream_chain(ct, px, py)
                             self._trace_downstream_chain(ct, px, py)
                             self._atk_phase = "attack"
@@ -476,12 +490,15 @@ class OuterAttackerMixin:
                             self._atk_destroyed = False
                             self._atk_stepoff_pos = None
                             self._oatk_upstream_dirs = set()
+                            print(f"[OA r{rnd} ({px},{py})] phase=attack, from=attacking, reason=sentinel_placed")
                         else:
                             self._atk_phase = "placing_sentinel"
+                            print(f"[OA r{rnd} ({px},{py})] phase=placing_sentinel, reason=cannot_build_same_turn")
                         return
                 return
 
             # Conveyor still here — destroy it
+            print(f"[OA r{rnd} ({px},{py})] fire, target=({tx},{ty})")
             self._attacker_destroy_conveyor(ct)
             self._atk_destroyed = True
             return
@@ -492,6 +509,7 @@ class OuterAttackerMixin:
             sentinel_dir = self._oatk_pick_sentinel_dir(ct, sx, sy, ecx, ecy)
             result = self._execute_build(ct, "sentinel", sx, sy, build_dir=sentinel_dir)
             if result is True:
+                print(f"[OA r{rnd} ({px},{py})] build sentinel=True, at=({sx},{sy}), dir={sentinel_dir}")
                 self._trace_upstream_chain(ct, sx, sy)
                 self._trace_downstream_chain(ct, sx, sy)
                 self._atk_phase = "attack"
@@ -500,11 +518,14 @@ class OuterAttackerMixin:
                 self._atk_destroyed = False
                 self._atk_stepoff_pos = None
                 self._oatk_upstream_dirs = set()
+                print(f"[OA r{rnd} ({px},{py})] phase=attack, from=placing_sentinel, reason=build_ok")
             elif result is None:
+                print(f"[OA r{rnd} ({px},{py})] build sentinel=None, at=({sx},{sy}), dir={sentinel_dir}")
                 self._atk_phase = "attack"
                 self._atk_target = None
                 self._astar_saved = None
                 self._atk_destroyed = False
                 self._atk_stepoff_pos = None
                 self._oatk_upstream_dirs = set()
+                print(f"[OA r{rnd} ({px},{py})] phase=attack, from=placing_sentinel, reason=build_failed")
             return

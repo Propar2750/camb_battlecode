@@ -134,6 +134,11 @@ class FoundryBuilderMixin:
                  destroy it, and place a splitter in its place (same direction).
         Phase 2: Place foundry adjacent to splitter. (TODO)
         """
+        _p = ct.get_position()
+        _r = ct.get_current_round()
+        if not getattr(self, "_fb_entry_logged", False):
+            self._fb_entry_logged = True
+            print(f"[FB r{_r} ({_p.x},{_p.y})] phase=entry first_run role=FOUNDRY_BUILDER fb_phase={self._fb_phase}")
         if self._fb_phase == 1:
             self._run_fb_phase1(ct)
         elif self._fb_phase == 2:
@@ -348,6 +353,7 @@ class FoundryBuilderMixin:
                 self._fb_target_pos = (term_pos.x, term_pos.y)
                 self._fb_target_dir = ct.get_direction(term_bid)
                 self._fb_target_kind = 'conveyor'
+                print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=1 new_target raw_ax_conv=({term_pos.x},{term_pos.y}) dir={self._fb_target_dir}")
             elif kind == 'bridge' and term_pos is not None:
                 # Bridge directly delivers raw ax into a core tile. We don't
                 # have a bridge-shorten strategy yet, so just blacklist this
@@ -410,6 +416,7 @@ class FoundryBuilderMixin:
                     ct.move(d)
                     if ct.can_build_splitter(target_pos, splitter_dir):
                         ct.build_splitter(target_pos, splitter_dir)
+                        print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=1 splitter OK at=({tx},{ty}) dir={splitter_dir} -> phase=2")
                         self._fb_phase = 2
                     return
             return
@@ -420,6 +427,7 @@ class FoundryBuilderMixin:
             if bid is not None:
                 etype = ct.get_entity_type(bid)
                 if etype == EntityType.SPLITTER:
+                    print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=1 splitter already present at=({tx},{ty}) -> phase=2")
                     self._fb_phase = 2
                     return
                 # Still a conveyor — detect upstream BEFORE destroying
@@ -456,11 +464,13 @@ class FoundryBuilderMixin:
             split_ti, _ = ct.get_splitter_cost()
             if self._check_ti_reserve(ct, split_ti) and ct.can_build_splitter(target_pos, splitter_dir):
                 ct.build_splitter(target_pos, splitter_dir)
+                print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=1 splitter OK (adj) at=({tx},{ty}) dir={splitter_dir} -> phase=2")
                 self._fb_phase = 2
             return
 
         # --- Walk toward target conveyor (dist² > 2) ---
         if self.walk_toward(ct, tx, ty) is None:
+            print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=1 walk_toward=None target=({tx},{ty}) -> retarget")
             self._fb_target_pos = None
 
     def _get_splitter_output_tiles(self):
@@ -563,12 +573,14 @@ class FoundryBuilderMixin:
                 self._fb_target_kind = None
                 self._fb_foundry_target = None
                 self._fb_stepped_off = False
+                print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=2 no foundry slot on 16-ring -> phase=1")
                 self._fb_phase = 1
                 return
             self._fb_foundry_target = target
             # Track whether we picked a conveyor — if so, foundry placement
             # demolishes a supply chain and phase 5 must reconnect it.
             self._fb_foundry_replaced_conveyor = target in (perim_conv, corner_conv)
+            print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=2 foundry_target={target} replaced_conv={self._fb_foundry_replaced_conveyor}")
             is_corner_pick = target in (corner_empty, corner_conv)
             _fdbg(f"[fb R{ct.get_current_round()}] phase2: target={target} corner={is_corner_pick} replaced_conveyor={self._fb_foundry_replaced_conveyor}")
 
@@ -599,6 +611,7 @@ class FoundryBuilderMixin:
         result = self._execute_build(ct, "foundry", fx, fy)
         if result is True:
             _fdbg(f"[fb R{ct.get_current_round()}] phase2: FOUNDRY placed at {(fx,fy)}")
+            print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=2 foundry OK at=({fx},{fy})")
             # Perimeter foundry auto-delivers into core — skip the legacy
             # phase 3 (connect) entirely. Mark the upstream ax chain as
             # processed so the next foundry builder spawn doesn't re-replace
@@ -611,12 +624,15 @@ class FoundryBuilderMixin:
                 self._fb_p5_step = 'find'
                 self._fb_phase = 5
                 _fdbg(f"[fb R{ct.get_current_round()}] -> phase 5 (reconnect supply)")
+                print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=2 -> phase=5 (reconnect supply)")
             else:
                 self._fb_phase = 4
                 _fdbg(f"[fb R{ct.get_current_round()}] -> phase 4 (no conveyor replaced)")
+                print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=2 -> phase=4 (no conveyor replaced)")
         elif result is None:
             # A* unreachable — pick a new output tile next round.
             _fdbg(f"[fb R{ct.get_current_round()}] phase2: target {(fx,fy)} unreachable — retargeting")
+            print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=2 foundry build=None target=({fx},{fy}) -> retarget")
             self._fb_foundry_target = None
             self._fb_stepped_off = False
         return
@@ -695,6 +711,7 @@ class FoundryBuilderMixin:
             fx, fy = self._fb_foundry_target
             if self._is_core_cardinal_adjacent(fx, fy):
                 self._fb_all_processed_chains |= self._fb_ax_chain
+                print(f"[FB r{ct.get_current_round()}] phase=3 foundry on perimeter -> phase=4")
                 self._fb_phase = 4
                 return
             # Corner foundry: only short-circuit if a cardinal-adjacent
@@ -714,10 +731,12 @@ class FoundryBuilderMixin:
                     continue
                 if self._is_core_tile(out[0], out[1]):
                     self._fb_all_processed_chains |= self._fb_ax_chain
+                    print(f"[FB r{ct.get_current_round()}] phase=3 foundry already connected via ({nx},{ny}) -> phase=4")
                     self._fb_phase = 4
                     return
 
             # Not connected — enter conveyor build mode
+            print(f"[FB r{ct.get_current_round()}] phase=3 entering conveyor_mode (corner foundry connect)")
             self._conveyor_mode = True
             self._my_chain_tiles = set(self._fb_ax_chain)
             self._bad_merge_edges = set()
@@ -737,6 +756,7 @@ class FoundryBuilderMixin:
         # Conveyor build finished — enter phase 4 (walk to core, then look for more)
         if not self._conveyor_mode:
             self._fb_all_processed_chains |= self._fb_ax_chain
+            print(f"[FB r{ct.get_current_round()}] phase=3 conveyor build complete -> phase=4")
             self._fb_phase = 4
 
     def _fb_find_upstream_conveyor(self, ct: Controller, fx: int, fy: int):
@@ -870,6 +890,7 @@ class FoundryBuilderMixin:
             self._fb_p5_splitter_pos = u_pos
             self._fb_p5_splitter_dir = upstream_dir if upstream_dir is not None else u_dir
             _fdbg(f"[fb R{ct.get_current_round()}] phase5/find: upstream U={u_pos} u_dir={u_dir} splitter_dir={self._fb_p5_splitter_dir} -> place")
+            print(f"[FB r{ct.get_current_round()}] phase=5/find upstream_U={u_pos} splitter_dir={self._fb_p5_splitter_dir} -> step=place")
             self._fb_p5_step = 'place'
             return
 
@@ -894,11 +915,13 @@ class FoundryBuilderMixin:
                                           build_dir=self._fb_p5_splitter_dir)
             if result is True:
                 _fdbg(f"[fb R{ct.get_current_round()}] phase5/place: 2nd SPLITTER placed at {(sx,sy)} dir={self._fb_p5_splitter_dir}")
+                print(f"[FB r{ct.get_current_round()}] phase=5/place 2nd splitter OK at=({sx},{sy}) -> step=check_connect")
                 # Mark this chain's upstream so future raw-ax detection skips it.
                 self._fb_all_processed_chains |= self._fb_trace_upstream_from(ct, sx, sy)
                 self._fb_p5_step = 'check_connect'
             elif result is None:
                 _fdbg(f"[fb R{ct.get_current_round()}] phase5/place: splitter target {(sx,sy)} unreachable; -> phase 4")
+                print(f"[FB r{ct.get_current_round()}] phase=5/place splitter build=None at=({sx},{sy}) -> phase=4")
                 # Couldn't reach / place — give up on phase 5.
                 self._fb_phase = 4
             return
@@ -940,6 +963,7 @@ class FoundryBuilderMixin:
             # Pick the uncovered terminal (or either if both uncovered).
             self._fb_p5_connect_pos = left if not left_done else right
             _fdbg(f"[fb R{ct.get_current_round()}] phase5: connect terminal = {self._fb_p5_connect_pos} -> connect")
+            print(f"[FB r{ct.get_current_round()}] phase=5/check_connect terminal={self._fb_p5_connect_pos} -> step=connect")
             self._fb_p5_step = 'connect'
             return
 
@@ -959,11 +983,13 @@ class FoundryBuilderMixin:
                 # Walk to the perpendicular terminal first.
                 if self.walk_toward(ct, cx, cy) is None:
                     _fdbg(f"[fb R{ct.get_current_round()}] phase5/connect: terminal {cpos} unreachable; -> phase 4")
+                    print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=5/connect walk_toward=None terminal={cpos} -> phase=4")
                     self._fb_phase = 4  # unreachable, give up
                 return
             # On terminal: enter conveyor build mode if not already.
             if not self._conveyor_mode:
                 _fdbg(f"[fb R{ct.get_current_round()}] phase5/connect: on terminal {cpos}; entering conveyor_mode")
+                print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=5/connect on terminal -> conveyor_mode=True")
                 self._conveyor_mode = True
                 self._my_chain_tiles = set()
                 self._bad_merge_edges = set()
@@ -981,6 +1007,7 @@ class FoundryBuilderMixin:
             if not self._conveyor_mode:
                 # Done — chain to core complete.
                 _fdbg(f"[fb R{ct.get_current_round()}] phase5/connect: chain to core complete; -> phase 4")
+                print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=5/connect chain complete -> phase=4")
                 self._fb_phase = 4
             return
 
@@ -997,6 +1024,7 @@ class FoundryBuilderMixin:
         # Reached core area — reset state and go back to phase 1
         dist_sq = (pos.x - cx) ** 2 + (pos.y - cy) ** 2
         if dist_sq <= 2:
+            print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=4 reached core -> reset to phase=1")
             self._fb_target_pos = None
             self._fb_target_dir = None
             self._fb_target_kind = None

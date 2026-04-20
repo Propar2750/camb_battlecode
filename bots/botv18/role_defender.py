@@ -313,6 +313,8 @@ class DefenderMixin:
         """Defender: heals damaged friendlies near core; patrols ring around last
         known enemy when idle."""
         pos = ct.get_position()
+        px, py = pos.x, pos.y
+        r = ct.get_current_round()
 
         # Update last seen enemy position (persists across rounds)
         closest_enemy = self._find_closest_enemy(ct)
@@ -329,6 +331,7 @@ class DefenderMixin:
                 self._defender_shuffle_step(ct, tx, ty)
                 return
             # Target fully healed or gone — clear and rescan
+            print(f"[DEF r{r} ({px},{py})] phase=heal target_done target=({tx},{ty})")
             self._def_phase = None
             self._def_heal_target = None
 
@@ -349,6 +352,7 @@ class DefenderMixin:
                     self._def_heal_target = None
                 elif hdist <= 2:
                     # In heal range
+                    print(f"[DEF r{r} ({px},{py})] phase=heal_walk->heal target=({tx},{ty})")
                     self._def_phase = "heal"
                     print(f"[defender] ACTION=heal (arrived) | target=({tx},{ty}) pos=({pos.x},{pos.y})")
                     if ct.can_heal(target_pos):
@@ -379,6 +383,7 @@ class DefenderMixin:
             hdist = (pos.x - dx) ** 2 + (pos.y - dy) ** 2
             self._def_heal_target = target
             if hdist <= 2:
+                print(f"[DEF r{r} ({px},{py})] phase=None->heal src={src} target=({dx},{dy})")
                 self._def_phase = "heal"
                 target_pos = Position(dx, dy)
                 print(f"[defender] ACTION=heal (found_{src}) | target=({dx},{dy}) pos=({pos.x},{pos.y})")
@@ -386,6 +391,7 @@ class DefenderMixin:
                     ct.heal(target_pos)
                 self._defender_shuffle_step(ct, dx, dy)
             else:
+                print(f"[DEF r{r} ({px},{py})] phase=None->heal_walk src={src} target=({dx},{dy}) hdist={hdist}")
                 self._def_phase = "heal_walk"
                 print(f"[defender] ACTION=walk_to_heal (found_{src}) | target=({dx},{dy}) "
                       f"pos=({pos.x},{pos.y}) hdist²={hdist}")

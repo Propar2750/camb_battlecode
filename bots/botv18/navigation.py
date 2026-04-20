@@ -130,6 +130,8 @@ class NavigationMixin:
         if isinstance(result, tuple):
             if len(result) == 6:
                 # Budget exhausted (code 5) — save state for next round
+                if self._astar_saved is None:
+                    print(f"[NAV ({sx},{sy})] astar_budget_pause goal=({target_x},{target_y})")
                 self._astar_saved = (sx, sy, target_x, target_y, result)
                 return False  # distinct from None: A* still in progress, don't recalculate goal
             # (x, y) next step
@@ -137,6 +139,7 @@ class NavigationMixin:
             return result
 
         self._astar_saved = None
+        print(f"[NAV ({sx},{sy})] astar_fail code={result} goal=({target_x},{target_y})")
         if result == 1:
             return None
         elif result == 2:

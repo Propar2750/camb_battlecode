@@ -395,6 +395,7 @@ class OreBlockerMixin:
     def _run_ore_blocker(self, ct: Controller):
         pos = ct.get_position()
         px, py = pos.x, pos.y
+        r = ct.get_current_round()
 
         # --- First-run init ---
         if self._ob_phase == "init":
@@ -403,7 +404,7 @@ class OreBlockerMixin:
                 self._ob_assumed_sym = self.known_symmetry
             self._ob_compute_enemy_core(ct)
             self._ob_phase = "block_targets"
-            #print(f"OB: init sym={self._ob_get_effective_sym()} enemy_core={self._ob_enemy_core}", file=sys.stderr)
+            print(f"[OB r{r} ({px},{py})] phase=init->block_targets sym={self._ob_get_effective_sym()} enemy_core={self._ob_enemy_core}")
 
         # --- Every round ---
         self._ob_scan_and_cache(ct)
@@ -424,7 +425,7 @@ class OreBlockerMixin:
             self._ob_explore_target = None
             self._ob_reset_nav()
             self._ob_rebuild_mirrored_targets(ct)
-            #print(f"OB: enemy core spotted at {self._ob_enemy_core}, entering block_all", file=sys.stderr)
+            print(f"[OB r{r} ({px},{py})] phase=*->block_all enemy_core={self._ob_enemy_core}")
             return
 
         # ============================================================== #
@@ -441,7 +442,7 @@ class OreBlockerMixin:
                 if target is None:
                     self._ob_phase = "travel_core"
                     self._ob_reset_nav()
-                    #print(f"OB: mirrored targets exhausted, heading to enemy core", file=sys.stderr)
+                    print(f"[OB r{r} ({px},{py})] phase=block_targets->travel_core no_mirrored_targets")
                     return
                 self._ob_current_target = target
                 self._ob_reset_nav()
@@ -501,7 +502,7 @@ class OreBlockerMixin:
                 self._ob_current_target = None
                 self._ob_reset_nav()
                 self._ob_rebuild_mirrored_targets(ct)
-                #print(f"OB: enemy core confirmed at ({ecx},{ecy}), entering block_all", file=sys.stderr)
+                print(f"[OB r{r} ({px},{py})] phase=travel_core->block_all sym_confirmed @({ecx},{ecy})")
                 return
 
             # Symmetry already validated and bot is in the staging band (dist² ≤ 25
@@ -538,7 +539,7 @@ class OreBlockerMixin:
                     self._ob_phase = "explore"
                     self._ob_explore_target = None
                     self._ob_reset_nav()
-                    #print(f"OB: known ores blocked, exploring enemy half", file=sys.stderr)
+                    print(f"[OB r{r} ({px},{py})] phase=block_all->explore known_ores_blocked")
                     return
                 self._ob_current_target = target
                 self._ob_reset_nav()
@@ -600,7 +601,7 @@ class OreBlockerMixin:
                 self._ob_reset_nav()
                 if self._ob_explore_target is None:
                     self._ob_phase = "done"
-                    #print(f"OB: all reachable enemy areas explored, done", file=sys.stderr)
+                    print(f"[OB r{r} ({px},{py})] phase=explore->done all_explored")
                     return
 
             ex, ey = self._ob_explore_target
@@ -612,6 +613,7 @@ class OreBlockerMixin:
             if nxt is False:
                 return
             if nxt is None:
+                print(f"[OB r{r} ({px},{py})] phase=explore A*=None target=({ex},{ey}) -> unreachable")
                 self.unreachable_tiles.add((ex, ey))
                 self._ob_explore_target = None
                 self._ob_reset_nav()
@@ -638,6 +640,7 @@ class OreBlockerMixin:
                 return
 
             # All enemy ore blocked — become a random attacker
+            print(f"[OB r{r} ({px},{py})] phase=done->random_attack all_blocked")
             self.role = ROLE_RANDOM_ATTACK
             self._ra_midpoint = None
             self._ra_phase = "travel_mid"
@@ -684,11 +687,13 @@ class OreBlockerMixin:
         self._debug_goal = (tx, ty)
 
         result = self._execute_build(ct, "barrier", tx, ty)
+        r = ct.get_current_round()
         if result is True:
             self._ob_blocked_tiles.add((tx, ty))
-            #print(f"OB: barrier placed at ({tx},{ty})", file=sys.stderr)
+            print(f"[OB r{r} ({px},{py})] phase={self._ob_phase} BUILD=True barrier @({tx},{ty})")
             return "done"
         elif result is None:
+            print(f"[OB r{r} ({px},{py})] phase={self._ob_phase} BUILD=None barrier @({tx},{ty}) -> unreachable|blocked")
             # Check if a temp entity (builder bot) is blocking the tile —
             # it'll move away, so don't blacklist, just retry later
             temp_ent = self.temp_entity_map.get((tx, ty), E_NONE)

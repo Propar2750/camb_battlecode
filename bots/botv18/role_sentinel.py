@@ -111,6 +111,8 @@ class SentinelMixin:
         Never fires at friendly upstream conveyors feeding this sentinel."""
         my_team = ct.get_team()
         pos = ct.get_position()
+        px, py = pos.x, pos.y
+        r = ct.get_current_round()
 
         # Build set of tiles occupied by friendly builder bots — never fire at these
         friendly_bot_tiles = set()
@@ -124,6 +126,7 @@ class SentinelMixin:
             try:
                 tp = ct.get_position(self._sentinel_target_id)
                 if (tp.x, tp.y) not in friendly_bot_tiles and ct.can_fire(tp):
+                    print(f"[SEN r{r} ({px},{py})] phase=fire locked target=({tp.x},{tp.y})")
                     ct.fire(tp)
                     return
             except Exception:
@@ -146,6 +149,7 @@ class SentinelMixin:
         for _, epos, uid in enemy_bots:
             if ct.can_fire(epos):
                 self._sentinel_target_id = uid
+                print(f"[SEN r{r} ({px},{py})] phase=fire priority=bot target=({epos.x},{epos.y})")
                 ct.fire(epos)
                 return
 
@@ -179,6 +183,7 @@ class SentinelMixin:
                     fire_pos = Position(epos.x + dx, epos.y + dy)
                     if (fire_pos.x, fire_pos.y) not in friendly_bot_tiles and ct.can_fire(fire_pos):
                         self._sentinel_target_id = bid
+                        print(f"[SEN r{r} ({px},{py})] phase=fire priority=core target=({fire_pos.x},{fire_pos.y})")
                         ct.fire(fire_pos)
                         return
 
@@ -187,6 +192,7 @@ class SentinelMixin:
         for _, epos, bid in turrets:
             if ct.can_fire(epos):
                 self._sentinel_target_id = bid
+                print(f"[SEN r{r} ({px},{py})] phase=fire priority=turret target=({epos.x},{epos.y})")
                 ct.fire(epos)
                 return
 
@@ -195,6 +201,7 @@ class SentinelMixin:
         for _, epos, bid in conveyors:
             if (epos.x, epos.y) not in upstream_tiles and ct.can_fire(epos):
                 self._sentinel_target_id = bid
+                print(f"[SEN r{r} ({px},{py})] phase=fire priority=conveyor target=({epos.x},{epos.y})")
                 ct.fire(epos)
                 return
 
@@ -203,4 +210,5 @@ class SentinelMixin:
         for _, epos, bid in barriers:
             if ct.can_fire(epos):
                 self._sentinel_target_id = bid
+                print(f"[SEN r{r} ({px},{py})] phase=fire priority=barrier target=({epos.x},{epos.y})")
                 ct.fire(epos)

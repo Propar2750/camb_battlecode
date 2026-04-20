@@ -439,6 +439,7 @@ class CoreMixin:
         if bid is None and self._last_marker_value is not None:
             if ct.can_place_marker(self.bulletin_tile):
                 ct.place_marker(self.bulletin_tile, self._last_marker_value)
+                print(f"[CORE r{ct.get_current_round()} ({self.core_pos.x},{self.core_pos.y})] re-placed marker val={self._last_marker_value} tile=({self.bulletin_tile.x},{self.bulletin_tile.y})")
 
         self._refresh_spawn_queue(ct)
 
@@ -451,6 +452,8 @@ class CoreMixin:
         # After spawning, wait N turns so the bot can read the bulletin
         if self._wait_turns > 0:
             self._wait_turns -= 1
+            if self._wait_turns == 0:
+                print(f"[CORE r{ct.get_current_round()} ({self.core_pos.x},{self.core_pos.y})] wait_turns exhausted, resuming spawn")
             return
 
         role = self.spawn_queue[0]
@@ -495,6 +498,7 @@ class CoreMixin:
                 sent_ti, _ = ct.get_sentinel_cost()
                 reserve = RESERVE_MULTIPLIER * (bot_ti + sent_ti)
                 if (ti - bot_ti) < reserve:
+                    print(f"[CORE r{ct.get_current_round()} ({self.core_pos.x},{self.core_pos.y})] reserve block role={role} ti={ti} need_reserve={reserve} bot_cost={bot_ti}")
                     return
 
         if ct.can_spawn(spawn_pos):
@@ -503,6 +507,7 @@ class CoreMixin:
                 ct.place_marker(self.bulletin_tile, marker_value)
                 self._last_marker_value = marker_value
             ct.spawn_builder(spawn_pos)
+            print(f"[CORE r{ct.get_current_round()} ({self.core_pos.x},{self.core_pos.y})] spawn role={role} at=({spawn_pos.x},{spawn_pos.y}) marker_val={marker_value} tile=({self.bulletin_tile.x},{self.bulletin_tile.y})")
             # action_cooldown provides 1 idle round, then _wait_turns adds more.
             # Normal roles: 1 explicit wait (same as original _wait_turn bool).
             # Leader: 2 explicit waits (1 extra so followers can identify it).
