@@ -115,9 +115,9 @@ AX_CONVEYOR_TI_THRESHOLD = 350     # Ti needed before spawning an ax conveyor bu
 AX_CONVEYOR_ROUND_THRESHOLD = 350    # no round gate — spawn as soon as Ti threshold is met
 AXC_EXPLORE_INITIAL_RADIUS = 15    # Chebyshev half-width of exploration box around our core; opens to whole map after first chain_back completes
 
-MAX_CONVEYOR_PATROL = 0            # conveyor-patrol bots (stub role — feature-flagged off)
+MAX_CONVEYOR_PATROL = 3            # conveyor-patrol bots (stub role — feature-flagged off)
 CONVEYOR_PATROL_TI_THRESHOLD = 200 # Ti required before spawning a conveyor patrol
-CONVEYOR_PATROL_ROUND_THRESHOLD = 100  # min round before spawning
+CONVEYOR_PATROL_ROUND_THRESHOLD = 200  # min round before spawning
 
 MAX_ATTACK_AMBUSH = 2              # ambush/decoy bots — draw fire, break conveyors, place sentinels
 MAX_ATTACK_SUPPORT = 2             # support bots — heal leader, place launchers
