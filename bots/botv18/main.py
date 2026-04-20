@@ -145,6 +145,7 @@ class Player(
         self.conv_reverse = {}   # (x,y) -> {(sx,sy), ...} what feeds into each tile
         self.conv_flow_rates = {}  # (x,y) -> (flow_rate, turn_no)
         self.missing_entities = {}  # (x,y) -> (x, y, EntityType, direction_or_None, bridge_target_or_None)
+        self.dangerous_tiles = {}   # (x,y) -> round_last_seen; populated by _mark_*_danger helpers
 
         # --- Bot-only state ---
         self.role = None              # ROLE_HARVESTER / ROLE_ATTACKER / ROLE_DEFENDER / ROLE_SCOUT

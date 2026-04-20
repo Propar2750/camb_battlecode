@@ -60,6 +60,7 @@ import sys
 
 from constants import (
     ASTAR_BUDGET_PER_ROUND, ASTAR_TOTAL_EXPANSION_CAP, ASTAR_BARRIER_STEP_COST,
+    ASTAR_DANGER_STEP_COST,
     CONV_ASTAR_BUDGET_PER_ROUND, CONV_ASTAR_TOTAL_CAP,
     _DELTAS, _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
     _CARDINAL_DELTAS, _CONV_IMPASSABLE,
@@ -80,7 +81,7 @@ def dbg(*args):
 
 
 def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h,
-          temp_entity_map=None, saved_state=None):
+          temp_entity_map=None, saved_state=None, dangerous_tiles=None):
     """A* from (sx,sy) to (gx,gy). Returns:
     - (x, y) tuple: next step toward goal
     - 1: already at goal
@@ -178,6 +179,8 @@ def astar(sx, sy, gx, gy, terrain_map, entity_map, map_w, map_h,
                     continue
             # Friendly barrier is passable but costs extra (destroy round + 2 Ti)
             step_cost = ASTAR_BARRIER_STEP_COST if ne == E_BARRIER else 1
+            if dangerous_tiles is not None and key in dangerous_tiles:
+                step_cost += ASTAR_DANGER_STEP_COST
             ng = cg + step_cost
             old = g_score.get(key)
             if old is not None and ng >= old:

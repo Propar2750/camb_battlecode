@@ -63,12 +63,13 @@ from __future__ import annotations
 import random
 from typing import TYPE_CHECKING
 
-from cambc import Controller, Direction, Position
+from cambc import Controller, Direction, EntityType, Position
 
 from pathfinding import dbg
 from constants import (
     DIRECTIONS, T_ORE_TI, T_WALL, E_NONE, E_HARVESTER, E_BUILDER_BOT,
-    E_BRIDGE, E_CONVEYOR, ENEMY_OFFSET,
+    E_BRIDGE, E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_FOUNDRY,
+    ENEMY_OFFSET,
     GOAL_ARRIVAL_DIST_SQ,
     RESERVE_ROUND_THRESHOLD, RESERVE_MULTIPLIER,
     _CARDINAL_DELTAS, _ENEMY_TURRETS, _IMPASSABLE_ENTITIES,
@@ -104,6 +105,8 @@ class SharedBotMixin:
     terrain_map: dict
     entity_map: dict
     temp_entity_map: dict
+    conv_reverse: dict
+    dangerous_tiles: dict
     unreachable_tiles: set
     _temp_unreachable_until: dict
     goal: Optional[tuple]
@@ -559,6 +562,86 @@ class SharedBotMixin:
             results.append((d, bpos.x, bpos.y))
         results.sort()
         return [(x, y) for _d, x, y in results]
+
+    # ------------------------------------------------------------------
+    # Feed detection
+    # ------------------------------------------------------------------
+
+    def is_feeded(self, x: int, y: int):
+        """Return whether tile (x, y) is fed by any resource producer.
+
+        Returns:
+            True  — at least one cardinal neighbor is a conveyor/splitter/
+                    armoured-conveyor pointing at (x,y), a bridge targeting
+                    (x,y), a harvester, or a foundry (friendly or enemy).
+            None  — all 4 cardinals are known and none feed this tile.
+            False — at least one cardinal is unknown (not yet in terrain_map),
+                    so we cannot conclude.
+        """
+        # conv_reverse already captures any conveyor/splitter/armoured/bridge
+        # pointing at (x,y) — including bridges from non-cardinal distances.
+        if self.conv_reverse.get((x, y)):
+            return True
+
+        entity_map = self.entity_map
+        terrain_map = self.terrain_map
+        unknown = False
+        for dx, dy in _CARDINAL_DELTAS:
+            nx, ny = x + dx, y + dy
+            if (nx, ny) not in terrain_map:
+                unknown = True
+                continue
+            ent = entity_map.get((nx, ny), E_NONE)
+            base = ent - ENEMY_OFFSET if ent >= ENEMY_OFFSET else ent
+            if base == E_HARVESTER or base == E_FOUNDRY:
+                return True
+        if unknown:
+            return False
+        return None
+
+    # ------------------------------------------------------------------
+    # Turret danger tracking
+    # ------------------------------------------------------------------
+
+    def _cover_tiles(self, ct: Controller, building_id: int, turret_type, direction):
+        """Record every tile the turret at building_id can attack into
+        self.dangerous_tiles, stamped with the current round. Returns the set
+        of covered (x, y) tuples.
+
+        For directional (ammo-based) turrets — gunner, sentinel, breach — the
+        tile must be fed (or surroundings unknown) for the turret to actually
+        fire. If is_feeded() returns None (all cardinals known and nothing
+        feeds it), we skip marking tiles as dangerous. Launchers don't use
+        ammo and are always considered dangerous.
+        """
+        pos = ct.get_position(building_id)
+        if turret_type is not EntityType.LAUNCHER:
+            if self.is_feeded(pos.x, pos.y) is None:
+                return set()
+        rnd = ct.get_current_round()
+        tiles = ct.get_attackable_tiles_from(pos, direction, turret_type)
+        covered = set()
+        for t in tiles:
+            xy = (t.x, t.y)
+            covered.add(xy)
+            self.dangerous_tiles[xy] = rnd
+        return covered
+
+    def _mark_gunner_danger(self, ct: Controller, building_id: int):
+        d = ct.get_direction(building_id)
+        return self._cover_tiles(ct, building_id, EntityType.GUNNER, d)
+
+    def _mark_sentinel_danger(self, ct: Controller, building_id: int):
+        d = ct.get_direction(building_id)
+        return self._cover_tiles(ct, building_id, EntityType.SENTINEL, d)
+
+    def _mark_breach_danger(self, ct: Controller, building_id: int):
+        d = ct.get_direction(building_id)
+        return self._cover_tiles(ct, building_id, EntityType.BREACH, d)
+
+    def _mark_launcher_danger(self, ct: Controller, building_id: int):
+        # Launchers have no facing; direction arg is ignored by the engine.
+        return self._cover_tiles(ct, building_id, EntityType.LAUNCHER, Direction.NORTH)
 
     def _random_walk(self, ct: Controller):
         """Simple random walk — placeholder for real role logic."""

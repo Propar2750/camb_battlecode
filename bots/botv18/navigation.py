@@ -81,6 +81,7 @@ class NavigationMixin:
 
     unreachable_tiles: set
     _visited_tiles: set
+    dangerous_tiles: dict
     _intermediate_goal: Optional[tuple]
     _astar_saved: Optional[tuple]
     enemy_core_pos: Optional[tuple]
@@ -220,7 +221,8 @@ class NavigationMixin:
             if s_sx == sx and s_sy == sy:
                 # Resume with the saved target — skip intermediate recalculation
                 result = astar(sx, sy, s_gx, s_gy, terrain_map, entity_map,
-                               map_w, map_h, temp_entity_map, s_state)
+                               map_w, map_h, temp_entity_map, s_state,
+                               dangerous_tiles=self.dangerous_tiles)
                 return self._handle_astar_result(result, sx, sy, s_gx, s_gy)
             else:
                 self._astar_saved = None  # start changed, discard
@@ -257,7 +259,8 @@ class NavigationMixin:
 
         # --- Run A* fresh ---
         result = astar(sx, sy, target_x, target_y, terrain_map, entity_map,
-                       map_w, map_h, temp_entity_map)
+                       map_w, map_h, temp_entity_map,
+                       dangerous_tiles=self.dangerous_tiles)
         return self._handle_astar_result(result, sx, sy, target_x, target_y)
 
     def _try_move_step(self, ct: Controller, nxt, reserve_discount: float = 0.0):

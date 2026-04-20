@@ -55,15 +55,23 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cambc import EntityType
+from cambc import Direction, EntityType
 
 from constants import (
     _ENV_TO_TERRAIN, _ETYPE_TO_CODE, _DIRECTION_TO_DELTA, _DELTA_TO_DIRECTION,
     _CODE_TO_ETYPE_CONV,
     T_ORE_TI, E_NONE, E_CORE, ENEMY_OFFSET,
     E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_BRIDGE,
+    E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER,
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
 )
+
+_ENEMY_TURRET_TO_ETYPE = {
+    E_GUNNER + ENEMY_OFFSET:   EntityType.GUNNER,
+    E_SENTINEL + ENEMY_OFFSET: EntityType.SENTINEL,
+    E_BREACH + ENEMY_OFFSET:   EntityType.BREACH,
+    E_LAUNCHER + ENEMY_OFFSET: EntityType.LAUNCHER,
+}
 
 _CONV_CODES = frozenset((E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR))
 _CONV_CODES_ALL = frozenset((E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_BRIDGE))
@@ -231,19 +239,27 @@ class LocalMapMixin:
             # If entity changed, tile may now be reachable — clear stale entry
             if old_code != code:
                 unreachable.discard(bkey)
-            # Update conveyor maps for friendly conveyor-type buildings
-            if is_friendly and code in _CONV_CODES:
+            # Update conveyor maps for conveyor-type buildings (friendly + enemy)
+            base_code = code - ENEMY_OFFSET if not is_friendly else code
+            if base_code in _CONV_CODES:
                 delta = dir_to_delta.get(get_direction(bid))
                 if delta is not None:
                     out = (epos.x + delta[0], epos.y + delta[1])
                     conv_forward[bkey] = out
                     conv_reverse.setdefault(out, set()).add(bkey)
-            elif is_friendly and code == E_BRIDGE:
+            elif base_code == E_BRIDGE:
                 target = get_bridge_target(bid)
                 if target is not None:
                     out = (target.x, target.y)
                     conv_forward[bkey] = out
                     conv_reverse.setdefault(out, set()).add(bkey)
+            if not is_friendly and code in _ENEMY_TURRET_TO_ETYPE:
+                ttype = _ENEMY_TURRET_TO_ETYPE[code]
+                if ttype is EntityType.LAUNCHER:
+                    tdir = Direction.NORTH  # ignored by engine for launchers
+                else:
+                    tdir = get_direction(bid)
+                self._cover_tiles(ct, bid, ttype, tdir)
 
         # Detect missing conveyor-type entities (destroyed or replaced while in vision)
         missing = self.missing_entities

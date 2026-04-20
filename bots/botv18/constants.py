@@ -58,6 +58,7 @@ DIAGONALS = [
 ASTAR_BUDGET_PER_ROUND = 350  # max expansions per round; tune as needed
 ASTAR_TOTAL_EXPANSION_CAP = 2000  # cumulative cap across rounds before giving up
 ASTAR_BARRIER_STEP_COST = 4   # cost of stepping onto a friendly barrier (must destroy it first: +1 round, +2 Ti)
+ASTAR_DANGER_STEP_COST = 5    # extra cost of stepping onto a tile in dangerous_tiles (turret/launcher coverage)
 CONV_ASTAR_BUDGET_PER_ROUND = 120  # conveyor A* expansions per round
 CONV_ASTAR_TOTAL_CAP = 3000  # conveyor A* cumulative cap
 
