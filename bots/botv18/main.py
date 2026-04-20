@@ -141,6 +141,11 @@ class Player(
         self.entity_map = {}   # dict[(x,y)] -> entity code (E_* or E_*+ENEMY_OFFSET)
         self.temp_entity_map = {}  # transient units (builder bots etc.) — rebuilt each turn
         self.terrain_map = {}  # dict[(x,y)] -> terrain code (T_*)
+        # Ore tile caches — write-once alongside terrain_map. Consumers still
+        # filter by forbidden_tiles / unreachable_tiles / entity_map at use time;
+        # these sets only avoid the O(|terrain_map|) scan each lookup.
+        self._ore_ti_tiles = set()  # (x,y) tiles with T_ORE_TI terrain
+        self._ore_ax_tiles = set()  # (x,y) tiles with T_ORE_AX terrain
         self._terrain_mirrored = False  # True once terrain_map has been bulk-mirrored under definitive symmetry
         self.conv_forward = {}   # (x,y) -> (nx,ny) conveyor output tile
         self.conv_reverse = {}   # (x,y) -> {(sx,sy), ...} what feeds into each tile

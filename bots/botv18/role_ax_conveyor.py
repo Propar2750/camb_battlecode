@@ -808,22 +808,26 @@ class AxConveyorMixin:
 
         ti_tiles = []
         ax_tiles = []
-        for key, terr in self.terrain_map.items():
-            if terr != T_ORE_TI and terr != T_ORE_AX:
-                continue
+        for key in self._ore_ti_tiles:
             if key in forbidden or key in unreachable:
                 continue
             e = entity_map.get(key, E_NONE)
             if e != E_NONE and e != E_ROAD:
                 continue
             tx, ty = key
-            dsq = (tx - px) ** 2 + (ty - py) ** 2
-            if dsq > max_dist_sq:
+            if (tx - px) ** 2 + (ty - py) ** 2 > max_dist_sq:
                 continue
-            if terr == T_ORE_TI:
-                ti_tiles.append(key)
-            else:
-                ax_tiles.append(key)
+            ti_tiles.append(key)
+        for key in self._ore_ax_tiles:
+            if key in forbidden or key in unreachable:
+                continue
+            e = entity_map.get(key, E_NONE)
+            if e != E_NONE and e != E_ROAD:
+                continue
+            tx, ty = key
+            if (tx - px) ** 2 + (ty - py) ** 2 > max_dist_sq:
+                continue
+            ax_tiles.append(key)
 
         if not ti_tiles or not ax_tiles:
             return False
@@ -867,11 +871,12 @@ class AxConveyorMixin:
         unreachable = self.unreachable_tiles
         entity_map = self.entity_map
 
+        # Build candidate lists from cached ore sets (write-once in local_map).
+        # Still filter by forbidden/unreachable/entity_map here — caches track
+        # terrain only; passability state is dynamic.
         ti_tiles = []  # (x, y, dx, dy, dsq)
         ax_tiles = []
-        for key, terr in self.terrain_map.items():
-            if terr != T_ORE_TI and terr != T_ORE_AX:
-                continue
+        for key in self._ore_ti_tiles:
             if key in forbidden or key in unreachable:
                 continue
             e = entity_map.get(key, E_NONE)
@@ -883,14 +888,29 @@ class AxConveyorMixin:
             dsq = dx * dx + dy * dy
             if dsq == 0:
                 continue
-            entry = (tx, ty, dx, dy, dsq)
-            if terr == T_ORE_TI:
-                ti_tiles.append(entry)
-            else:
-                ax_tiles.append(entry)
+            ti_tiles.append((tx, ty, dx, dy, dsq))
+        for key in self._ore_ax_tiles:
+            if key in forbidden or key in unreachable:
+                continue
+            e = entity_map.get(key, E_NONE)
+            if e != E_NONE and e != E_ROAD:
+                continue
+            tx, ty = key
+            dx = tx - cx
+            dy = ty - cy
+            dsq = dx * dx + dy * dy
+            if dsq == 0:
+                continue
+            ax_tiles.append((tx, ty, dx, dy, dsq))
 
         if not ti_tiles or not ax_tiles:
             return None
+
+        # Sort by distance-to-core ascending so the heap fills with short
+        # candidate pairs early; `worst` drops fast and most later pairs
+        # get skipped by the cheap pair_dsq >= worst check.
+        ti_tiles.sort(key=lambda e: e[4])
+        ax_tiles.sort(key=lambda e: e[4])
 
         # Size-3 max-heap (negated pair_dsq). Skip pairs once we know they
         # can't dislodge the current worst entry — distance check runs first

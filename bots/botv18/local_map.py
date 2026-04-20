@@ -60,7 +60,7 @@ from cambc import Direction, EntityType
 from constants import (
     _ENV_TO_TERRAIN, _ETYPE_TO_CODE, _DIRECTION_TO_DELTA, _DELTA_TO_DIRECTION,
     _CODE_TO_ETYPE_CONV,
-    T_ORE_TI, E_NONE, E_CORE, ENEMY_OFFSET,
+    T_ORE_TI, T_ORE_AX, E_NONE, E_CORE, ENEMY_OFFSET,
     E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_BRIDGE,
     E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER,
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
@@ -113,6 +113,8 @@ class LocalMapMixin:
         """One-shot pass: mirror every known tile onto its symmetric position.
         Observed values win — skipped where the mirror key is already present."""
         terrain_map = self.terrain_map
+        ore_ti = self._ore_ti_tiles
+        ore_ax = self._ore_ax_tiles
         # snapshot keys/values so we don't mutate during iteration
         items = list(terrain_map.items())
         if sym == SYM_ROTATION:
@@ -120,16 +122,28 @@ class LocalMapMixin:
                 mkey = (mw - 1 - x, mh - 1 - y)
                 if mkey not in terrain_map:
                     terrain_map[mkey] = t_code
+                    if t_code == T_ORE_TI:
+                        ore_ti.add(mkey)
+                    elif t_code == T_ORE_AX:
+                        ore_ax.add(mkey)
         elif sym == SYM_VERTICAL:
             for (x, y), t_code in items:
                 mkey = (x, mh - 1 - y)
                 if mkey not in terrain_map:
                     terrain_map[mkey] = t_code
+                    if t_code == T_ORE_TI:
+                        ore_ti.add(mkey)
+                    elif t_code == T_ORE_AX:
+                        ore_ax.add(mkey)
         elif sym == SYM_HORIZONTAL:
             for (x, y), t_code in items:
                 mkey = (mw - 1 - x, y)
                 if mkey not in terrain_map:
                     terrain_map[mkey] = t_code
+                    if t_code == T_ORE_TI:
+                        ore_ti.add(mkey)
+                    elif t_code == T_ORE_AX:
+                        ore_ax.add(mkey)
         self._terrain_mirrored = True
 
     def _update_local_map(self, ct):
@@ -177,11 +191,17 @@ class LocalMapMixin:
 
         # Single pass: update terrain (only unknown tiles) + clear entities + clear conv maps
         is_builder = self.entity_type == EntityType.BUILDER_BOT
+        ore_ti_tiles = self._ore_ti_tiles
+        ore_ax_tiles = self._ore_ax_tiles
         for pos in ct.get_nearby_tiles():
             key = (pos.x, pos.y)
             if key not in terrain_map:
                 t_code = env_to_terrain[get_tile_env(pos)]
                 terrain_map[key] = t_code
+                if t_code == T_ORE_TI:
+                    ore_ti_tiles.add(key)
+                elif t_code == T_ORE_AX:
+                    ore_ax_tiles.add(key)
                 if t_code == T_ORE_TI and is_builder:
                     if not self._goal_is_ore:
                         self._recalc_goal = True
@@ -201,6 +221,10 @@ class LocalMapMixin:
                         mkey = (mw - 1 - pos.x, pos.y)
                     if mkey not in terrain_map:
                         terrain_map[mkey] = t_code
+                        if t_code == T_ORE_TI:
+                            ore_ti_tiles.add(mkey)
+                        elif t_code == T_ORE_AX:
+                            ore_ax_tiles.add(mkey)
                         if t_code == T_ORE_TI and is_builder:
                             if not self._goal_is_ore:
                                 self._recalc_goal = True
