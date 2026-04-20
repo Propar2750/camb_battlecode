@@ -18,6 +18,8 @@ the bulletin marker — not our job).
 
 from __future__ import annotations
 
+import random
+
 from cambc import Controller, Direction, EntityType, Position
 
 from constants import (
@@ -28,7 +30,7 @@ from constants import (
     E_NONE, E_ROAD, E_MARKER, E_HARVESTER, E_FOUNDRY, E_BUILDER_BOT,
     E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_BRIDGE,
     E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER, E_CORE, E_BARRIER,
-    ENEMY_OFFSET,
+    ENEMY_OFFSET, _IMPASSABLE_ENTITIES,
 )
 
 _RU_BOT_MAX_HP = 40
@@ -815,17 +817,25 @@ class RushAttackerMixin:
         map_w = ct.get_map_width()
         map_h = ct.get_map_height()
         terrain = self.terrain_map
+        entity_map = self.entity_map
+        temp_entity_map = self.temp_entity_map
         danger = self.dangerous_tiles
         best = None
         best_d = None
         R = _RU_RETREAT_SCAN_R
         for dx in range(-R, R + 1):
             for dy in range(-R, R + 1):
+                if dx == 0 and dy == 0:
+                    continue
                 tx, ty = px + dx, py + dy
                 if tx < 0 or tx >= map_w or ty < 0 or ty >= map_h:
                     continue
                 t = terrain.get((tx, ty))
                 if t is None or t == T_WALL:
+                    continue
+                if entity_map.get((tx, ty), E_NONE) in _IMPASSABLE_ENTITIES:
+                    continue
+                if temp_entity_map.get((tx, ty), E_NONE) == E_BUILDER_BOT:
                     continue
                 if (tx, ty) in danger:
                     continue
@@ -833,7 +843,29 @@ class RushAttackerMixin:
                 if best_d is None or d < best_d:
                     best_d = d
                     best = (tx, ty)
-        return best if best is not None else (px, py)
+        if best is not None:
+            return best
+
+        # No visible turret coverage around us — dangerous_tiles didn't flag
+        # anything. Pick a random passable neighbour to move *somewhere*
+        # instead of sitting still.
+        neighbours = []
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1),
+                       (-1, -1), (-1, 1), (1, -1), (1, 1)):
+            tx, ty = px + dx, py + dy
+            if tx < 0 or tx >= map_w or ty < 0 or ty >= map_h:
+                continue
+            t = terrain.get((tx, ty))
+            if t is None or t == T_WALL:
+                continue
+            if entity_map.get((tx, ty), E_NONE) in _IMPASSABLE_ENTITIES:
+                continue
+            if temp_entity_map.get((tx, ty), E_NONE) == E_BUILDER_BOT:
+                continue
+            neighbours.append((tx, ty))
+        if neighbours:
+            return random.choice(neighbours)
+        return (px, py)
 
     def _ru_under_attack_response(self, ct: Controller) -> None:
         """Retreat+heal tick. Heals self and steps one tile toward the

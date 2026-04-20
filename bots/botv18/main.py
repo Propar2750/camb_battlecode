@@ -507,7 +507,7 @@ class Player(
         ROLE_AX_CONVEYOR:       (255, 105, 180),  # pink
         ROLE_AX_ATTACK:         (139, 0, 0),      # dark red
         ROLE_CONVEYOR_PATROL:   (0, 200, 200),    # teal
-        ROLE_RUSH_ATTACKER:     (255, 215, 0),    # gold
+        ROLE_RUSH_ATTACKER:     (127, 255, 0),    # chartreuse
     }
 
     def _run_bot(self, ct: Controller):
