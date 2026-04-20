@@ -174,6 +174,9 @@ class CoreMixin:
             self.spawn_queue.append(ROLE_RUSH_ATTACKER)
             return
 
+        # TESTING: only rush_attacker is enabled; all other roles disabled.
+        return
+
         # Initial harvesters spawn unconditionally
         if self.num_harvesters_spawned < INITIAL_HARVESTERS:
             needed = INITIAL_HARVESTERS - self.num_harvesters_spawned

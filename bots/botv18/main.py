@@ -361,6 +361,9 @@ class Player(
         # --- Launcher state ---
         self._launcher_core_pos = None  # (x, y) nearest core seen from launcher vision
 
+        # --- Rush attacker state ---
+        self._ru_phase = "scouting"         # "scouting" -> "attacking"
+
         # --- Flow measurement state ---
         self._flow_target = None       # (x,y) conveyor tile to measure
         self._flow_state = 0           # 0=idle, 1=pathfinding, 2=scanning, 3=tracking
