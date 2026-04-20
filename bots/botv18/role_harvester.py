@@ -95,7 +95,7 @@ from cambc import Controller, EntityType, Position
 from constants import (
     DIRECTIONS,
     _CARDINAL_DELTAS, _DELTA_TO_DIRECTION, _CONV_IMPASSABLE,
-    _ENEMY_IMPASSABLE_BUILDINGS, _IMPASSABLE_ENTITIES,
+    _ENEMY_IMPASSABLE_BUILDINGS, _ENEMY_PASSABLE, _IMPASSABLE_ENTITIES,
     _STATIONARY_IMPASSABLE_ENTITIES,
     EDGE_CONVEYOR, EDGE_BRIDGE,
     T_UNKNOWN, T_WALL, T_ORE_TI, T_ORE_AX,
@@ -279,6 +279,28 @@ class HarvesterMixin:
     # Barrier protection phase — place barriers around ore before harvester
     # ------------------------------------------------------------------
 
+    def _barrier_abort_for_enemy_on_ore(self, ct: Controller, ore_x: int, ore_y: int, ent: int):
+        """Abort barrier phase because an impassable enemy occupies the ore.
+        Enemy harvester → flip to steal (main _run_harvester picks it up);
+        anything else → mark ore unreachable and recalc."""
+        self._barrier_phase = False
+        self._barrier_conv_tile = None
+        self._barrier_remaining = []
+        self._barrier_bot_wait = {}
+        self._invalidate_path_cache(clear_astar=True)
+        if ent == E_HARVESTER + ENEMY_OFFSET:
+            self.goal = (ore_x, ore_y)
+            self._goal_is_ore = True
+            self._goal_is_steal = True
+            self._recalc_goal = False
+            print(f"[BARRIER R{ct.get_current_round()}] abort: STEAL enemy harvester at ore=({ore_x},{ore_y})")
+        else:
+            self.unreachable_tiles.add((ore_x, ore_y))
+            self._goal_is_ore = False
+            self._goal_is_steal = False
+            self._recalc_goal = True
+            print(f"[BARRIER R{ct.get_current_round()}] abort: impassable enemy ent={ent} on ore=({ore_x},{ore_y}) -> unreachable+recalc")
+
     def _enter_barrier_phase(self, ct: Controller, ore_x: int, ore_y: int):
         """Enter barrier placement phase. Bot must be cardinally adjacent to ore.
         Phase flow: plan → walk_to_ore → place barriers → build harvester."""
@@ -420,12 +442,24 @@ class HarvesterMixin:
             ore_pos = Position(ore_x, ore_y)
             ent_ore = self.entity_map.get((ore_x, ore_y), E_NONE)
 
-            # Enemy passable building on ore — fire to clear
+            # Enemy entity on ore (not a marker): builder bots can only fire
+            # from ON the target tile. Walkable enemies → step onto them.
+            # Impassable enemies → abort barrier phase (steal or unreachable).
             if ent_ore >= ENEMY_OFFSET and ent_ore != E_MARKER + ENEMY_OFFSET:
-                print(f"[BARRIER R{ct.get_current_round()}] walk_to_ore: FIRING enemy on ore=({ore_x},{ore_y}) ent={ent_ore}")
-                if ct.can_fire(ore_pos):
-                    ct.fire(ore_pos)
-                return True
+                if ent_ore in _ENEMY_PASSABLE:
+                    if px == ore_x and py == ore_y:
+                        if ct.can_fire(ore_pos):
+                            print(f"[BARRIER R{ct.get_current_round()}] walk_to_ore: FIRE enemy on ore=({ore_x},{ore_y}) ent={ent_ore}")
+                            ct.fire(ore_pos)
+                        return True
+                    move_dir = pos.direction_to(ore_pos)
+                    if ct.can_move(move_dir):
+                        print(f"[BARRIER R{ct.get_current_round()}] walk_to_ore: STEP onto walkable enemy on ore=({ore_x},{ore_y}) ent={ent_ore}")
+                        ct.move(move_dir)
+                    return True
+                print(f"[BARRIER R{ct.get_current_round()}] walk_to_ore: IMPASSABLE enemy on ore=({ore_x},{ore_y}) ent={ent_ore}")
+                self._barrier_abort_for_enemy_on_ore(ct, ore_x, ore_y, ent_ore)
+                return False
 
             # Friendly barrier on ore — destroy it (not walkable)
             if ent_ore == E_BARRIER:
@@ -576,20 +610,33 @@ class HarvesterMixin:
                 self._recalc_goal = True
                 self._invalidate_path_cache(clear_astar=True)
                 return True
+            ore_pos = Position(ore_x, ore_y)
+            ent_ore = self.entity_map.get((ore_x, ore_y), E_NONE)
+
+            # Enemy on ore: handle BEFORE _conv_navigate_to_start, otherwise
+            # navigate-back would drag the bot off the ore while it's trying
+            # to stand on a walkable enemy building to fire.
+            if ent_ore >= ENEMY_OFFSET and ent_ore != E_MARKER + ENEMY_OFFSET:
+                if ent_ore in _ENEMY_PASSABLE:
+                    if px == ore_x and py == ore_y:
+                        if ct.can_fire(ore_pos):
+                            print(f"[BARRIER R{ct.get_current_round()}] build: FIRE enemy on ore=({ore_x},{ore_y}) ent={ent_ore}")
+                            ct.fire(ore_pos)
+                        return True
+                    move_dir = pos.direction_to(ore_pos)
+                    if ct.can_move(move_dir):
+                        print(f"[BARRIER R{ct.get_current_round()}] build: STEP onto walkable enemy on ore=({ore_x},{ore_y}) ent={ent_ore}")
+                        ct.move(move_dir)
+                    return True
+                print(f"[BARRIER R{ct.get_current_round()}] build: IMPASSABLE enemy on ore=({ore_x},{ore_y}) ent={ent_ore}")
+                self._barrier_abort_for_enemy_on_ore(ct, ore_x, ore_y, ent_ore)
+                return True
+
             self._conv_start_tile = self._barrier_conv_tile
             if self._conv_navigate_to_start(ct, pos, px, py, map_w, map_h):
                 print(f"[BARRIER R{ct.get_current_round()}] build: NAVIGATE toward conv_tile={self._barrier_conv_tile} from ({px},{py})")
                 return True
 
-            # Arrived at conveyor start tile -- destroy road on ore, build harvester
-            ore_pos = Position(ore_x, ore_y)
-            ent_ore = self.entity_map.get((ore_x, ore_y), E_NONE)
-
-            if ent_ore >= ENEMY_OFFSET and ent_ore != E_MARKER + ENEMY_OFFSET:
-                print(f"[BARRIER R{ct.get_current_round()}] build: FIRE enemy on ore=({ore_x},{ore_y}) ent={ent_ore}")
-                if ct.can_fire(ore_pos):
-                    ct.fire(ore_pos)
-                return True
 
             harv_ti, harv_ax = ct.get_harvester_cost()
             ti, ax = ct.get_global_resources()
