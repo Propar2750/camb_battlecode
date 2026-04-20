@@ -70,7 +70,6 @@ Interactions:
 
 from __future__ import annotations
 
-import sys
 import random
 from typing import TYPE_CHECKING
 
@@ -218,12 +217,13 @@ class RandomAttackMixin:
         if self._ra_assumed_sym in self._ra_sym_attempts:
             self._ra_sym_attempts.remove(self._ra_assumed_sym)
 
+        r = ct.get_current_round()
+        pos = ct.get_position()
         if self._ra_sym_attempts:
             self._ra_assumed_sym = self._ra_sym_attempts[0]
-            print(f"RA: symmetry invalidated, trying sym={self._ra_assumed_sym}", file=sys.stderr)
+            print(f"[RA r{r} ({pos.x},{pos.y})] symmetry invalidated, trying sym={self._ra_assumed_sym}")
         else:
-            # All exhausted, stick with last one
-            print(f"RA: all symmetries exhausted, keeping sym={self._ra_assumed_sym}", file=sys.stderr)
+            print(f"[RA r{r} ({pos.x},{pos.y})] all symmetries exhausted, keeping sym={self._ra_assumed_sym}")
             return
 
         # Recalculate enemy core + midpoint
@@ -471,6 +471,7 @@ class RandomAttackMixin:
         pos = ct.get_position()
         px, py = pos.x, pos.y
         w, h = ct.get_map_width(), ct.get_map_height()
+        r = ct.get_current_round()
 
         # --- First-run setup ---
         if self._ra_midpoint is None:
@@ -479,6 +480,7 @@ class RandomAttackMixin:
                 self._ra_sym_validated = True
                 self._ra_assumed_sym = self.known_symmetry
             self._ra_compute_midpoint(ct)
+            print(f"[RA r{r} ({px},{py})] init phase={self._ra_phase} sym={self._ra_assumed_sym} validated={self._ra_sym_validated} midpoint={self._ra_midpoint} enemy_core={self.enemy_core_pos}")
 
         # --- Every round: scan, cache, validate symmetry ---
         self._ra_scan_and_cache(ct)
@@ -515,6 +517,7 @@ class RandomAttackMixin:
                     self._ra_phase = "attack_harvester"
                     self._astar_saved = None
                     self._intermediate_goal = None
+                    print(f"[RA r{r} ({px},{py})] enemy harvester @ ({hx},{hy}) -> attack_harvester tile={tile} dir={sdir}")
 
         # --- Check for enemy conveyors after enough moves ---
         move_threshold = 2 * (w + h)
@@ -527,6 +530,7 @@ class RandomAttackMixin:
                 self._ra_destroyed = False
                 self._astar_saved = None
                 self._intermediate_goal = None
+                print(f"[RA r{r} ({px},{py})] enemy conveyor @ {conv} -> attack_conv (moves={self._ra_move_count})")
 
         # ============================================================== #
         # Phase: travel to midpoint
@@ -540,6 +544,7 @@ class RandomAttackMixin:
                 self._ra_phase = "visit_targets"
                 self._astar_saved = None
                 self._intermediate_goal = None
+                print(f"[RA r{r} ({px},{py})] arrived midpoint, {len(self._ra_mirrored_targets)} mirrored targets -> visit_targets")
                 return
 
             self._debug_goal = (mx, my)
@@ -554,16 +559,19 @@ class RandomAttackMixin:
         if self._ra_phase == "visit_targets":
             if not self._ra_mirrored_targets:
                 self._ra_phase = "random_walk"
+                print(f"[RA r{r} ({px},{py})] no mirrored targets -> random_walk")
                 return
 
             if self._ra_current_target is None:
                 target = self._ra_pick_nearest_target(px, py)
                 if target is None:
                     self._ra_phase = "random_walk"
+                    print(f"[RA r{r} ({px},{py})] pick_nearest=None -> random_walk")
                     return
                 self._ra_current_target = target
                 self._astar_saved = None
                 self._intermediate_goal = None
+                print(f"[RA r{r} ({px},{py})] new target={target} (remaining={len(self._ra_mirrored_targets)})")
 
             tx, ty = self._ra_current_target
             dist_sq = (px - tx) ** 2 + (py - ty) ** 2
@@ -598,6 +606,7 @@ class RandomAttackMixin:
                 return  # budget exhausted, wait
             if nxt is None:
                 # Unreachable — discard and mark forbidden so we never retry
+                print(f"[RA r{r} ({px},{py})] visit_targets A*=None target=({tx},{ty}) -> forbid + drop")
                 self.forbidden_tiles.add((tx, ty))
                 if (tx, ty) in self._ra_mirrored_targets:
                     self._ra_mirrored_targets.remove((tx, ty))
@@ -629,14 +638,14 @@ class RandomAttackMixin:
             sentinel_dir = self._ra_sentinel_dir if self._ra_sentinel_dir is not None else DIRECTIONS[0]
             result = self._execute_build(ct, "sentinel", tx, ty, build_dir=sentinel_dir)
             if result is True:
-                # Sentinel placed — go back to visiting targets
+                print(f"[RA r{r} ({px},{py})] sentinel placed @ ({tx},{ty}) dir={sentinel_dir} -> visit_targets")
                 self._ra_current_target = None
                 self._ra_sentinel_dir = None
                 self._ra_phase = "visit_targets"
                 self._astar_saved = None
                 self._intermediate_goal = None
             elif result is None:
-                # Unreachable — skip this target
+                print(f"[RA r{r} ({px},{py})] attack_harvester build=None target=({tx},{ty}) -> visit_targets")
                 self._ra_current_target = None
                 self._ra_sentinel_dir = None
                 self._ra_phase = "visit_targets"
@@ -667,6 +676,7 @@ class RandomAttackMixin:
             if not on_target and not self._ra_destroyed:
                 if not conveyor_here and ct.is_in_vision(Position(tx, ty)):
                     # Conveyor gone before we got there
+                    print(f"[RA r{r} ({px},{py})] conveyor @ ({tx},{ty}) vanished pre-arrival -> visit_targets")
                     self._ra_conv_target = None
                     self._ra_phase = "visit_targets"
                     self._astar_saved = None
@@ -681,6 +691,7 @@ class RandomAttackMixin:
                 if nxt is False:
                     return
                 if nxt is None:
+                    print(f"[RA r{r} ({px},{py})] attack_conv A*=None target=({tx},{ty}) -> visit_targets (NOT forbidden)")
                     self._ra_conv_target = None
                     self._ra_phase = "visit_targets"
                     self._astar_saved = None
@@ -722,9 +733,11 @@ class RandomAttackMixin:
                         except Exception:
                             pass
                 # Destroy it
-                if ct.can_fire(pos):
+                fired = ct.can_fire(pos)
+                if fired:
                     ct.fire(pos)
                 self._ra_destroyed = True
+                print(f"[RA r{r} ({px},{py})] on enemy conveyor @ ({tx},{ty}), fired={fired} out_dir={self._ra_conv_output_dir}")
                 return
 
             if on_target and not conveyor_here and self._ra_destroyed:
@@ -777,6 +790,7 @@ class RandomAttackMixin:
             sentinel_dir = self._ra_sentinel_dir if self._ra_sentinel_dir is not None else self._ra_pick_sentinel_dir(ct, sx, sy)
             result = self._execute_build(ct, "sentinel", sx, sy, build_dir=sentinel_dir)
             if result is True:
+                print(f"[RA r{r} ({px},{py})] placing_sentinel built @ ({sx},{sy}) dir={sentinel_dir} -> visit_targets")
                 self._ra_conv_target = None
                 self._ra_destroyed = False
                 self._ra_conv_output_dir = None
@@ -787,7 +801,7 @@ class RandomAttackMixin:
                 self._astar_saved = None
                 self._intermediate_goal = None
             elif result is None:
-                # Failed to build — move on
+                print(f"[RA r{r} ({px},{py})] placing_sentinel build=None @ ({sx},{sy}) -> visit_targets")
                 self._ra_stepoff_pos = None
                 self._ra_current_target = None
                 self._ra_phase = "visit_targets"
@@ -855,6 +869,7 @@ class RandomAttackMixin:
             if nxt is False:
                 return  # budget exhausted, wait
             if nxt is None:
+                print(f"[RA r{r} ({px},{py})] random_walk A*=None target=({tx},{ty}) -> clear walk_target")
                 self._ra_walk_target = None
                 return
 
