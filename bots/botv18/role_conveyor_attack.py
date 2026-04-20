@@ -384,6 +384,8 @@ class ConveyorAttackMixin:
             self._ca_placed_turret = None
             self._ca_idle_turns = 0
             self._ca_turret_target = None
+            self._astar_saved = None
+            self._visited_tiles.clear()
             return False
 
         if not turret_still_there:
@@ -406,6 +408,8 @@ class ConveyorAttackMixin:
                 self._ca_placed_turret = None
                 self._ca_idle_turns = 0
                 self._ca_turret_target = None
+                self._astar_saved = None
+                self._visited_tiles.clear()
                 return False
             # Friendly barrier on next step → break it before proceeding.
             if self.entity_map.get((nxt[0], nxt[1]), E_NONE) == E_BARRIER:
@@ -434,6 +438,8 @@ class ConveyorAttackMixin:
                 self._ca_placed_turret = None
                 self._ca_idle_turns = 0
                 self._ca_turret_target = None
+                self._astar_saved = None
+                self._visited_tiles.clear()
                 return False
             # Friendly barrier on next step → break it before proceeding.
             if self.entity_map.get((nxt[0], nxt[1]), E_NONE) == E_BARRIER:

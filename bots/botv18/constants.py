@@ -57,7 +57,7 @@ DIAGONALS = [
 
 ASTAR_BUDGET_PER_ROUND = 350  # max expansions per round; tune as needed
 ASTAR_TOTAL_EXPANSION_CAP = 2000  # cumulative cap across rounds before giving up
-ASTAR_BARRIER_STEP_COST = 4   # cost of stepping onto a friendly barrier (must destroy it first: +1 round, +2 Ti)
+ASTAR_BARRIER_STEP_COST = 10  # cost of stepping onto a friendly barrier (must destroy it first: +1 round, +2 Ti) — high so A* prefers to route around
 ASTAR_DANGER_STEP_COST = 5    # extra cost of stepping onto a tile in dangerous_tiles (turret/launcher coverage)
 CONV_ASTAR_BUDGET_PER_ROUND = 120  # conveyor A* expansions per round
 CONV_ASTAR_TOTAL_CAP = 3000  # conveyor A* cumulative cap
@@ -247,6 +247,14 @@ _IMPASSABLE_ENTITIES = frozenset((
     E_GUNNER + ENEMY_OFFSET, E_SENTINEL + ENEMY_OFFSET,
     E_BREACH + ENEMY_OFFSET, E_LAUNCHER + ENEMY_OFFSET,
 ))
+
+# Subset of _IMPASSABLE_ENTITIES excluding mobile builder bots. Use when deciding
+# whether a blocker is permanent (stationary turret / building) vs. transient
+# (builder bot that will move next round).
+_STATIONARY_IMPASSABLE_ENTITIES = frozenset(
+    e for e in _IMPASSABLE_ENTITIES
+    if e not in (E_BUILDER_BOT, E_BUILDER_BOT + ENEMY_OFFSET)
+)
 
 # ---------------------------------------------------------------------------
 # Conveyor pathfinding constants

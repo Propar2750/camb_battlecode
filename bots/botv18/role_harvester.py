@@ -95,7 +95,8 @@ from cambc import Controller, EntityType, Position
 from constants import (
     DIRECTIONS,
     _CARDINAL_DELTAS, _DELTA_TO_DIRECTION, _CONV_IMPASSABLE,
-    _ENEMY_IMPASSABLE_BUILDINGS,
+    _ENEMY_IMPASSABLE_BUILDINGS, _IMPASSABLE_ENTITIES,
+    _STATIONARY_IMPASSABLE_ENTITIES,
     EDGE_CONVEYOR, EDGE_BRIDGE,
     T_UNKNOWN, T_WALL, T_ORE_TI, T_ORE_AX,
     E_NONE, E_BUILDER_BOT, E_CONVEYOR, E_ARMOURED_CONVEYOR, E_BRIDGE, E_ROAD, E_HARVESTER, E_MARKER, E_BARRIER,
@@ -624,11 +625,13 @@ class HarvesterMixin:
             if self._def_phase is not None:
                 self._def_phase = None
                 self._def_heal_target = None
+            print(f"[HV r{_r} ({_pos.x},{_pos.y})] phase=conveyor_build harv={self._harvester_pos}")
             self._run_conveyor_build(ct)
             return
 
         # --- Barrier protection phase (between cardinal-adj detection and harvester build) ---
         if self._barrier_phase:
+            print(f"[HV r{_r} ({_pos.x},{_pos.y})] phase=barrier")
             if self._run_barrier_phase(ct):
                 return
             # Barrier phase done or aborted — fall through to normal logic
@@ -648,6 +651,7 @@ class HarvesterMixin:
                     self._def_phase = "heal" if hdist <= 2 else "heal_walk"
                     should_heal = True
         if should_heal:
+            print(f"[HV r{_r} ({pos.x},{pos.y})] phase=heal def_phase={self._def_phase} target={self._def_heal_target}")
             self._run_defender(ct)
             return
 
@@ -659,6 +663,7 @@ class HarvesterMixin:
             self._stuck_pos = cur
             self._stuck_count = 0
         if self._stuck_count >= 8:
+            print(f"[HV r{_r} ({pos.x},{pos.y})] phase=stuck count={self._stuck_count} new_dir={self._least_explored_dir(ct)}")
             self.init_dir = self._least_explored_dir(ct)
             self._recalc_goal = True
             self._stuck_count = 0
@@ -666,6 +671,7 @@ class HarvesterMixin:
         #TODO : Change logic to recalculate goal when you see an ore in the way
         if self.goal is None or self._recalc_goal:
             self._calculate_goal(ct)
+            print(f"[HV r{_r} ({pos.x},{pos.y})] phase=calc_goal goal={self.goal} is_ore={self._goal_is_ore} is_steal={self._goal_is_steal} init_dir={self.init_dir}")
             self._recalc_goal = False
             self._visited_tiles.clear()
             self._intermediate_goal = None
@@ -683,6 +689,7 @@ class HarvesterMixin:
             # --- Steal target: enemy harvester gone → recalculate ---
             if self._goal_is_steal:
                 if ent != E_HARVESTER + ENEMY_OFFSET:
+                    print(f"[HV r{_r} ({pos.x},{pos.y})] phase=steal_abort ore=({ore_x},{ore_y}) ent={ent}")
                     self._goal_is_ore = False
                     self._goal_is_steal = False
                     self._recalc_goal = True
@@ -690,6 +697,7 @@ class HarvesterMixin:
             else:
                 # If a friendly harvester already exists on the target ore, abandon and recalculate
                 if ent == E_HARVESTER:
+                    print(f"[HV r{_r} ({pos.x},{pos.y})] phase=friendly_hv_blocks ore=({ore_x},{ore_y})")
                     self._goal_is_ore = False
                     self.unreachable_tiles.add(self.goal)
                     self._recalc_goal = True
@@ -698,6 +706,7 @@ class HarvesterMixin:
                     # Another friendly builder bot is on this ore — probably about
                     # to build a harvester. Skip it for 10 rounds, then reconsider
                     # (handles the case where the blocker bot dies or wanders off).
+                    print(f"[HV r{_r} ({pos.x},{pos.y})] phase=friendly_bot_on_ore ore=({ore_x},{ore_y}) skip_10")
                     self._temp_unreachable_until[self.goal] = ct.get_current_round() + 10
                     self._goal_is_ore = False
                     self._recalc_goal = True
@@ -708,6 +717,7 @@ class HarvesterMixin:
             if is_cardinal_adj:
                 if self._goal_is_steal:
                     # Stealing: enter conveyor mode directly — no harvester build
+                    print(f"[HV r{_r} ({pos.x},{pos.y})] phase=steal_enter_conv ore=({ore_x},{ore_y})")
                     self._conveyor_mode = True
                     self._harvester_pos = (ore_x, ore_y)
                     self._conv_start_tile = None
@@ -723,6 +733,7 @@ class HarvesterMixin:
                 # (attack requires standing ON target; can't enter impassable tile).
                 # Give up on this ore.
                 if ent in _ENEMY_IMPASSABLE_BUILDINGS:
+                    print(f"[HV r{_r} ({pos.x},{pos.y})] phase=enemy_impass_on_ore ore=({ore_x},{ore_y}) ent={ent}")
                     self.unreachable_tiles.add(self.goal)
                     self._goal_is_ore = False
                     self._recalc_goal = True
@@ -731,6 +742,7 @@ class HarvesterMixin:
                 # NOTE: bot is cardinally adjacent, not on the tile, so can_fire
                 # returns False today. Proper fix would step onto the tile first.
                 if ent >= ENEMY_OFFSET and ent != E_MARKER + ENEMY_OFFSET:
+                    print(f"[HV r{_r} ({pos.x},{pos.y})] phase=attack_enemy_on_ore ore=({ore_x},{ore_y}) ent={ent} can_fire={ct.can_fire(ore_pos)}")
                     if ct.can_fire(ore_pos):
                         ct.fire(ore_pos)
                     return
@@ -745,6 +757,7 @@ class HarvesterMixin:
                     return
                 # Friendly building (conveyor/bridge/etc.) blocking — skip this ore
                 if ent != E_NONE and ent != E_ROAD and ent != E_BARRIER and ent != E_MARKER + ENEMY_OFFSET:
+                    print(f"[HV r{_r} ({pos.x},{pos.y})] phase=friendly_bldg_on_ore ore=({ore_x},{ore_y}) ent={ent}")
                     self.unreachable_tiles.add(self.goal)
                     self._goal_is_ore = False
                     self._recalc_goal = True
@@ -756,7 +769,10 @@ class HarvesterMixin:
                 self._goal_is_ore = False
                 return
 
-            # Retarget A* to nearest cardinal neighbor of the ore
+            # Retarget A* to nearest cardinal neighbor of the ore. Reject
+            # cardinals that are walls, ore, or currently hold a permanent
+            # impassable entity or stationary impassable unit — otherwise A*
+            # would target an unreachable tile (e.g. sentinel) and thrash.
             best_adj = None
             best_dist = float('inf')
             for ddx, ddy in _CARDINAL_DELTAS:
@@ -766,18 +782,27 @@ class HarvesterMixin:
                 t = self.terrain_map.get((ax, ay), T_UNKNOWN)
                 if t in (T_WALL, T_ORE_TI, T_ORE_AX):
                     continue
+                adj_ent = self.entity_map.get((ax, ay), E_NONE)
+                if adj_ent in _IMPASSABLE_ENTITIES or adj_ent in _ENEMY_IMPASSABLE_BUILDINGS:
+                    continue
+                adj_tent = self.temp_entity_map.get((ax, ay), E_NONE)
+                if adj_tent in _STATIONARY_IMPASSABLE_ENTITIES:
+                    continue
                 dist = (ax - pos.x) ** 2 + (ay - pos.y) ** 2
                 if dist < best_dist:
                     best_dist = dist
                     best_adj = (ax, ay)
             if best_adj is None:
+                print(f"[HV r{_r} ({pos.x},{pos.y})] phase=no_adj_to_ore ore=({ore_x},{ore_y})")
                 self.unreachable_tiles.add(self.goal)
+                self._goal_is_ore = False
                 self._recalc_goal = True
                 return
             goal_x, goal_y = best_adj
 
         # --- Reached non-ore goal ---
         if pos.x == goal_x and pos.y == goal_y:
+            print(f"[HV r{_r} ({pos.x},{pos.y})] phase=reached_goal goal=({goal_x},{goal_y})")
             self.update_goal_check(ct)
             return
 
@@ -804,6 +829,7 @@ class HarvesterMixin:
 
         move_pos = Position(nxt[0], nxt[1])
         move_dir = pos.direction_to(move_pos)
+        print(f"[HV r{_r} ({pos.x},{pos.y})] phase=move goal=({goal_x},{goal_y}) nxt={nxt} dir={move_dir}")
         self.update_goal_check(ct)
 
         road_ti, _ = ct.get_road_cost()

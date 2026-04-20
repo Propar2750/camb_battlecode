@@ -226,6 +226,7 @@ class OreBlockerMixin:
     def _ob_reset_nav(self):
         self._astar_saved = None
         self._intermediate_goal = None
+        self._visited_tiles.clear()
 
     # ------------------------------------------------------------------ #
     # Ore caching & mirroring
@@ -654,6 +655,7 @@ class OreBlockerMixin:
             self._ra_walk_target = None
             self._astar_saved = None
             self._intermediate_goal = None
+            self._visited_tiles.clear()
             return
 
     # ------------------------------------------------------------------ #

@@ -67,12 +67,13 @@ from cambc import Controller, Direction, EntityType, Position
 
 from pathfinding import dbg
 from constants import (
-    DIRECTIONS, T_ORE_TI, T_WALL, E_NONE, E_HARVESTER, E_BUILDER_BOT,
+    DIRECTIONS, T_ORE_TI, T_ORE_AX, T_WALL, E_NONE, E_HARVESTER, E_BUILDER_BOT,
     E_BRIDGE, E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_FOUNDRY,
     ENEMY_OFFSET,
     GOAL_ARRIVAL_DIST_SQ,
     RESERVE_ROUND_THRESHOLD, RESERVE_MULTIPLIER,
     _CARDINAL_DELTAS, _ENEMY_TURRETS, _IMPASSABLE_ENTITIES,
+    _STATIONARY_IMPASSABLE_ENTITIES,
     _ENEMY_IMPASSABLE_BUILDINGS,
     _ENEMY_PASSABLE, _ENEMY_MARKER,
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
@@ -92,6 +93,32 @@ _BUILD_DISPATCH = {
 
 if TYPE_CHECKING:
     from typing import Optional
+
+
+def _ore_has_approach(ox, oy, terrain_map, entity_map, temp_entity_map, map_w, map_h):
+    """True if the ore at (ox,oy) has at least one cardinal neighbor a harvester
+    could stand on. A cardinal is rejected if it is off-map, WALL, another ore,
+    or currently holds a permanent impassable entity or a stationary impassable
+    unit (sentinel/gunner/launcher/breach, friendly or enemy). Mobile builder
+    bots are tolerated — they may move away.
+    """
+    for ddx, ddy in _CARDINAL_DELTAS:
+        ax, ay = ox + ddx, oy + ddy
+        if ax < 0 or ax >= map_w or ay < 0 or ay >= map_h:
+            continue
+        t = terrain_map.get((ax, ay), 0)
+        if t == T_WALL or t == T_ORE_TI or t == T_ORE_AX:
+            continue
+        ent = entity_map.get((ax, ay), E_NONE)
+        if ent in _IMPASSABLE_ENTITIES:
+            continue
+        if ent in _ENEMY_IMPASSABLE_BUILDINGS:
+            continue
+        tent = temp_entity_map.get((ax, ay), E_NONE)
+        if tent in _STATIONARY_IMPASSABLE_ENTITIES:
+            continue
+        return True
+    return False
 
 
 class SharedBotMixin:
@@ -195,6 +222,12 @@ class SharedBotMixin:
                 if ent in _ENEMY_IMPASSABLE_BUILDINGS:
                     continue
                 if self.temp_entity_map.get((tx, ty), E_NONE) == E_BUILDER_BOT:
+                    continue
+                if not _ore_has_approach(tx, ty, self.terrain_map, self.entity_map,
+                                         self.temp_entity_map, map_w, map_h):
+                    # No passable cardinal neighbor — ore is walled/turreted in.
+                    # Promote to permanent unreachable so future scans skip it.
+                    self.unreachable_tiles.add((tx, ty))
                     continue
                 dist = (tx - pos.x) ** 2 + (ty - pos.y) ** 2
                 if dist < best_dist:
@@ -526,22 +559,40 @@ class SharedBotMixin:
                                   strict_goal=strict_goal,
                                   target_is_e_core=target_is_e_core)
         result = self._try_move_step(ct, nxt, reserve_discount=reserve_discount)
-        if result is not None or not direct_walk_fallback:
-            return result
+        if result is None and direct_walk_fallback:
+            # --- Fallback: step one tile directly toward (tx, ty) ---
+            target_pos = Position(tx, ty)
+            move_dir = pos.direction_to(target_pos)
+            if move_dir == Direction.CENTRE:
+                result = None
+            else:
+                adj = pos.add(move_dir)
+                road_ti, _ = ct.get_road_cost()
+                if self._check_ti_reserve(ct, road_ti, discount=reserve_discount) and ct.can_build_road(adj):
+                    ct.build_road(adj)
+                if ct.can_move(move_dir):
+                    ct.move(move_dir)
+                    result = True
+                else:
+                    result = False
 
-        # --- Fallback: step one tile directly toward (tx, ty) ---
-        target_pos = Position(tx, ty)
-        move_dir = pos.direction_to(target_pos)
-        if move_dir == Direction.CENTRE:
-            return None
-        adj = pos.add(move_dir)
-        road_ti, _ = ct.get_road_cost()
-        if self._check_ti_reserve(ct, road_ti, discount=reserve_discount) and ct.can_build_road(adj):
-            ct.build_road(adj)
-        if ct.can_move(move_dir):
-            ct.move(move_dir)
-            return True
-        return False
+        # --- Restore a barrier this bot broke earlier, once stepped off it ---
+        if self._broken_barrier_pos is not None:
+            bx, by = self._broken_barrier_pos
+            cur = ct.get_position()
+            if (cur.x, cur.y) != (bx, by):
+                build_result = self._execute_build(ct, "barrier", bx, by,
+                                                    is_defender=is_defender)
+                if build_result is True:
+                    self._broken_barrier_pos = None
+                elif build_result is None:
+                    # Unreachable / gave up — move forward, stop retrying.
+                    self._broken_barrier_pos = None
+                else:
+                    # False: still waiting — caller should re-enter next round.
+                    if result is True:
+                        result = False
+        return result
 
     def _find_damaged_friendly_buildings(self, ct: Controller):
         """Scan vision for friendly buildings with HP below max.

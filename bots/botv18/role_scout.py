@@ -156,21 +156,21 @@ class ScoutMixin:
         if old in self._scout_sym_attempts:
             self._scout_sym_attempts.remove(old)
 
+        pos = ct.get_position()
+        r = ct.get_current_round()
+
         if not self._scout_sym_attempts:
             # Shouldn't happen on valid maps — keep last
-            print(f"SCOUT: all symmetries exhausted", file=sys.stderr)
+            print(f"[SCT r{r} ({pos.x},{pos.y})] phase=validate invalidate old_sym={old} attempts_exhausted keeping={old}")
             return
 
         self._scout_assumed_sym = self._scout_sym_attempts[0]
-        print(f"SCOUT: sym {old} invalidated -> trying sym={self._scout_assumed_sym}", file=sys.stderr)
+        print(f"[SCT r{r} ({pos.x},{pos.y})] phase=validate invalidate old_sym={old} new_sym={self._scout_assumed_sym} remaining={self._scout_sym_attempts}")
 
         # Two eliminated → last one confirmed
         if len(self._scout_sym_attempts) == 1:
             self._scout_found_symmetry = self._scout_assumed_sym
-            pos = ct.get_position()
-            r = ct.get_current_round()
             print(f"[SCT r{r} ({pos.x},{pos.y})] phase=validate symmetry={self._scout_found_symmetry} found_via=elimination")
-            print(f"SCOUT: sym={self._scout_assumed_sym} confirmed by elimination", file=sys.stderr)
 
         # Recompute enemy core and reset navigation
         self._scout_compute_enemy_core(ct)
@@ -202,7 +202,6 @@ class ScoutMixin:
                 pos = ct.get_position()
                 r = ct.get_current_round()
                 print(f"[SCT r{r} ({pos.x},{pos.y})] phase=scan symmetry={self._scout_found_symmetry} found_via=enemy_core_visible")
-                print(f"SCOUT: enemy core at ({ex},{ey}), sym={self._scout_found_symmetry}", file=sys.stderr)
                 return True
         return False
 
@@ -248,6 +247,8 @@ class ScoutMixin:
         if self.walk_toward(ct, gx, gy) is not None:
             return
         # A* truly failed — random walk to get unstuck
+        r = ct.get_current_round()
+        print(f"[SCT r{r} ({pos.x},{pos.y})] phase=travel walk_toward=None goal=({gx},{gy}) -> random_walk fallback")
         dirs = list(DIRECTIONS)
         random.shuffle(dirs)
         for d in dirs:
@@ -314,6 +315,9 @@ class ScoutMixin:
 
         # --- Already reported → become harvester_ax ---
         if self._scout_reported:
+            if not getattr(self, "_scout_handoff_logged", False):
+                print(f"[SCT r{r} ({px},{py})] phase=done handoff->HARVESTER_AX")
+                self._scout_handoff_logged = True
             self.role = ROLE_HARVESTER_AX
             self._run_harvester_ax(ct)
             return
@@ -322,8 +326,6 @@ class ScoutMixin:
         if self._scout_enemy_core is None:
             self._scout_compute_enemy_core(ct)
             print(f"[SCT r{r} ({px},{py})] phase=init sym={self._scout_assumed_sym} enemy_core={self._scout_enemy_core}")
-            print(f"SCOUT: init sym={self._scout_assumed_sym} "
-                  f"enemy_core={self._scout_enemy_core}", file=sys.stderr)
 
         # --- Every round: scan for enemy core, validate symmetry ---
         if self._scout_found_symmetry is None:
@@ -341,9 +343,12 @@ class ScoutMixin:
             if not self._scout_returning:
                 self._astar_saved = None
                 self._intermediate_goal = None
+                # Outbound-visited tiles near the core would block _validate_goal
+                # when picking a fallback adjacent to the bulletin (bulletin_tile
+                # itself is impassable because a marker sits on it).
+                self._visited_tiles.clear()
                 self._scout_returning = True
                 print(f"[SCT r{r} ({px},{py})] phase=*->returning bulletin={self.bulletin_tile}")
-            print(f"SCOUT: symmetry={self._scout_found_symmetry}, returning to report", file=sys.stderr)
             self._scout_return_and_report(ct, pos, map_w, map_h)
             return
 
@@ -354,6 +359,9 @@ class ScoutMixin:
         # Find passable tile near enemy core (avoid 3x3)
         if self._scout_travel_goal is None:
             self._scout_travel_goal = self._scout_find_travel_goal(ct, px, py)
+            if self._scout_travel_goal is not None:
+                print(f"[SCT r{r} ({px},{py})] phase=travel new_goal={self._scout_travel_goal} sym={self._scout_assumed_sym} enemy_core={self._scout_enemy_core}")
+                self._scout_no_goal_logged = False
 
         if self._scout_travel_goal is not None:
             gx, gy = self._scout_travel_goal
@@ -367,20 +375,22 @@ class ScoutMixin:
                 # much closer). No core seen → current symmetry assumption is wrong.
                 core_dist_sq = (px - ecx) ** 2 + (py - ecy) ** 2
                 if core_dist_sq <= 20 and self._scout_found_symmetry is None:
-                    print(f"SCOUT: arrived at predicted core area (dist²={core_dist_sq}), "
-                          f"no enemy core visible → invalidating sym={self._scout_assumed_sym}",
-                          file=sys.stderr)
+                    print(f"[SCT r{r} ({px},{py})] phase=travel arrived goal=({gx},{gy}) core_dist²={core_dist_sq} no_core_seen -> invalidate sym={self._scout_assumed_sym}")
                     self._scout_invalidate(ct)
                 else:
-                    print(f"SCOUT: arrived at predicted core area, no enemy core seen", file=sys.stderr)
+                    print(f"[SCT r{r} ({px},{py})] phase=travel arrived goal=({gx},{gy}) core_dist²={core_dist_sq} -> clear goal")
                 return
             # Goal became impassable
             if (self.terrain_map.get((gx, gy), 0) in _IMPASSABLE_TERRAIN
                     or self.entity_map.get((gx, gy), 0) in _IMPASSABLE_ENTITIES):
+                print(f"[SCT r{r} ({px},{py})] phase=travel goal=({gx},{gy}) became impassable -> clear goal")
                 self._scout_travel_goal = None
                 self._astar_saved = None
                 return
             self._scout_move_toward(ct, pos, gx, gy, map_w, map_h)
         else:
             # No passable tile found yet — move toward core to gain vision
+            if not getattr(self, "_scout_no_goal_logged", False):
+                print(f"[SCT r{r} ({px},{py})] phase=travel no_passable_goal_found -> move toward predicted core={self._scout_enemy_core}")
+                self._scout_no_goal_logged = True
             self._scout_move_toward(ct, pos, ecx, ecy, map_w, map_h)

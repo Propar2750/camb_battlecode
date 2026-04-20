@@ -201,6 +201,7 @@ class OuterAttackerMixin:
                 if self.entity_map.get((tx, ty), 0) not in enemy_supply_codes:
                     self._atk_target = None
                     self._astar_saved = None
+                    self._visited_tiles.clear()
 
         # Scan visible enemy supply tiles for stored resources
         cur_round = ct.get_current_round()
@@ -323,6 +324,7 @@ class OuterAttackerMixin:
                 self._oatk_upstream_dirs = upstream
                 self._atk_phase = "attacking"
                 self._astar_saved = None
+                self._visited_tiles.clear()
                 self._atk_target_blocked_count = 0
                 print(f"[OA r{ct.get_current_round()} ({px},{py})] phase=attacking, target=({tx},{ty})")
             else:
@@ -333,6 +335,7 @@ class OuterAttackerMixin:
                         self._atk_protected_tiles.add((tx, ty))
                         self._atk_target = None
                         self._astar_saved = None
+                        self._visited_tiles.clear()
                         self._atk_target_blocked_count = 0
                         return
                     return
@@ -408,6 +411,7 @@ class OuterAttackerMixin:
                 self._atk_phase = "attack"
                 self._intermediate_goal = None
                 self._astar_saved = None
+                self._visited_tiles.clear()
                 print(f"OUTER_ATK: arrived near enemy core (dist²={dist_sq})", file=sys.stderr)
                 print(f"[OA r{rnd} ({px},{py})] phase=attack, from=travel, dist_sq={dist_sq}")
             else:
@@ -421,6 +425,7 @@ class OuterAttackerMixin:
                           or self.entity_map.get((gx, gy), 0) in _IMPASSABLE_ENTITIES):
                         self._atk_travel_goal = None
                         self._astar_saved = None
+                        self._visited_tiles.clear()
                     else:
                         self._attacker_move_toward(ct, gx, gy)
                 else:
@@ -457,6 +462,7 @@ class OuterAttackerMixin:
                 self._atk_phase = "attack"
                 self._atk_target = None
                 self._astar_saved = None
+                self._visited_tiles.clear()
                 self._atk_destroyed = False
                 print(f"[OA r{rnd} ({px},{py})] phase=attack, reason=displaced")
                 return
@@ -465,6 +471,7 @@ class OuterAttackerMixin:
                 self._atk_phase = "attack"
                 self._atk_target = None
                 self._astar_saved = None
+                self._visited_tiles.clear()
                 print(f"[OA r{rnd} ({px},{py})] phase=attack, reason=conveyor_vanished, target=({tx},{ty})")
                 return
 
@@ -487,6 +494,7 @@ class OuterAttackerMixin:
                             self._atk_phase = "attack"
                             self._atk_target = None
                             self._astar_saved = None
+                            self._visited_tiles.clear()
                             self._atk_destroyed = False
                             self._atk_stepoff_pos = None
                             self._oatk_upstream_dirs = set()
@@ -515,6 +523,7 @@ class OuterAttackerMixin:
                 self._atk_phase = "attack"
                 self._atk_target = None
                 self._astar_saved = None
+                self._visited_tiles.clear()
                 self._atk_destroyed = False
                 self._atk_stepoff_pos = None
                 self._oatk_upstream_dirs = set()
@@ -524,6 +533,7 @@ class OuterAttackerMixin:
                 self._atk_phase = "attack"
                 self._atk_target = None
                 self._astar_saved = None
+                self._visited_tiles.clear()
                 self._atk_destroyed = False
                 self._atk_stepoff_pos = None
                 self._oatk_upstream_dirs = set()

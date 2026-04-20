@@ -82,6 +82,7 @@ class NavigationMixin:
     unreachable_tiles: set
     _visited_tiles: set
     dangerous_tiles: dict
+    _broken_barrier_pos: Optional[tuple]
     _intermediate_goal: Optional[tuple]
     _astar_saved: Optional[tuple]
     enemy_core_pos: Optional[tuple]
@@ -291,6 +292,7 @@ class NavigationMixin:
         if ent == E_BARRIER:
             if ct.can_destroy(target):
                 ct.destroy(target)
+                self._broken_barrier_pos = (nx, ny)
             return False  # retry next round after cooldown / more Ti
         if ent == E_BARRIER + ENEMY_OFFSET:
             # Enemy barrier: builder bots can't attack impassable enemy

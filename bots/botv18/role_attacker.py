@@ -182,6 +182,7 @@ class AttackerMixin:
                 if self.entity_map.get((tx, ty), 0) not in enemy_supply_codes:
                     self._atk_target = None
                     self._astar_saved = None
+                    self._visited_tiles.clear()
 
         # Acquire target — priority:
         #   1. Upstream & in gunner range: visible, dist²>4 from core (outside barrier ring),
@@ -231,6 +232,7 @@ class AttackerMixin:
                 # Reached the conveyor — transition to attacking phase
                 self._atk_phase = "attacking"
                 self._astar_saved = None
+                self._visited_tiles.clear()
                 self._atk_target_blocked_count = 0
                 print(f"[AT r{ct.get_current_round()} ({px},{py})] phase=attacking, target=({tx},{ty})")
             else:
@@ -243,6 +245,7 @@ class AttackerMixin:
                         self._atk_protected_tiles.add((tx, ty))
                         self._atk_target = None
                         self._astar_saved = None
+                        self._visited_tiles.clear()
                         self._atk_target_blocked_count = 0
                         return
                     return  # wait for it to move
@@ -384,6 +387,7 @@ class AttackerMixin:
         if dist_sq <= 4:
             self._atk_circle_idx = (self._atk_circle_idx + 1) % len(waypoints)
             self._astar_saved = None
+            self._visited_tiles.clear()
             wx, wy = waypoints[self._atk_circle_idx]
         self._attacker_move_toward(ct, wx, wy)
 
@@ -438,6 +442,7 @@ class AttackerMixin:
                 self._atk_phase = "attack"
                 self._intermediate_goal = None
                 self._astar_saved = None
+                self._visited_tiles.clear()
                 print(f"[AT r{rnd} ({px},{py})] phase=attack, from=travel, dist_sq={dist_sq}")
             else:
                 # Pause 2 turns every 5 steps so followers can catch up
@@ -486,6 +491,7 @@ class AttackerMixin:
                 self._atk_phase = "attack"
                 self._atk_target = None
                 self._astar_saved = None
+                self._visited_tiles.clear()
                 self._atk_destroyed = False
                 print(f"[AT r{rnd} ({px},{py})] phase=attack, reason=displaced")
                 return
@@ -497,6 +503,7 @@ class AttackerMixin:
                 self._atk_phase = "attack"
                 self._atk_target = None
                 self._astar_saved = None
+                self._visited_tiles.clear()
                 print(f"[AT r{rnd} ({px},{py})] phase=attack, reason=conveyor_vanished, target=({tx},{ty})")
                 return
 
@@ -521,6 +528,7 @@ class AttackerMixin:
                             self._atk_phase = "attack"
                             self._atk_target = None
                             self._astar_saved = None
+                            self._visited_tiles.clear()
                             self._atk_destroyed = False
                             self._atk_stepoff_pos = None
                             print(f"[AT r{rnd} ({px},{py})] phase=attack, from=attacking, reason=gunner_placed")
@@ -549,6 +557,7 @@ class AttackerMixin:
                 self._atk_phase = "attack"
                 self._atk_target = None
                 self._astar_saved = None
+                self._visited_tiles.clear()
                 self._atk_destroyed = False
                 self._atk_stepoff_pos = None
                 print(f"[AT r{rnd} ({px},{py})] phase=attack, from=placing_gunner, reason=build_ok")
@@ -557,6 +566,7 @@ class AttackerMixin:
                 self._atk_phase = "attack"
                 self._atk_target = None
                 self._astar_saved = None
+                self._visited_tiles.clear()
                 self._atk_destroyed = False
                 self._atk_stepoff_pos = None
                 print(f"[AT r{rnd} ({px},{py})] phase=attack, from=placing_gunner, reason=build_failed")

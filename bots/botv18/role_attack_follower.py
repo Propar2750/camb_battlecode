@@ -79,8 +79,6 @@ Interactions:
 
 from __future__ import annotations
 
-import sys
-
 from cambc import Controller, EntityType, Position
 
 from constants import (
@@ -197,7 +195,6 @@ class AttackFollowerMixin:
                             # Bulletin changed — abort leader detection
                             self._afol_leader_spawning = False
                             self._afol_known_bots |= all_visible
-                            print(f"FOLLOWER: bulletin changed to role={role}, aborting leader detect", file=sys.stderr)
                             return
 
             # Diff against the snapshot taken BEFORE the bulletin was seen,
@@ -218,13 +215,10 @@ class AttackFollowerMixin:
                 self._afol_leader_spawning = False
                 self._afol_known_bots.add(best_id)
                 self._afol_phase = 2  # advance to next phase
-                print(f"FOLLOWER: locked leader ID={best_id}", file=sys.stderr)
                 pos = ct.get_position()
                 role_name = "AMB" if self.role == ROLE_ATTACK_AMBUSH else "SUP"
                 print(f"[{role_name} r{ct.get_current_round()} ({pos.x},{pos.y})] phase=2, from=1, reason=leader_locked, role={role_name}, leader_id={best_id}")
                 ct.draw_indicator_dot(ct.get_position(), 255, 0, 0)
-            else:
-                print(f"FOLLOWER: leader_spawning=True but no new core_bots found. core_bots={core_bots}, known_snapshot={len(self._afol_known_bots_snapshot)}", file=sys.stderr)
             return
 
         # Check bulletin for ROLE_ATTACKER
@@ -242,7 +236,6 @@ class AttackFollowerMixin:
                         # places marker and spawns in the same round).
                         self._afol_known_bots_snapshot = self._afol_known_bots.copy()
                         self._afol_known_bots |= all_visible
-                        print("FOLLOWER: bulletin shows ATTACKER, leader spawning next round", file=sys.stderr)
                         return
 
         # Normal round — track every friendly bot in vision
@@ -317,9 +310,9 @@ class AttackFollowerMixin:
         if self._afol_check_attack_begun(ct):
             self._afol_phase = 3
             self._astar_saved = None
+            self._visited_tiles.clear()
             self._ensure_enemy_core(ct)
             role_name = "AMBUSH" if self.role == ROLE_ATTACK_AMBUSH else "SUPPORT"
-            #print(f"FOLLOWER ({role_name}): attack begun detected!", file=sys.stderr)
             tag = "AMB" if self.role == ROLE_ATTACK_AMBUSH else "SUP"
             print(f"[{tag} r{ct.get_current_round()} ({px},{py})] phase=3, from=2, reason=attack_begun, role={role_name}")
             ct.draw_indicator_dot(pos, 255, 0, 255)  # magenta dot = attack detected
@@ -447,6 +440,7 @@ class AttackFollowerMixin:
         if dist_sq <= 4:
             self._afol_circle_idx = (self._afol_circle_idx + 1) % len(waypoints)
             self._astar_saved = None
+            self._visited_tiles.clear()
             wx, wy = waypoints[self._afol_circle_idx]
 
         result = self._afol_move_toward(ct, wx, wy)
@@ -454,6 +448,7 @@ class AttackFollowerMixin:
             # Waypoint unreachable from current position — advance to next waypoint
             self._afol_circle_idx = (self._afol_circle_idx + 1) % len(waypoints)
             self._astar_saved = None
+            self._visited_tiles.clear()
 
     def _afol_move_toward(self, ct: Controller, gx, gy):
         """Move toward (gx, gy) using A* with intermediate waypoints. Build roads to keep pace.
@@ -572,12 +567,14 @@ class AttackFollowerMixin:
                 self._afol_ambush_target = None
                 self._afol_ambush_build_type = None
                 self._astar_saved = None
+                self._visited_tiles.clear()
             elif ecode in _IMPASSABLE_ENTITIES:
                 # Became impassable (turret, launcher, etc.)
                 self._afol_ambush_destroying = False
                 self._afol_ambush_target = None
                 self._afol_ambush_build_type = None
                 self._astar_saved = None
+                self._visited_tiles.clear()
             elif self.temp_entity_map.get((atx, aty), 0) != 0:
                 # Bot (friendly or enemy) is occupying the tile — release and re-pick
                 if not (px == atx and py == aty):  # unless WE are the one on it
@@ -585,6 +582,7 @@ class AttackFollowerMixin:
                     self._afol_ambush_target = None
                     self._afol_ambush_build_type = None
                     self._astar_saved = None
+                    self._visited_tiles.clear()
 
         # --- Pick a new target only when not locked ---
         if not self._afol_ambush_destroying:
@@ -595,6 +593,7 @@ class AttackFollowerMixin:
             self._afol_ambush_destroying = True
             self._afol_ambush_build_type = None
             self._astar_saved = None
+            self._visited_tiles.clear()
             print(f"[AMB r{ct.get_current_round()} ({px},{py})] new ambush target, tx={result[0]}, ty={result[1]}")
 
         atx, aty = self._afol_ambush_target
@@ -614,6 +613,7 @@ class AttackFollowerMixin:
             self._afol_ambush_target = None
             self._afol_ambush_build_type = None
             self._astar_saved = None
+            self._visited_tiles.clear()
         elif result is None:
             print(f"[AMB r{ct.get_current_round()} ({px},{py})] build {build_type}=None, at=({atx},{aty})")
             if self._afol_ambush_target is not None:
@@ -622,6 +622,7 @@ class AttackFollowerMixin:
             self._afol_ambush_target = None
             self._afol_ambush_build_type = None
             self._astar_saved = None
+            self._visited_tiles.clear()
 
     # ------------------------------------------------------------------
     # Phase 3: Support — heal leader and ambush bots
@@ -843,7 +844,6 @@ class AttackFollowerMixin:
                 if self._afol_leader_unseen >= 10:
                     self._afol_leader_dead = True
                     self._afol_leader_id = None
-                    print(f"SUPPORT: leader presumed dead (unseen {self._afol_leader_unseen} rounds)", file=sys.stderr)
 
         # --- Leader dead: heal any friendlies, circle enemy base ---
         if self._afol_leader_dead:
@@ -902,7 +902,6 @@ class AttackFollowerMixin:
                 return
 
             # --- Branch B2: Ambush healthy or not visible → LAUNCHER MODE ---
-            print(f"SUPPORT: launcher mode — leader HP={leader_hp}, amb_id={amb_id}, pos=({px},{py})", file=sys.stderr)
 
             # Only validate when locked — don't re-pick for a "better" tile
             if self._afol_launcher_locked and self._afol_launcher_target is not None:
@@ -916,7 +915,6 @@ class AttackFollowerMixin:
                 if (ecode in _IMPASSABLE_ENTITIES
                         or (te != 0 and not (atx == px and aty == py))
                         or (atx == lx and aty == ly)):
-                    print(f"SUPPORT: launcher target ({atx},{aty}) invalidated (ecode={ecode}, te={te})", file=sys.stderr)
                     self._afol_launcher_target = None
                     self._afol_launcher_locked = False
 
@@ -927,7 +925,6 @@ class AttackFollowerMixin:
                 self._afol_no_launcher_tiles.add((lx, ly))
                 self._afol_launcher_target = self._afol_pick_launcher_tile(ct, px, py, lx, ly)
                 if self._afol_launcher_target is None:
-                    print(f"SUPPORT: no valid launcher tile near leader ({lx},{ly})", file=sys.stderr)
                     dist_sq = (px - lx) ** 2 + (py - ly) ** 2
                     if dist_sq <= 2:
                         return
@@ -935,7 +932,6 @@ class AttackFollowerMixin:
                     self._afol_move_toward(ct, tx, ty)
                     return
                 self._afol_launcher_locked = True
-                print(f"SUPPORT: LOCKED launcher tile ({self._afol_launcher_target[0]},{self._afol_launcher_target[1]})", file=sys.stderr)
                 print(f"[SUP r{ct.get_current_round()} ({px},{py})] new launcher target, tx={self._afol_launcher_target[0]}, ty={self._afol_launcher_target[1]}")
 
             atx, aty = self._afol_launcher_target
@@ -944,12 +940,10 @@ class AttackFollowerMixin:
 
             result = self._execute_build(ct, "launcher", atx, aty)
             if result is True:
-                print(f"SUPPORT: placed launcher at ({atx},{aty})", file=sys.stderr)
                 print(f"[SUP r{ct.get_current_round()} ({px},{py})] build launcher=True, at=({atx},{aty})")
                 self._afol_launcher_target = None
                 self._afol_launcher_locked = False
             elif result is None:
-                print(f"SUPPORT: launcher target ({atx},{aty}) unreachable", file=sys.stderr)
                 print(f"[SUP r{ct.get_current_round()} ({px},{py})] build launcher=None, at=({atx},{aty})")
                 self.unreachable_tiles.add((atx, aty))
                 self._afol_launcher_target = None

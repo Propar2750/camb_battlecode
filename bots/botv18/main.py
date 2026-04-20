@@ -169,6 +169,7 @@ class Player(
         self._using_intermediate = False  # True if targeting an intermediate waypoint (long paths)
         self._intermediate_goal = None    # (x, y) intermediate waypoint for long A* paths
         self._astar_saved = None          # saved A* state for resuming across rounds
+        self._broken_barrier_pos = None   # (x, y) of last friendly barrier this bot destroyed; rebuilt via walk_toward
         self._conv_astar_saved = None     # saved conveyor A* state for resuming across rounds
         self._is_merge_chain = False  # True if chain will merge into an existing conveyor
         self._my_chain_tiles = set()  # tiles THIS bot built in current chain (avoid self-merge)
