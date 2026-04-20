@@ -625,8 +625,9 @@ class SharedBotMixin:
             if key in self.unreachable_tiles:
                 continue
             ent = self.entity_map.get(key, E_NONE)
-            # Already restored → drop.
-            if ent in _CONV_FAMILY_CODES:
+            # Any friendly entity other than road → drop (already restored or
+            # tile repurposed for another structure).
+            if E_NONE < ent < ENEMY_OFFSET and ent != E_ROAD:
                 to_pop.append(key)
                 continue
             # Blocked by an impassable entity / enemy building / builder bot.
@@ -666,9 +667,10 @@ class SharedBotMixin:
         tx, ty, etype, direction, bridge_target = info
         key = (tx, ty)
 
-        # 1) Already restored (by us, by another bot, or never removed).
+        # 1) Any friendly entity other than road → treat as resolved (restored
+        # or tile repurposed); drop from missing list.
         ent = self.entity_map.get(key, E_NONE)
-        if ent in _CONV_FAMILY_CODES:
+        if E_NONE < ent < ENEMY_OFFSET and ent != E_ROAD:
             self.missing_entities.pop(key, None)
             self._restore_target = None
             return True
