@@ -280,8 +280,8 @@ CONV_COST_UNKNOWN = 2       # slightly penalize unexplored tiles
 CONV_COST_ROAD = 1
 CONV_COST_ORE_TI = 4         # penalty for routing over titanium ore
 CONV_COST_ORE_AX = 8         # passable but expensive (higher than Ti ore)
-CONV_COST_BRIDGE = 7         # bridges are expensive but bypass walls
-CONV_COST_MERGE_PENALTY = 30  # extra cost when merging into existing chain
+CONV_COST_BRIDGE = 12         # bridges are expensive but bypass walls
+CONV_COST_MERGE_PENALTY = 8  # extra cost when merging into existing chain
 CONV_COST_ENEMY_CONV = 12      # enemy conveyor/splitter: 20 HP / 2 dmg = 10 rounds
 CONV_COST_ENEMY_BRIDGE = 12    # enemy bridge: 20 HP / 2 dmg = 10 rounds
 CONV_COST_ENEMY_ARMOURED = 30  # enemy armoured conveyor: 50 HP / 2 dmg = 25 rounds

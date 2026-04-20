@@ -56,6 +56,7 @@ See navigation.py for the higher-level harness that uses these.
 """
 
 import heapq
+import math
 import sys
 
 from constants import (
@@ -314,6 +315,17 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
     pop = heapq.heappop
     h_cx, h_cy = cx, cy  # heuristic target (core center)
 
+    _merge_D = math.sqrt(map_w * map_w + map_h * map_h) / 2.0
+    _merge_denom = _merge_D - 1.0 if _merge_D > 1.0 else 1.0
+
+    def _merge_cost(nx, ny):
+        d = math.sqrt((nx - cx) * (nx - cx) + (ny - cy) * (ny - cy))
+        if d <= 1.0:
+            return 45
+        if d >= _merge_D:
+            return 1
+        return int(45 - 44 * (d - 1.0) / _merge_denom)
+
     if saved_state is not None:
         # Resume from saved state
         _, heap, g_score, cf_parent, cf_is_bridge, counter, total_expansions, all_goals, si = saved_state
@@ -387,7 +399,7 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
             if (nx, ny) in merge_tiles:
                 if (cur_x, cur_y, nx, ny) in bad_merge_edges:
                     continue
-                tc = CONV_COST_MERGE_PENALTY
+                tc = _merge_cost(nx, ny)
             else:
                 tc = tile_cost(nx, ny)
                 if tc < 0:
@@ -432,7 +444,7 @@ def conveyor_astar(sx, sy, goals, terrain_map, entity_map, map_w, map_h, forbidd
                     if (nx, ny) in merge_tiles:
                         if (cur_x, cur_y, nx, ny) in bad_merge_edges:
                             continue
-                        tc = CONV_COST_MERGE_PENALTY
+                        tc = _merge_cost(nx, ny)
                     elif (nx, ny) in bridge_dest_tiles:
                         # Delivery building (foundry/core) — impassable to
                         # conveyors but a valid bridge target; resource stack
