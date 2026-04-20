@@ -558,6 +558,23 @@ class HarvesterMixin:
         # SUB-PHASE 3: Step off onto conveyor tile + build harvester
         # ==============================================================
         if self._barrier_phase == "build":
+            # Guard: conv_tile may have become impassable (e.g. another bot
+            # built a harvester on it) since the "plan" sub-phase chose it.
+            # If we're not already standing on it, abort barrier phase and
+            # abandon this ore so the bot re-targets.
+            conv_tx, conv_ty = self._barrier_conv_tile
+            conv_ent = self.entity_map.get((conv_tx, conv_ty), E_NONE)
+            if (conv_tx, conv_ty) != (px, py) and conv_ent in _CONV_IMPASSABLE:
+                print(f"[BARRIER R{ct.get_current_round()}] build: ABORT conv_tile={self._barrier_conv_tile} now impassable ent={conv_ent} ore=({ore_x},{ore_y})")
+                self.unreachable_tiles.add((ore_x, ore_y))
+                self.forbidden_tiles.add((conv_tx, conv_ty))
+                self._barrier_phase = False
+                self._barrier_conv_tile = None
+                self._barrier_remaining = []
+                self._goal_is_ore = False
+                self._recalc_goal = True
+                self._invalidate_path_cache(clear_astar=True)
+                return True
             self._conv_start_tile = self._barrier_conv_tile
             if self._conv_navigate_to_start(ct, pos, px, py, map_w, map_h):
                 print(f"[BARRIER R{ct.get_current_round()}] build: NAVIGATE toward conv_tile={self._barrier_conv_tile} from ({px},{py})")
@@ -1024,6 +1041,16 @@ class HarvesterMixin:
         # destination block (core 3x3 by default, foundry tile for ax conveyor)
         # or at the merge conveyor/bridge.
         if len(path) > 0:
+            if path[0][2] == EDGE_CONVEYOR:
+                blk_ent = self.entity_map.get((path[0][0], path[0][1]), E_NONE)
+                if blk_ent in _CONV_IMPASSABLE:
+                    blocked = (path[0][0], path[0][1])
+                    print(f"[HV r{ct.get_current_round()} ({px},{py})] phase=conv_path_blocked tile={blocked} ent={blk_ent} -> forbid+recalc")
+                    self.forbidden_tiles.add(blocked)
+                    self._invalidate_path_cache(clear_astar=True)
+                    self._reset_conveyor_state()
+                    self._recalc_goal = True
+                    return
             next_x, next_y = path[0][0], path[0][1]
         else:
             if using_intermediate:
