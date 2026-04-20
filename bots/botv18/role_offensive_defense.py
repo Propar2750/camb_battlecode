@@ -75,6 +75,7 @@ from constants import (
     DIRECTIONS, E_CORE, E_HARVESTER, E_FOUNDRY, E_BARRIER, E_NONE,
     E_SENTINEL, E_GUNNER, E_BREACH, E_LAUNCHER,
     ENEMY_OFFSET, _ENEMY_PASSABLE, _ENEMY_MARKER,
+    DEFENDER_MAX_CORE_DIST_SQ,
 )
 
 _ODEF_CHAIN_TRACE_CAP = 30  # max tiles traced per direction (upstream/downstream)
@@ -1189,14 +1190,13 @@ class OffensiveDefenseMixin:
         return "failed"
 
     def _idle_roam(self, ct: Controller, anchor: tuple = None):
-        """Roam near an anchor point when idle. Defaults to core_pos.
-        Stays within leash distance (dist²≤36) of anchor.
-        Picks a random nearby tile, A* toward it,
-        falls back to movement toward anchor if stuck."""
+        """Idle behavior mirroring DefenderMixin._run_defender's idle cascade:
+        chase visible enemy, ring-patrol around last known enemy, else random step.
+        `anchor` is used only as the home the bot drifts back to when it has
+        strayed too far (defaults to core_pos)."""
         pos = ct.get_position()
         px, py = pos.x, pos.y
 
-        # Determine anchor point (sentinel pos when monitoring, core otherwise)
         if anchor is not None:
             ax, ay = anchor
         elif self.core_pos is not None:
@@ -1204,85 +1204,34 @@ class OffensiveDefenseMixin:
         else:
             return
 
-        # Stuck detection
-        if self._odef_roam_last_pos == (px, py):
-            self._odef_roam_stuck += 1
-        else:
-            self._odef_roam_stuck = 0
-            self._odef_roam_last_pos = (px, py)
+        # Update last-seen enemy position (shared with DefenderMixin state)
+        closest_enemy = self._find_closest_enemy(ct)
+        if closest_enemy is not None:
+            self._def_last_enemy_pos = closest_enemy
 
-        # If stuck for 3 rounds, try to move toward anchor, then random
-        if self._odef_roam_stuck >= 3:
-            anchor_pos = Position(ax, ay)
-            toward = pos.direction_to(anchor_pos)
-            moved = False
-            if toward != Direction.CENTRE:
-                adj = pos.add(toward)
-                if ct.can_build_road(adj):
-                    ct.build_road(adj)
-                if ct.can_move(toward):
-                    ct.move(toward)
-                    moved = True
-            if not moved:
-                dirs = list(DIRECTIONS)
-                random.shuffle(dirs)
-                for d in dirs:
-                    adj = pos.add(d)
-                    if ct.can_build_road(adj):
-                        ct.build_road(adj)
-                    if ct.can_move(d):
-                        ct.move(d)
-                        break
-            self._odef_roam_target = None
-            self._odef_roam_stuck = 0
-            return
-
-        # Leash check: if too far from anchor (dist²>9), walk back
+        # Drift back to anchor if strayed too far
         anchor_dist_sq = (px - ax) ** 2 + (py - ay) ** 2
-        if anchor_dist_sq > 9:
-            self._odef_roam_target = None  # clear roam target
-            self._visited_tiles.clear()
-            map_w = ct.get_map_width()
-            map_h = ct.get_map_height()
-            nxt = self._astar_harness(px, py, ax, ay,
-                                      self.terrain_map, self.entity_map,
-                                      map_w, map_h, self.temp_entity_map)
-            if nxt and nxt is not False:
-                move_pos = Position(nxt[0], nxt[1])
-                move_dir = pos.direction_to(move_pos)
-                if ct.can_build_road(move_pos):
-                    ct.build_road(move_pos)
-                if ct.can_move(move_dir):
-                    ct.move(move_dir)
+        if anchor_dist_sq > DEFENDER_MAX_CORE_DIST_SQ + 50:
+            self._defender_walk_toward(ct, ax, ay)
             return
 
-        # Pick new roam target if needed
-        if self._odef_roam_target is None or \
-           (px - self._odef_roam_target[0]) ** 2 + (py - self._odef_roam_target[1]) ** 2 <= 2:
-            d = random.choice(DIRECTIONS)
-            dx, dy = d.delta()
-            offset = random.randint(2, 4)
-            map_w = ct.get_map_width()
-            map_h = ct.get_map_height()
-            rx = max(0, min(map_w - 1, ax + dx * offset))
-            ry = max(0, min(map_h - 1, ay + dy * offset))
-            self._odef_roam_target = (rx, ry)
+        # Chase currently visible enemy
+        if closest_enemy is not None:
+            self._defender_walk_toward(ct, closest_enemy[0], closest_enemy[1])
+            return
 
-        # A* toward roam target
-        gx, gy = self._odef_roam_target
-        self._visited_tiles.clear()
-        map_w = ct.get_map_width()
-        map_h = ct.get_map_height()
-        nxt = self._astar_harness(px, py, gx, gy,
-                                  self.terrain_map, self.entity_map,
-                                  map_w, map_h, self.temp_entity_map)
-        if nxt and nxt is not False:
-            move_pos = Position(nxt[0], nxt[1])
-            move_dir = pos.direction_to(move_pos)
-            if ct.can_build_road(move_pos):
-                ct.build_road(move_pos)
-            if ct.can_move(move_dir):
-                ct.move(move_dir)
+        # Ring-patrol around last known enemy position
+        if self._def_last_enemy_pos is not None:
+            if self._defender_patrol(ct):
+                return
+
+        # No known enemy — random step
+        dirs = list(DIRECTIONS)
+        random.shuffle(dirs)
+        for d in dirs:
+            if ct.can_move(d):
+                ct.move(d)
+                return
 
     def _odef_find_damaged_near_turret(self, ct: Controller):
         """Closest damaged friendly building or unit within dist²≤_HEAL_LEASH_SQ
