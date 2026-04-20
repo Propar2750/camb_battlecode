@@ -384,6 +384,8 @@ class Player(
         self._ru_last_hp = None             # last-seen hp across all phases, global attack detection
         self._ru_retreating = False         # sticky: True while retreating + healing back to max
         self._ru_retreat_goal = None        # (x,y) nearest safe tile for retreat, cached
+        self._ru_explore_last_pos = None    # (x,y) at end of previous explore-fallback tick
+        self._ru_explore_stall_count = 0    # consecutive explore ticks with no movement
 
         # --- Flow measurement state ---
         self._flow_target = None       # (x,y) conveyor tile to measure
