@@ -688,11 +688,10 @@ class HarvesterMixin:
                     self._recalc_goal = True
                     return
                 if self.temp_entity_map.get((ore_x, ore_y), E_NONE) == E_BUILDER_BOT:
-                    # Another friendly builder bot is on this ore — it's likely
-                    # about to build a harvester. Abandon and pick a different ore.
-                    # Mark unreachable so recalculation picks a different tile even
-                    # if the other bot briefly leaves our vision next round.
-                    self.unreachable_tiles.add(self.goal)
+                    # Another friendly builder bot is on this ore — probably about
+                    # to build a harvester. Skip it for 10 rounds, then reconsider
+                    # (handles the case where the blocker bot dies or wanders off).
+                    self._temp_unreachable_until[self.goal] = ct.get_current_round() + 10
                     self._goal_is_ore = False
                     self._recalc_goal = True
                     return

@@ -105,6 +105,7 @@ class SharedBotMixin:
     entity_map: dict
     temp_entity_map: dict
     unreachable_tiles: set
+    _temp_unreachable_until: dict
     goal: Optional[tuple]
     _goal_is_ore: bool
     _goal_is_steal: bool
@@ -132,6 +133,17 @@ class SharedBotMixin:
         elif sym == SYM_HORIZONTAL:
             self.enemy_core_pos = (w - 1 - cx, cy)
         dbg(f"[R{ct.get_current_round()}] enemy_core_pos set via SYMMETRY (sym={sym}): {self.enemy_core_pos}")
+
+    def _is_temp_blocked(self, ct: Controller, xy: tuple) -> bool:
+        """True if xy is in the short-term blacklist (e.g. friendly bot on ore).
+        Lazily expires entries whose round has passed."""
+        exp = self._temp_unreachable_until.get(xy)
+        if exp is None:
+            return False
+        if ct.get_current_round() >= exp:
+            del self._temp_unreachable_until[xy]
+            return False
+        return True
 
     def _check_ti_reserve(self, ct: Controller, cost_ti: int, discount: float = 0.0) -> bool:
         """Return True if spending cost_ti still leaves the defense reserve intact."""
@@ -167,6 +179,8 @@ class SharedBotMixin:
         for (tx, ty), t_code in self.terrain_map.items():
             if t_code == T_ORE_TI:
                 if (tx, ty) in self.unreachable_tiles:
+                    continue
+                if self._is_temp_blocked(ct, (tx, ty)):
                     continue
                 if (tx, ty) in core_adj:
                     continue

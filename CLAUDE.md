@@ -35,14 +35,17 @@ python run_all_maps.py --bot-a bots/downloadedbotv15 --bot-b bots/botv18 -j 4
 
 ## Debugging
 
-Use `print(..., file=sys.stderr)` to log debug output. The engine captures stdout (`ct.print()` goes to the replay), but stderr goes straight to the terminal so you can watch it live during `cambc run`. Remember to `import sys` at the top of the file.
+Use plain `print(...)` to log debug output — stdout is surfaced live in the terminal during `cambc run`, no `import sys` or `file=sys.stderr` needed.
+
+**Do NOT use `ct.print()`** — that call goes into the replay bytestream, not the terminal, and clutters replays.
+
+**Standard log format**: prefix every line with a short role tag, the round number, and the unit's `(x,y)` so logs from ~50 concurrent units can be grepped apart:
 
 ```python
-import sys
-
-def dbg(*args):
-    print(*args, file=sys.stderr)
+print(f"[RA r{ct.get_current_round()} ({px},{py})] message here, key={val}")
 ```
+
+Tag conventions: `RA` random-attack, `HV` harvester, `AT` attacker, `FB` foundry-builder, `CORE` core, `SCT` scout, `DEF` defender, `OD` offensive-defense, `CA` conveyor-attack, `OB` ore-blocker, `OA` outer-attacker, `MG` marker-guard, `HA` harvester-ax. Keep messages terse — one phase/decision per line.
 
 ## Architecture
 
