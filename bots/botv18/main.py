@@ -264,6 +264,10 @@ class Player(
 
         # --- Ax harvester state ---
         self._ax_goal_is_ore = False      # True when goal is an axionite tile
+        # Opportunistic Ti->Ax conversion (only relevant to ROLE_HARVESTER): when
+        # True, _run_harvester delegates to _run_harvester_ax for the current
+        # ax-chain cycle, then flips back to Ti harvesting.
+        self._hv_opp_ax_phase = False
 
         # --- Foundry builder state ---
         self._fb_target_pos = None        # (x, y) conveyor tile carrying raw ax to destroy

@@ -110,6 +110,13 @@ MAX_HARVESTERS_AX = 1           # max axionite harvesters
 HARVESTER_AX_TI_THRESHOLD = 100   # Ti needed before spawning ax harvesters
 HARVESTER_AX_ROUND_THRESHOLD = 600  # min round before spawning ax harvesters
 
+# Opportunistic Ti -> Ax harvester conversion: a Ti harvester that happens to
+# see an axionite ore in its vision while exploring can temporarily switch to
+# harvester_ax behavior to grab it, then switch back to Ti mode once the ax
+# chain completes (or the ax target turns out to be unreachable).
+OPP_AX_ROUND_THRESHOLD = 250      # round above which a Ti harvester may opportunistically convert
+OPP_AX_TI_THRESHOLD = 300         # Ti reserve above which the conversion is allowed
+
 RANDOM_ATTACK_TI_THRESHOLD = 60
 RANDOM_ATTACK_ROUND_THRESHOLD = 51
 RANDOM_ATTACK_COOLDOWN = 200         # minimum rounds between two random attacker spawns

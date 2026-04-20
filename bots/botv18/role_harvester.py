@@ -104,6 +104,7 @@ from constants import (
     ENEMY_OFFSET,
     CONV_INTERMEDIATE_MANHATTAN, INTERMEDIATE_STEP_TILES,
     ROLE_CONVEYOR_ATTACK, ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_AX_CONVEYOR,
+    OPP_AX_ROUND_THRESHOLD, OPP_AX_TI_THRESHOLD,
 )
 from pathfinding import conveyor_astar, _get_core_adjacent_goals
 
@@ -627,6 +628,49 @@ class HarvesterMixin:
     # Main harvester entry point
     # ------------------------------------------------------------------
 
+    def _find_opp_ax_target(self, ct: Controller):
+        """Scan terrain_map for a reachable axionite ore in vision. Returns
+        (x, y) or None. Mirrors the filtering in _calculate_goal_ax but used
+        only to decide whether to opportunistically flip into ax-harvesting."""
+        pos = ct.get_position()
+        # Core-adjacent exclusion zone (matches _calculate_goal_ax).
+        core_adj = set()
+        if self.core_pos is not None:
+            cx, cy = self.core_pos.x, self.core_pos.y
+            for dx in range(-1, 2):
+                core_adj.add((cx + dx, cy - 2))
+                core_adj.add((cx + dx, cy + 2))
+            for dy in range(-1, 2):
+                core_adj.add((cx - 2, cy + dy))
+                core_adj.add((cx + 2, cy + dy))
+
+        best = None
+        best_dist = float('inf')
+        for (tx, ty), t_code in self.terrain_map.items():
+            if t_code != T_ORE_AX:
+                continue
+            if (tx, ty) in self.unreachable_tiles:
+                continue
+            if (tx, ty) in core_adj:
+                continue
+            ent = self.entity_map.get((tx, ty), E_NONE)
+            if ent == E_HARVESTER or ent == E_HARVESTER + ENEMY_OFFSET:
+                continue
+            if ent == E_BRIDGE or ent == E_CONVEYOR:
+                continue
+            if ent in _ENEMY_IMPASSABLE_BUILDINGS:
+                continue
+            if self.temp_entity_map.get((tx, ty), E_NONE) == E_BUILDER_BOT:
+                continue
+            # Only consider tiles currently in vision (dist_sq <= 20 for builder bots).
+            dist = (tx - pos.x) ** 2 + (ty - pos.y) ** 2
+            if dist > 20:
+                continue
+            if dist < best_dist:
+                best_dist = dist
+                best = (tx, ty)
+        return best
+
     def _run_harvester(self, ct: Controller):
         """Harvester state machine:
         1. Explore outward to find titanium ore (A* toward init_dir).
@@ -638,6 +682,56 @@ class HarvesterMixin:
         if not getattr(self, "_hv_entry_logged", False):
             self._hv_entry_logged = True
             print(f"[HV r{_r} ({_pos.x},{_pos.y})] phase=entry first_run role=HARVESTER goal={self.goal} conv_mode={self._conveyor_mode}")
+
+        # --- Opportunistic Ti -> Ax conversion ---
+        # Only evaluate entry when we're not mid-chain or in a build sub-phase.
+        if (not self._hv_opp_ax_phase
+                and not self._conveyor_mode
+                and not self._barrier_phase
+                and not self._hv_restoring):
+            ti, _ax = ct.get_global_resources()
+            if ct.get_current_round() >= OPP_AX_ROUND_THRESHOLD and ti >= OPP_AX_TI_THRESHOLD:
+                ax_target = self._find_opp_ax_target(ct)
+                if ax_target is not None:
+                    print(f"[HV r{_r} ({_pos.x},{_pos.y})] OPP_AX ENTER target={ax_target} ti={ti} round_gate={OPP_AX_ROUND_THRESHOLD} ti_gate={OPP_AX_TI_THRESHOLD}")
+                    self._hv_opp_ax_phase = True
+                    self.goal = ax_target
+                    self._ax_goal_is_ore = True
+                    self._goal_is_ore = False
+                    self._goal_is_steal = False
+                    self._recalc_goal = False
+                    self._astar_saved = None
+                    self._intermediate_goal = None
+                else:
+                    # Only log the "no ax visible" skip occasionally to avoid spam
+                    if _r % 25 == 0:
+                        print(f"[HV r{_r} ({_pos.x},{_pos.y})] OPP_AX skip: no ax in vision ti={ti}")
+            elif _r % 50 == 0 and _r >= 50:
+                print(f"[HV r{_r} ({_pos.x},{_pos.y})] OPP_AX gated: round={_r}/{OPP_AX_ROUND_THRESHOLD} ti={ti}/{OPP_AX_TI_THRESHOLD}")
+
+        if self._hv_opp_ax_phase:
+            was_conv = self._conveyor_mode
+            was_ax_ore = self._ax_goal_is_ore
+            print(f"[HV r{_r} ({_pos.x},{_pos.y})] OPP_AX TICK delegate goal={self.goal} ax_ore={was_ax_ore} conv={was_conv}")
+            self._run_harvester_ax(ct)
+            now_conv = self._conveyor_mode
+            now_ax_ore = self._ax_goal_is_ore
+            # Exit conditions:
+            #   (a) conveyor chain just completed (was True, now False) — success.
+            #   (b) ax harvester is neither chaining nor targeting ore — means
+            #       the ax target was abandoned (unreachable) or fell back to
+            #       exploration. Revert to Ti harvesting.
+            exit_a = was_conv and not now_conv
+            exit_b = (not now_conv) and (not now_ax_ore)
+            if exit_a or exit_b:
+                reason = "chain_complete" if exit_a else "ax_abandoned"
+                print(f"[HV r{_r} ({_pos.x},{_pos.y})] OPP_AX EXIT reason={reason} was_conv={was_conv}->{now_conv} was_ax_ore={was_ax_ore}->{now_ax_ore}")
+                self._hv_opp_ax_phase = False
+                self._recalc_goal = True
+                self._goal_is_ore = False
+            else:
+                print(f"[HV r{_r} ({_pos.x},{_pos.y})] OPP_AX CONTINUE conv={now_conv} ax_ore={now_ax_ore}")
+            return
         # --- Conveyor building mode ---
         if self._conveyor_mode:
             if self._def_phase is not None:
