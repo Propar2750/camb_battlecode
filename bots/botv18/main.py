@@ -44,6 +44,7 @@ from constants import (
     ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK,
     ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_CONVEYOR_ATTACK, ROLE_ATTACK_OUTER,
     ROLE_ORE_BLOCKER, ROLE_AX_CONVEYOR, ROLE_AX_ATTACK, ROLE_CONVEYOR_PATROL,
+    ROLE_RUSH_ATTACKER,
     SYM_ROTATION, SYM_VERTICAL, SYM_HORIZONTAL,
     AXC_EXPLORE_INITIAL_RADIUS,
 )
@@ -70,6 +71,7 @@ from role_ore_blocker import OreBlockerMixin
 from role_ax_conveyor import AxConveyorMixin
 from role_ax_attack import AxAttackMixin
 from role_conveyor_patrol import ConveyorPatrolMixin
+from role_rush_attacker import RushAttackerMixin
 from role_launcher import LauncherMixin
 from role_breach import BreachMixin
 from flow_measure import FlowMeasureMixin
@@ -99,6 +101,7 @@ class Player(
     AxConveyorMixin,
     AxAttackMixin,
     ConveyorPatrolMixin,
+    RushAttackerMixin,
     LauncherMixin,
     BreachMixin,
     FlowMeasureMixin,
@@ -126,6 +129,7 @@ class Player(
         self.num_attack_outer_spawned = 0
         self.num_ax_conveyor_spawned = 0
         self.num_conveyor_patrol_spawned = 0
+        self.num_rush_attackers_spawned = 0
         self._cp_bots_sent_per_line = {}  # (x,y) final-block -> count of patrol bots dispatched
         self.enemy_core_pos = None    # (x, y) shared enemy core position (set by vision or symmetry)
         self._marker_guard_spawned = False
@@ -479,6 +483,7 @@ class Player(
         ROLE_AX_CONVEYOR:       (255, 105, 180),  # pink
         ROLE_AX_ATTACK:         (139, 0, 0),      # dark red
         ROLE_CONVEYOR_PATROL:   (0, 200, 200),    # teal
+        ROLE_RUSH_ATTACKER:     (255, 215, 0),    # gold
     }
 
     def _run_bot(self, ct: Controller):
@@ -542,6 +547,8 @@ class Player(
             self._run_ax_attack(ct)
         elif self.role == ROLE_CONVEYOR_PATROL:
             self._run_conveyor_patrol(ct)
+        elif self.role == ROLE_RUSH_ATTACKER:
+            self._run_rush_attacker(ct)
 
         # Fallback: use self.goal if role didn't set _debug_goal explicitly
         if self._debug_goal is None and self.goal is not None:

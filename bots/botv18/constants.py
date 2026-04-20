@@ -129,6 +129,8 @@ AX_CONVEYOR_TI_THRESHOLD = 350     # Ti needed before spawning an ax conveyor bu
 AX_CONVEYOR_ROUND_THRESHOLD = 350    # no round gate — spawn as soon as Ti threshold is met
 AXC_EXPLORE_INITIAL_RADIUS = 15    # Chebyshev half-width of exploration box around our core; opens to whole map after first chain_back completes
 
+MAX_RUSH_ATTACKERS = 1             # rush attacker — spawned at match start before initial harvesters
+
 MAX_CONVEYOR_PATROL = 3            # conveyor-patrol bots (stub role — feature-flagged off)
 CONVEYOR_PATROL_TI_THRESHOLD = 200 # Ti required before spawning a conveyor patrol
 CONVEYOR_PATROL_ROUND_THRESHOLD = 200  # min round before spawning
@@ -155,7 +157,8 @@ ROLE_ORE_BLOCKER = 14
 ROLE_AX_CONVEYOR = 15
 ROLE_AX_ATTACK = 16
 ROLE_CONVEYOR_PATROL = 17
-VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT, ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD, ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK, ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_CONVEYOR_ATTACK, ROLE_ATTACK_OUTER, ROLE_ORE_BLOCKER, ROLE_AX_CONVEYOR, ROLE_AX_ATTACK, ROLE_CONVEYOR_PATROL)
+ROLE_RUSH_ATTACKER = 18
+VALID_ROLES = (ROLE_HARVESTER, ROLE_ATTACKER, ROLE_DEFENDER, ROLE_SCOUT, ROLE_HARVESTER_AX, ROLE_FOUNDRY_BUILDER, ROLE_MARKER_GUARD, ROLE_OFFENSIVE_DEFENSE, ROLE_RANDOM_ATTACK, ROLE_ATTACK_AMBUSH, ROLE_ATTACK_SUPPORT, ROLE_CONVEYOR_ATTACK, ROLE_ATTACK_OUTER, ROLE_ORE_BLOCKER, ROLE_AX_CONVEYOR, ROLE_AX_ATTACK, ROLE_CONVEYOR_PATROL, ROLE_RUSH_ATTACKER)
 
 # Symmetry types (stored in bits 5-6 of bulletin marker)
 SYM_ROTATION = 1    # 180° rotation: (W-1-x, H-1-y)
@@ -290,7 +293,7 @@ EDGE_BRIDGE = 1    # bridge hop over walls (dist² ≤ 9)
 
 # Costs for conveyor A* — tuned to prefer roads/empty > bridges > reusing conveyors
 CONV_COST_EMPTY = 1
-CONV_COST_UNKNOWN = 2       # slightly penalize unexplored tiles
+CONV_COST_UNKNOWN = 4       # slightly penalize unexplored tiles
 CONV_COST_ROAD = 1
 CONV_COST_ORE_TI = 4         # penalty for routing over titanium ore
 CONV_COST_ORE_AX = 8         # passable but expensive (higher than Ti ore)

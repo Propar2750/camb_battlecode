@@ -92,6 +92,7 @@ from constants import (
     MAX_AX_CONVEYOR, AX_CONVEYOR_TI_THRESHOLD, AX_CONVEYOR_ROUND_THRESHOLD,
     MAX_CONVEYOR_PATROL, CONVEYOR_PATROL_TI_THRESHOLD, CONVEYOR_PATROL_ROUND_THRESHOLD,
     ROLE_CONVEYOR_PATROL,
+    ROLE_RUSH_ATTACKER, MAX_RUSH_ATTACKERS,
     RESERVE_MULTIPLIER, RESERVE_ROUND_THRESHOLD,
     BULLETIN_SYM_SHIFT, BULLETIN_SYM_MASK,
 )
@@ -166,6 +167,12 @@ class CoreMixin:
         ti, _ax = ct.get_global_resources()
         current_round = ct.get_current_round()
         scale = (100 + ct.get_scale_percent()) / 100
+
+        # Rush attacker — spawn first, before any harvesters, to pressure enemy
+        # economy in the opening.
+        if self.num_rush_attackers_spawned < MAX_RUSH_ATTACKERS:
+            self.spawn_queue.append(ROLE_RUSH_ATTACKER)
+            return
 
         # Initial harvesters spawn unconditionally
         if self.num_harvesters_spawned < INITIAL_HARVESTERS:
@@ -582,6 +589,8 @@ class CoreMixin:
                 self.num_ore_blockers_spawned += 1
             elif role == ROLE_AX_CONVEYOR:
                 self.num_ax_conveyor_spawned += 1
+            elif role == ROLE_RUSH_ATTACKER:
+                self.num_rush_attackers_spawned += 1
             elif role == ROLE_CONVEYOR_PATROL:
                 self.num_conveyor_patrol_spawned += 1
                 if chosen_line is not None:
