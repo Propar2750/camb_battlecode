@@ -78,7 +78,7 @@ from constants import (
     _DELTA_TO_DIRECTION, _DIRECTION_TO_DELTA,
     T_UNKNOWN, T_WALL,
     E_NONE, E_CORE, E_CONVEYOR, E_SPLITTER, E_BRIDGE, E_ROAD,
-    E_ARMOURED_CONVEYOR,
+    E_ARMOURED_CONVEYOR, _ENEMY_MARKER,
 )
 from pathfinding import dbg
 
