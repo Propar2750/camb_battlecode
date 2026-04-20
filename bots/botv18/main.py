@@ -362,7 +362,24 @@ class Player(
         self._launcher_core_pos = None  # (x, y) nearest core seen from launcher vision
 
         # --- Rush attacker state ---
-        self._ru_phase = "scouting"         # "scouting" -> "attacking"
+        self._ru_phase = "scouting"         # "scouting" -> "walking_to_enemy_core"
+        self._ru_atk_target_bid = None      # building id currently being attacked
+        self._ru_atk_target_hp = None       # last observed target HP
+        self._ru_atk_self_hp = None         # last observed own HP (detects "Under attack")
+        self._ru_atk_stalled = False        # latched True once "Attack failed" is detected
+        self._ru_bld_target = None          # (tx, ty) tile we're trying to plant a sentinel on
+        self._ru_bld_dir = None             # Direction chosen at latch time, cached
+        self._ru_bld_self_hp = None         # last observed own HP (detects "Under attack")
+        self._ru_bld_stalled = False        # latched True once "Attack failed" is detected
+        self._ru_bld_fail_count = 0         # consecutive can_build_sentinel failures
+        self._ru_goal_history = {}          # {(x,y) -> ("success", None) | ("failed", round)}
+        self._ru_last_goal = None           # (x, y) most recent pick from _ru_pick_best_target
+        self._ru_last_goal_result = None    # "success" | "failed" | None (pending)
+        self._ru_bld_attacking = False      # True while build helper is destroying tile's occupant
+        self._ru_current_goal = None        # (x, y) latched target from picker
+        self._ru_current_tier = None        # "harvester" | "fed" | "staging"
+        self._ru_current_etype = None       # EntityType we're building for this goal
+        self._ru_build_started = False      # has _execute_build_on_tile been called for this goal?
 
         # --- Flow measurement state ---
         self._flow_target = None       # (x,y) conveyor tile to measure

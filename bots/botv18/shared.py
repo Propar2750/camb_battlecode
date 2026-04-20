@@ -73,7 +73,7 @@ from constants import (
     ENEMY_OFFSET,
     GOAL_ARRIVAL_DIST_SQ,
     RESERVE_ROUND_THRESHOLD, RESERVE_MULTIPLIER,
-    _CARDINAL_DELTAS, _ENEMY_TURRETS, _IMPASSABLE_ENTITIES,
+    _CARDINAL_DELTAS, _DELTA_TO_DIRECTION, _ENEMY_TURRETS, _IMPASSABLE_ENTITIES,
     _STATIONARY_IMPASSABLE_ENTITIES,
     _ENEMY_IMPASSABLE_BUILDINGS,
     _ENEMY_PASSABLE, _ENEMY_MARKER,
@@ -814,6 +814,28 @@ class SharedBotMixin:
     # ------------------------------------------------------------------
     # Feed detection
     # ------------------------------------------------------------------
+
+    def _feed_directions(self, tx: int, ty: int) -> set:
+        """Cardinal Directions from (tx,ty) toward any tile that would feed
+        ammo into a turret placed here — friendly/enemy conveyor, splitter,
+        armoured conveyor, bridge pointed at (tx,ty), or an adjacent
+        harvester/foundry. Used to avoid aiming a sentinel back along its
+        own ammo feed."""
+        feeds: set = set()
+        sources = self.conv_reverse.get((tx, ty), ())
+        for (sx, sy) in sources:
+            dx, dy = sx - tx, sy - ty
+            if (dx, dy) in _DELTA_TO_DIRECTION:
+                feeds.add(_DELTA_TO_DIRECTION[(dx, dy)])
+        for (dx, dy) in _CARDINAL_DELTAS:
+            nx, ny = tx + dx, ty + dy
+            ent = self.entity_map.get((nx, ny), E_NONE)
+            base = ent - ENEMY_OFFSET if ent >= ENEMY_OFFSET else ent
+            if base == E_HARVESTER or base == E_FOUNDRY:
+                d = _DELTA_TO_DIRECTION.get((dx, dy))
+                if d is not None:
+                    feeds.add(d)
+        return feeds
 
     def is_feeded(self, x: int, y: int):
         """Return whether tile (x, y) is fed by any resource producer.

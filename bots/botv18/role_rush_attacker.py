@@ -8,7 +8,7 @@ Phases (self._ru_phase):
                   toward predicted enemy core). Unlike the real scout, it does
                   NOT return to the bulletin to report; it just notes the
                   enemy core position and transitions.
-    "attacking" — TODO stub. Real rush-attack behavior will be filled in later.
+    "walking_to_enemy_core" — A* toward enemy core until dist² ≤ ATTACKER_CORE_ARRIVAL_DIST_SQ.
 
 We pre-run `_scout_scan_for_enemy_core` + `_scout_validate_symmetry` *before*
 delegating to `_run_scout` so we catch the "symmetry found" transition before
@@ -18,11 +18,615 @@ the bulletin marker — not our job).
 
 from __future__ import annotations
 
-from cambc import Controller
+from cambc import Controller, Direction, EntityType, Position
+
+from constants import (
+    ATTACKER_CORE_ARRIVAL_DIST_SQ,
+    DIRECTIONS, _CARDINAL_DELTAS, _ENEMY_MARKER,
+    T_WALL, T_EMPTY, T_ORE_TI, T_ORE_AX,
+    E_NONE, E_ROAD, E_MARKER, E_HARVESTER, E_FOUNDRY, E_BUILDER_BOT,
+    E_CONVEYOR, E_SPLITTER, E_ARMOURED_CONVEYOR, E_BRIDGE,
+    E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER, E_CORE, E_BARRIER,
+    ENEMY_OFFSET,
+)
+
+_HARVESTER_CARDINAL_ALLOWED = frozenset((E_NONE, E_ROAD, E_MARKER, _ENEMY_MARKER))
+_RUSH_HARVESTER_SCAN_R2 = 50
+_RUSH_TARGET_CODES = frozenset((E_HARVESTER + ENEMY_OFFSET, E_FOUNDRY + ENEMY_OFFSET))
+
+_CONV_SOURCE_CODES = frozenset((
+    E_CONVEYOR + ENEMY_OFFSET,
+    E_SPLITTER + ENEMY_OFFSET,
+    E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
+    E_BRIDGE + ENEMY_OFFSET,
+))
+_FED_TILE_EXCLUDED_CODES = frozenset((
+    E_CONVEYOR + ENEMY_OFFSET,
+    E_SPLITTER + ENEMY_OFFSET,
+    E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
+    E_BRIDGE + ENEMY_OFFSET,
+    E_FOUNDRY + ENEMY_OFFSET,
+    E_GUNNER + ENEMY_OFFSET,
+    E_SENTINEL + ENEMY_OFFSET,
+    E_BREACH + ENEMY_OFFSET,
+    E_LAUNCHER + ENEMY_OFFSET,
+))
+_RUSH_CONV_SCAN_R2 = 50
+
+_STAGING_ALLOWED_ENTITIES = frozenset((
+    E_NONE,
+    E_ROAD, E_ROAD + ENEMY_OFFSET,
+    E_CONVEYOR, E_CONVEYOR + ENEMY_OFFSET,
+    E_SPLITTER, E_SPLITTER + ENEMY_OFFSET,
+    E_ARMOURED_CONVEYOR, E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
+    E_BRIDGE, E_BRIDGE + ENEMY_OFFSET,
+))
+_STAGING_ALLOWED_TERRAIN = frozenset((T_EMPTY, T_ORE_TI, T_ORE_AX))
+_STAGING_BOT_SCAN_R2 = 13
+_STAGING_CLOSE_BOT_DIST_SQ = 9
+_STAGING_TAG_ORDER = {"none": 0, "far": 1, "close": 2}
+
+_RU_FAIL_FORGET_ROUNDS = 100
+
+_RU_FRIENDLY_BLOCK_CODES = frozenset((
+    E_CORE, E_BUILDER_BOT, E_HARVESTER, E_FOUNDRY, E_BARRIER,
+    E_GUNNER, E_SENTINEL, E_BREACH, E_LAUNCHER, E_MARKER,
+))
+
+_RU_ENEMY_TURRETS = frozenset((
+    E_GUNNER + ENEMY_OFFSET,
+    E_SENTINEL + ENEMY_OFFSET,
+    E_BREACH + ENEMY_OFFSET,
+    E_LAUNCHER + ENEMY_OFFSET,
+))
+_RU_ENEMY_SUPPLY = frozenset((
+    E_CONVEYOR + ENEMY_OFFSET,
+    E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
+    E_SPLITTER + ENEMY_OFFSET,
+    E_BRIDGE + ENEMY_OFFSET,
+))
 
 
 class RushAttackerMixin:
     """Rush attacker role — scout-first, then attack (attack phase TODO)."""
+
+    def _find_nearby_attackable_harvesters(self, ct: Controller):
+        """Return a distance-sorted (bot→cardinal) list of (cx, cy) empty
+        cardinal tiles next to enemy harvesters/foundries within r² ≤ 50.
+
+        A cardinal is *blocked* if off-map, a wall, holds any friendly/enemy
+        entity other than road/marker, or has a builder bot on it. Unknown
+        tiles (not yet observed) are treated as unblocked. For each harvester
+        we pick the cardinal closest to the bot; cardinals are deduped across
+        harvesters.
+        """
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        map_w = ct.get_map_width()
+        map_h = ct.get_map_height()
+        terrain_map = self.terrain_map
+        entity_map = self.entity_map
+        temp_entity_map = self.temp_entity_map
+
+        results = []
+        seen = set()
+        for (hx, hy), code in entity_map.items():
+            if code not in _RUSH_TARGET_CODES:
+                continue
+            d_h = (hx - px) * (hx - px) + (hy - py) * (hy - py)
+            if d_h > _RUSH_HARVESTER_SCAN_R2:
+                continue
+            best_card = None
+            best_d = None
+            for ddx, ddy in _CARDINAL_DELTAS:
+                nx, ny = hx + ddx, hy + ddy
+                if nx < 0 or nx >= map_w or ny < 0 or ny >= map_h:
+                    continue
+                if (nx, ny) in terrain_map:
+                    if terrain_map[(nx, ny)] == T_WALL:
+                        continue
+                    if entity_map.get((nx, ny), E_NONE) not in _HARVESTER_CARDINAL_ALLOWED:
+                        continue
+                    if temp_entity_map.get((nx, ny), E_NONE) == E_BUILDER_BOT:
+                        continue
+                d_c = (nx - px) * (nx - px) + (ny - py) * (ny - py)
+                if best_d is None or d_c < best_d:
+                    best_d = d_c
+                    best_card = (nx, ny)
+            if best_card is None or best_card in seen:
+                continue
+            seen.add(best_card)
+            results.append((best_d, best_card[0], best_card[1]))
+        results.sort()
+        return [(x, y) for _d, x, y in results]
+
+    def _find_conveyor_fed_targets(self, ct: Controller):
+        """Return a distance-sorted list of (x, y) tiles fed by an enemy
+        conveyor family (conveyor/splitter/armoured/bridge) where the fed
+        tile is NOT an enemy turret, conveyor-family member, or foundry.
+
+        Uses self.conv_forward (maintained in local_map.py) so both friendly
+        and enemy conveyor outputs are already resolved — no Controller calls.
+
+        Source must be enemy and within r² ≤ 50 of the bot. Fed tiles inside
+        the enemy core's 3×3 footprint are excluded (chain already complete,
+        impassable to us).
+        """
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        entity_map = self.entity_map
+        conv_forward = self.conv_forward
+
+        ec = self.enemy_core_pos
+        if ec is not None:
+            ecx, ecy = ec
+            core_xmin, core_xmax = ecx - 1, ecx + 1
+            core_ymin, core_ymax = ecy - 1, ecy + 1
+
+        results = []
+        seen = set()
+        for (sx, sy), (fx, fy) in conv_forward.items():
+            code = entity_map.get((sx, sy), E_NONE)
+            if code not in _CONV_SOURCE_CODES:
+                continue
+            d_src = (sx - px) * (sx - px) + (sy - py) * (sy - py)
+            if d_src > _RUSH_CONV_SCAN_R2:
+                continue
+            if (fx, fy) in seen:
+                continue
+            if ec is not None and core_xmin <= fx <= core_xmax and core_ymin <= fy <= core_ymax:
+                continue
+            fed_code = entity_map.get((fx, fy), E_NONE)
+            if fed_code in _FED_TILE_EXCLUDED_CODES:
+                continue
+            seen.add((fx, fy))
+            d_fed = (fx - px) * (fx - px) + (fy - py) * (fy - py)
+            results.append((d_fed, fx, fy))
+        results.sort()
+        return [(x, y) for _d, x, y in results]
+
+    def _find_empty_core_staging_tiles(self, ct: Controller):
+        """Return a list of (coord, proximity_tag, building_type, dist_from_bot)
+        for empty passable tiles within dist² ≤ 13 of the bot.
+
+        A tile qualifies if its terrain is non-wall (T_EMPTY / T_ORE_TI /
+        T_ORE_AX) and its entity_map code is E_NONE, E_ROAD (either team), or
+        a conveyor-family entity (either team). Tiles currently occupied by
+        any builder bot (in temp_entity_map) are excluded.
+
+        proximity_tag is "close" if any visible enemy builder bot is within
+        dist² ≤ 9 of the tile, "far" if visible enemy bots exist but none are
+        within 9, and "none" if no enemy bots are visible. Sorted so "none"
+        then "far" then "close" appear in that order.
+        """
+        pos = ct.get_position()
+        px, py = pos.x, pos.y
+        terrain_map = self.terrain_map
+        entity_map = self.entity_map
+        temp_entity_map = self.temp_entity_map
+
+        enemy_bot_code = E_BUILDER_BOT + ENEMY_OFFSET
+        enemy_bots = [(bx, by) for (bx, by), c in temp_entity_map.items()
+                      if c == enemy_bot_code]
+
+        r_bot = _STAGING_BOT_SCAN_R2
+        close_r = _STAGING_CLOSE_BOT_DIST_SQ
+        span = 3  # dx²+dy² ≤ 13 → |dx|,|dy| ≤ 3
+        results = []
+        for dx in range(-span, span + 1):
+            for dy in range(-span, span + 1):
+                d_bot = dx * dx + dy * dy
+                if d_bot == 0 or d_bot > r_bot:
+                    continue
+                tx, ty = px + dx, py + dy
+                if (tx, ty) not in terrain_map:
+                    continue
+                if terrain_map[(tx, ty)] not in _STAGING_ALLOWED_TERRAIN:
+                    continue
+                ent = entity_map.get((tx, ty), E_NONE)
+                if ent not in _STAGING_ALLOWED_ENTITIES:
+                    continue
+                if (tx, ty) in temp_entity_map:
+                    continue
+                if not enemy_bots:
+                    tag = "none"
+                else:
+                    tag = "far"
+                    for (bx, by) in enemy_bots:
+                        if (tx - bx) * (tx - bx) + (ty - by) * (ty - by) <= close_r:
+                            tag = "close"
+                            break
+                results.append(((tx, ty), tag, ent, d_bot))
+
+        results.sort(key=lambda r: _STAGING_TAG_ORDER[r[1]])
+        return results
+
+    def _ru_pick_sentinel_dir(self, ct: Controller, sx: int, sy: int) -> Direction:
+        """Pick a sentinel facing direction for placement at (sx, sy).
+
+        Combines the random-attack scoring heuristic (exclude adjacent-harvester
+        direction, score each direction by enemy content in the sentinel's
+        attack fan as (turrets, supply, roads, bots) lexicographic, tiebreak by
+        core bearing) with a feed-direction exclusion so the sentinel never
+        aims back along its own ammo feed.
+        """
+        sentinel_pos = Position(sx, sy)
+        feed_dirs = self._feed_directions(sx, sy)
+
+        exclude_dir = None
+        harv_count = 0
+        harv_dir = None
+        enemy_harv = E_HARVESTER + ENEMY_OFFSET
+        for dx, dy in _CARDINAL_DELTAS:
+            ec = self.entity_map.get((sx + dx, sy + dy), E_NONE)
+            if ec == E_HARVESTER or ec == enemy_harv:
+                harv_count += 1
+                harv_dir = sentinel_pos.direction_to(Position(sx + dx, sy + dy))
+        if harv_count == 1:
+            exclude_dir = harv_dir
+
+        best_dir = None
+        best_score = (-1, -1, -1, -1)
+        candidates = []
+        enemy_bot = E_BUILDER_BOT + ENEMY_OFFSET
+        enemy_road = E_ROAD + ENEMY_OFFSET
+        for d in DIRECTIONS:
+            if d == Direction.CENTRE or d == exclude_dir or d in feed_dirs:
+                continue
+            tiles = ct.get_attackable_tiles_from(sentinel_pos, d, EntityType.SENTINEL)
+            turrets = supply = roads = bots = 0
+            for t in tiles:
+                ec = self.entity_map.get((t.x, t.y), E_NONE)
+                if ec in _RU_ENEMY_TURRETS:
+                    turrets += 1
+                elif ec in _RU_ENEMY_SUPPLY:
+                    supply += 1
+                elif ec == enemy_road:
+                    roads += 1
+                elif ec == enemy_bot:
+                    bots += 1
+            score = (turrets, supply, roads, bots)
+            if score > best_score:
+                best_score = score
+                best_dir = d
+                candidates = [d]
+            elif score == best_score:
+                candidates.append(d)
+
+        if len(candidates) > 1 and self.enemy_core_pos is not None:
+            ecx, ecy = self.enemy_core_pos
+            core_dir = sentinel_pos.direction_to(Position(ecx, ecy))
+            if (core_dir != Direction.CENTRE
+                    and core_dir not in feed_dirs
+                    and core_dir in candidates):
+                best_dir = core_dir
+
+        if best_dir is not None:
+            return best_dir
+        for d in DIRECTIONS:
+            if d == Direction.CENTRE or d in feed_dirs:
+                continue
+            return d
+        return Direction.NORTH
+
+    def _reset_attack_target(self) -> None:
+        """Clear per-target attack state. Call before beginning a fresh
+        attack cycle (moved to a new target, giving up after a failure,
+        etc.) so _execute_attack_on_tile starts from a clean slate."""
+        self._ru_atk_target_bid = None
+        self._ru_atk_target_hp = None
+        self._ru_atk_self_hp = None
+        self._ru_atk_stalled = False
+
+    def _execute_attack_on_tile(self, ct: Controller, *, reset: bool = False) -> str:
+        """Fire on the tile the bot is standing on and track progress across
+        rounds. Returns one of:
+            "Attack successful" — target destroyed.
+            "Attack failed"     — fired but target HP did not drop, or no
+                                  target on the tile to begin with.
+            "Attack in progress" — fight ongoing (fired or couldn't fire yet).
+            "Under attack"      — our own HP has dropped since last call.
+
+        Pass reset=True on the first call for a new target (or after the bot
+        moved) to re-initialise HP tracking.
+        """
+        pos = ct.get_position()
+        my_hp = ct.get_hp()
+
+        if reset:
+            self._reset_attack_target()
+
+        # Under-attack check first — caller may want to disengage regardless
+        # of target state.
+        if self._ru_atk_self_hp is not None and my_hp < self._ru_atk_self_hp:
+            self._ru_atk_self_hp = my_hp
+            return "Under attack"
+        self._ru_atk_self_hp = my_hp
+
+        bid = ct.get_tile_building_id(pos)
+        if bid is None:
+            if self._ru_atk_target_bid is not None:
+                # Previously latched target is gone — destroyed.
+                self._ru_atk_target_bid = None
+                self._ru_atk_target_hp = None
+                self._ru_atk_stalled = False
+                return "Attack successful"
+            return "Attack failed"
+
+        if self._ru_atk_target_bid is None:
+            # First visit to a target.
+            self._ru_atk_target_bid = bid
+            self._ru_atk_target_hp = ct.get_hp(bid)
+        elif bid != self._ru_atk_target_bid:
+            # Old target died and tile already holds a different building.
+            self._ru_atk_target_bid = None
+            self._ru_atk_target_hp = None
+            self._ru_atk_stalled = False
+            return "Attack successful"
+
+        if self._ru_atk_stalled:
+            return "Attack failed"
+
+        fired = False
+        if ct.can_fire(pos):
+            ct.fire(pos)
+            fired = True
+
+        new_hp = ct.get_hp(bid)
+        if new_hp is None or new_hp <= 0:
+            self._ru_atk_target_bid = None
+            self._ru_atk_target_hp = None
+            self._ru_atk_stalled = False
+            return "Attack successful"
+        if fired and self._ru_atk_target_hp is not None and new_hp >= self._ru_atk_target_hp:
+            self._ru_atk_stalled = True
+            return "Attack failed"
+        self._ru_atk_target_hp = new_hp
+        return "Attack in progress"
+
+    def _reset_build_target(self) -> None:
+        """Clear per-target build state. Call before starting a fresh build
+        attempt (new target tile, or after abandoning)."""
+        self._ru_bld_target = None
+        self._ru_bld_dir = None
+        self._ru_bld_self_hp = None
+        self._ru_bld_stalled = False
+        self._ru_bld_fail_count = 0
+        self._ru_bld_attacking = False
+
+    def _execute_build_on_tile(self, ct: Controller, etype: EntityType,
+                               *, reset: bool = False) -> str:
+        """Build an entity of type `etype` on the tile the bot is standing on
+        at first call, and track progress across rounds. Returns one of:
+            "Attack successful" — friendly entity of `etype` occupies target.
+            "Attack failed"     — cannot build (stalled, blocked, or etype
+                                  unsupported).
+            "Attack in progress" — stepping off, waiting for cooldown/Ti, or
+                                  build command just issued this round.
+            "Under attack"      — our own HP dropped since last call.
+
+        Supported `etype`: EntityType.SENTINEL, EntityType.LAUNCHER,
+        EntityType.GUNNER. Pass reset=True on the first call for a new target
+        (or when switching etype on the same tile) to re-initialise tracking.
+
+        If the target tile is occupied by an enemy walkable structure, this
+        helper delegates to _execute_attack_on_tile to destroy it first, then
+        proceeds to the step-off/build sequence. Because attack state is
+        shared with _execute_attack_on_tile (_ru_atk_*), callers must not
+        interleave their own _execute_attack_on_tile calls on a different
+        target while a build is live.
+        """
+        if etype == EntityType.SENTINEL:
+            cost_fn = ct.get_sentinel_cost
+            def can_build(p): return ct.can_build_sentinel(p, self._ru_bld_dir)
+            def do_build(p): return ct.build_sentinel(p, self._ru_bld_dir)
+            success_code = E_SENTINEL
+            needs_dir = True
+        elif etype == EntityType.LAUNCHER:
+            cost_fn = ct.get_launcher_cost
+            def can_build(p): return ct.can_build_launcher(p)
+            def do_build(p): return ct.build_launcher(p)
+            success_code = E_LAUNCHER
+            needs_dir = False
+        elif etype == EntityType.GUNNER:
+            cost_fn = ct.get_gunner_cost
+            def can_build(p): return ct.can_build_gunner(p, self._ru_bld_dir)
+            def do_build(p): return ct.build_gunner(p, self._ru_bld_dir)
+            success_code = E_GUNNER
+            needs_dir = True
+        else:
+            self._ru_bld_stalled = True
+            return "Attack failed"
+
+        pos = ct.get_position()
+        my_hp = ct.get_hp()
+
+        if reset:
+            self._reset_build_target()
+
+        if self._ru_bld_self_hp is not None and my_hp < self._ru_bld_self_hp:
+            self._ru_bld_self_hp = my_hp
+            return "Under attack"
+        self._ru_bld_self_hp = my_hp
+
+        if self._ru_bld_target is None:
+            self._ru_bld_target = (pos.x, pos.y)
+            if needs_dir:
+                self._ru_bld_dir = self._ru_pick_sentinel_dir(ct, pos.x, pos.y)
+        tx, ty = self._ru_bld_target
+
+        ent = self.entity_map.get((tx, ty), E_NONE)
+        if ent == success_code:
+            self._reset_build_target()
+            return "Attack successful"
+
+        if self._ru_bld_stalled:
+            return "Attack failed"
+
+        pos_on_target = (pos.x == tx and pos.y == ty)
+
+        # Attack-first: if we're standing on the target and it holds an enemy
+        # structure, destroy it before trying to step off and build.
+        if pos_on_target and ent >= ENEMY_OFFSET and ct.get_tile_building_id(pos) is not None:
+            atk = self._execute_attack_on_tile(ct, reset=not self._ru_bld_attacking)
+            self._ru_bld_attacking = True
+            if atk == "Attack successful":
+                self._ru_bld_attacking = False
+                return "Attack in progress"
+            if atk == "Attack failed":
+                self._ru_bld_stalled = True
+                return "Attack failed"
+            if atk == "Under attack":
+                return "Under attack"
+            return "Attack in progress"
+
+        # Friendly / other non-walkable occupant — can't build here.
+        if ent not in _STAGING_ALLOWED_ENTITIES:
+            self._ru_bld_stalled = True
+            return "Attack failed"
+
+        ti_cost, _ = cost_fn()
+        if ct.get_action_cooldown() != 0 or not self._check_ti_reserve(ct, ti_cost, discount=0.5):
+            return "Attack in progress"
+
+        target_pos = Position(tx, ty)
+        if pos.x == tx and pos.y == ty:
+            for d in DIRECTIONS:
+                if d == Direction.CENTRE:
+                    continue
+                if ct.can_move(d):
+                    ct.move(d)
+                    if can_build(target_pos):
+                        do_build(target_pos)
+                    return "Attack in progress"
+            self._ru_bld_fail_count += 1
+            if self._ru_bld_fail_count >= 2:
+                self._ru_bld_stalled = True
+                return "Attack failed"
+            return "Attack in progress"
+
+        if can_build(target_pos):
+            do_build(target_pos)
+            self._ru_bld_fail_count = 0
+            return "Attack in progress"
+
+        self._ru_bld_fail_count += 1
+        if self._ru_bld_fail_count >= 2:
+            self._ru_bld_stalled = True
+            return "Attack failed"
+        return "Attack in progress"
+
+    def _ru_is_blacklisted(self, xy, cur_round: int) -> bool:
+        """Return True if (x, y) should be skipped as a target. Reasons:
+        - Tile holds a friendly non-walkable building (we'd attack ourselves).
+        - Tile is in goal history with a live success / unexpired failure.
+        Failed entries past _RU_FAIL_FORGET_ROUNDS are forgotten so we can
+        retry them."""
+        ent = self.entity_map.get(xy, E_NONE)
+        if ent in _RU_FRIENDLY_BLOCK_CODES:
+            return True
+        entry = self._ru_goal_history.get(xy)
+        if entry is None:
+            return False
+        result, rnd = entry
+        if result == "success":
+            return True
+        if result == "failed" and rnd is not None and cur_round - rnd > _RU_FAIL_FORGET_ROUNDS:
+            del self._ru_goal_history[xy]
+            return False
+        return True
+
+    def _ru_pick_best_target(self, ct: Controller):
+        """Run all three scans, filter out targets in self._ru_goal_history
+        (with failed entries expiring after _RU_FAIL_FORGET_ROUNDS rounds),
+        and return (x, y, tier) for the highest-priority candidate.
+        Priority: harvester > fed > staging. Returns (None, None, None) if
+        nothing qualifies.
+
+        If self._ru_last_goal_result == "failed", candidates are re-sorted
+        to prefer the one farthest from self._ru_last_goal.
+        """
+        cur_round = ct.get_current_round()
+        harv = [xy for xy in self._find_nearby_attackable_harvesters(ct)
+                if not self._ru_is_blacklisted(xy, cur_round)]
+        fed = [xy for xy in self._find_conveyor_fed_targets(ct)
+               if not self._ru_is_blacklisted(xy, cur_round)]
+        stage = [row for row in self._find_empty_core_staging_tiles(ct)
+                 if not self._ru_is_blacklisted(row[0], cur_round)]
+
+        reroute = (self._ru_last_goal_result == "failed"
+                   and self._ru_last_goal is not None)
+        if reroute:
+            lx, ly = self._ru_last_goal
+
+            def d2(xy):
+                x, y = xy
+                return (x - lx) * (x - lx) + (y - ly) * (y - ly)
+            harv.sort(key=d2, reverse=True)
+            fed.sort(key=d2, reverse=True)
+            stage.sort(key=lambda r: (_STAGING_TAG_ORDER[r[1]], -d2(r[0])))
+
+        if harv:
+            x, y = harv[0]
+            return x, y, "harvester"
+        if fed:
+            x, y = fed[0]
+            return x, y, "fed"
+        if stage:
+            (x, y), _tag, _ent, _d = stage[0]
+            return x, y, "staging"
+        return None, None, None
+
+    def _ru_mark_goal_result(self, ct: Controller, x: int, y: int, result: str) -> None:
+        """Record the outcome of a target pick. result ∈ {"success", "failed"}.
+        Failed entries store the round so they can expire later."""
+        if result == "success":
+            self._ru_goal_history[(x, y)] = ("success", None)
+        else:
+            self._ru_goal_history[(x, y)] = ("failed", ct.get_current_round())
+        self._ru_last_goal = (x, y)
+        self._ru_last_goal_result = result
+
+    def _ru_etype_for(self, tier: str, gx: int, gy: int) -> EntityType:
+        """Map (tier, goal-tile content) to the build entity type.
+        harvester / fed -> SENTINEL.
+        staging empty/ore/road -> LAUNCHER, staging conveyor-family -> GUNNER.
+        """
+        if tier == "harvester" or tier == "fed":
+            return EntityType.SENTINEL
+        ent = self.entity_map.get((gx, gy), E_NONE)
+        if ent in (E_CONVEYOR, E_CONVEYOR + ENEMY_OFFSET,
+                   E_SPLITTER, E_SPLITTER + ENEMY_OFFSET,
+                   E_ARMOURED_CONVEYOR, E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
+                   E_BRIDGE, E_BRIDGE + ENEMY_OFFSET):
+            return EntityType.GUNNER
+        return EntityType.LAUNCHER
+
+    def _ru_clear_current_goal(self) -> None:
+        """Drop the currently-latched goal and reset per-target build/attack state
+        so the next tick starts clean."""
+        self._ru_current_goal = None
+        self._ru_current_tier = None
+        self._ru_current_etype = None
+        self._ru_build_started = False
+        self._reset_build_target()
+        self._reset_attack_target()
+
+    def _ru_explore_no_target(self, ct: Controller) -> None:
+        """STUB — invoked when _ru_pick_best_target returns (None, None, None).
+        Intentionally not implemented; fill in later."""
+        r = ct.get_current_round()
+        pos = ct.get_position()
+        if not getattr(self, "_ru_explore_logged", False):
+            print(f"[RU r{r} ({pos.x},{pos.y})] explore_no_target STUB (no target found)")
+            self._ru_explore_logged = True
+
+    def _ru_under_attack_response(self, ct: Controller) -> None:
+        """STUB — invoked after build helper returns "Under attack". Intentionally
+        not implemented; fill in later."""
+        r = ct.get_current_round()
+        pos = ct.get_position()
+        print(f"[RU r{r} ({pos.x},{pos.y})] under_attack_response STUB")
 
     def _run_rush_attacker(self, ct: Controller):
         pos = ct.get_position()
@@ -46,7 +650,7 @@ class RushAttackerMixin:
                 self._scout_validate_symmetry(ct)
 
             if self._scout_found_symmetry is not None:
-                self._ru_phase = "attacking"
+                self._ru_phase = "walking_to_enemy_core"
                 self.known_symmetry = self._scout_found_symmetry
                 self._ensure_enemy_core(ct)
                 ecx, ecy = self.enemy_core_pos if self.enemy_core_pos is not None else (None, None)
@@ -60,7 +664,69 @@ class RushAttackerMixin:
             self._run_scout(ct)
             return
 
+        if self._ru_phase == "walking_to_enemy_core":
+            # Travel toward enemy core using A* (target_is_e_core=True makes the
+            # harness pick a staging tile in dist²∈(2,25] around enemy_core_pos).
+            # Stop once within ATTACKER_CORE_ARRIVAL_DIST_SQ (16).
+            if self.enemy_core_pos is None:
+                print(f"[RU r{r} ({px},{py})] phase=walking_to_enemy_core no_enemy_core")
+                return
+            ecx, ecy = self.enemy_core_pos
+            dist_sq = (px - ecx) ** 2 + (py - ecy) ** 2
+            if dist_sq <= ATTACKER_CORE_ARRIVAL_DIST_SQ:
+                print(f"[RU r{r} ({px},{py})] phase=walking_to_enemy_core->attacking "
+                      f"enemy_core=({ecx},{ecy}) dist²={dist_sq}")
+                self._ru_phase = "attacking"
+                # fall through to attacking phase this same round
+            else:
+                print(f"[RU r{r} ({px},{py})] phase=walking_to_enemy_core travel "
+                      f"enemy_core=({ecx},{ecy}) dist²={dist_sq}")
+                self._debug_goal = (ecx, ecy)
+                self.walk_toward(ct, ecx, ecy, target_is_e_core=True)
+                return
+
         if self._ru_phase == "attacking":
-            # TODO: real rush-attack behavior.
-            print(f"[RU r{r} ({px},{py})] phase=attacking (stub)")
+            if self._ru_current_goal is None:
+                gx, gy, tier = self._ru_pick_best_target(ct)
+                if gx is None:
+                    self._ru_explore_no_target(ct)
+                    return
+                self._ru_current_goal = (gx, gy)
+                self._ru_current_tier = tier
+                self._ru_current_etype = self._ru_etype_for(tier, gx, gy)
+                self._ru_build_started = False
+                print(f"[RU r{r} ({px},{py})] new goal=({gx},{gy}) tier={tier} "
+                      f"etype={self._ru_current_etype}")
+
+            gx, gy = self._ru_current_goal
+
+            if (px, py) != (gx, gy):
+                print(f"[RU r{r} ({px},{py})] phase=attacking walk goal=({gx},{gy}) "
+                      f"tier={self._ru_current_tier}")
+                self._debug_goal = (gx, gy)
+                self.walk_toward(ct, gx, gy, strict_goal=True, reserve_discount=0.5)
+                return
+
+            result = self._execute_build_on_tile(
+                ct, self._ru_current_etype, reset=not self._ru_build_started)
+            self._ru_build_started = True
+            print(f"[RU r{r} ({px},{py})] phase=attacking build goal=({gx},{gy}) "
+                  f"tier={self._ru_current_tier} etype={self._ru_current_etype} "
+                  f"result={result}")
+
+            if result == "Attack in progress":
+                return
+            if result == "Attack successful":
+                self._ru_mark_goal_result(ct, gx, gy, "success")
+                self._ru_clear_current_goal()
+                return
+            if result == "Attack failed":
+                self._ru_mark_goal_result(ct, gx, gy, "failed")
+                self._ru_clear_current_goal()
+                return
+            if result == "Under attack":
+                self._ru_mark_goal_result(ct, gx, gy, "failed")
+                self._ru_clear_current_goal()
+                self._ru_under_attack_response(ct)
+                return
             return

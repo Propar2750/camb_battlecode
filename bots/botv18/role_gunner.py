@@ -35,7 +35,7 @@ Interactions:
 
 from cambc import Controller, Direction, EntityType, Position
 
-from constants import _DIRECTION_TO_DELTA
+from constants import _DIRECTION_TO_DELTA, _CARDINAL_DELTAS
 
 _ENEMY_TURRET_ETYPES = frozenset((
     EntityType.GUNNER, EntityType.SENTINEL, EntityType.BREACH,
@@ -106,6 +106,47 @@ class GunnerMixin:
                     queue.append(src)
         return upstream
 
+    def _gunner_find_feed_directions(self, ct: Controller):
+        """Return set of Directions from gunner toward adjacent friendly conveyors/bridges
+        whose output points at this gunner's tile (i.e. directions we are fed from)."""
+        my_team = ct.get_team()
+        pos = ct.get_position()
+        sx, sy = pos.x, pos.y
+        feed_dirs = set()
+        cardinal_neighbors = {(sx + dx, sy + dy) for dx, dy in _CARDINAL_DELTAS}
+        for bid in ct.get_nearby_buildings():
+            if ct.get_team(bid) != my_team:
+                continue
+            etype = ct.get_entity_type(bid)
+            bpos = ct.get_position(bid)
+            out = None
+            if etype in _ALL_CONV_ETYPES:
+                try:
+                    d = ct.get_direction(bid)
+                    delta = _DIRECTION_TO_DELTA.get(d)
+                    if delta is not None:
+                        out = (bpos.x + delta[0], bpos.y + delta[1])
+                except Exception:
+                    pass
+            elif etype == EntityType.BRIDGE:
+                try:
+                    target = ct.get_bridge_target(bid)
+                    if target is not None:
+                        out = (target.x, target.y)
+                except Exception:
+                    pass
+            elif etype is EntityType.HARVESTER or etype is EntityType.FOUNDRY:
+                # Adjacent harvester/foundry directly feeds this tile
+                # (mirrors is_feeded() semantics in shared.py).
+                if (bpos.x, bpos.y) in cardinal_neighbors:
+                    out = (sx, sy)
+            if out == (sx, sy):
+                try:
+                    feed_dirs.add(pos.direction_to(bpos))
+                except Exception:
+                    pass
+        return feed_dirs
+
     def _run_gunner(self, ct: Controller):
         """Gunner: scan for enemies, fire at highest-priority target.
         Locks onto a target by entity ID and keeps firing until it's gone.
@@ -130,6 +171,10 @@ class GunnerMixin:
 
         # Compute upstream feeding tiles (friendly conveyors we must not shoot)
         upstream_tiles = self._gunner_find_upstream_tiles(ct)
+        # Compute feed directions — if exactly one feeder direction, gunner
+        # must not face that direction (would point gun at its ammo source).
+        feed_dirs = self._gunner_find_feed_directions(ct)
+        forbidden_dir = next(iter(feed_dirs)) if len(feed_dirs) == 1 else None
 
         # Scan enemy units: find closest enemy bot (skip friendly-bot tiles)
         best_bot = None
@@ -246,6 +291,8 @@ class GunnerMixin:
 
         for epos in candidates:
             for d in all_dirs:
+                if d == forbidden_dir:
+                    continue
                 if ct.can_fire_from(pos, d, EntityType.GUNNER, epos):
                     if ct.can_rotate(d):
                         print(f"[GUN r{r} ({px},{py})] phase=rotate dir={d} target=({epos.x},{epos.y})")

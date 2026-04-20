@@ -197,28 +197,6 @@ class ConveyorAttackMixin:
             return EntityType.SENTINEL
         return EntityType.BREACH
 
-    def _ca_feed_directions(self, tx: int, ty: int) -> set:
-        """Cardinal Directions from (tx,ty) toward any tile that would feed
-        ammo into a turret placed here — friendly/enemy conveyor, splitter,
-        armoured conveyor, bridge pointed at (tx,ty), or an adjacent
-        harvester/foundry. Used to avoid aiming a sentinel back along its
-        own ammo feed."""
-        feeds: set = set()
-        sources = self.conv_reverse.get((tx, ty), ())
-        for (sx, sy) in sources:
-            dx, dy = sx - tx, sy - ty
-            if (dx, dy) in _DELTA_TO_DIRECTION:
-                feeds.add(_DELTA_TO_DIRECTION[(dx, dy)])
-        for (dx, dy) in _CARDINAL_DELTAS:
-            nx, ny = tx + dx, ty + dy
-            ent = self.entity_map.get((nx, ny), E_NONE)
-            base = ent - ENEMY_OFFSET if ent >= ENEMY_OFFSET else ent
-            if base == E_HARVESTER or base == E_FOUNDRY:
-                d = _DELTA_TO_DIRECTION.get((dx, dy))
-                if d is not None:
-                    feeds.add(d)
-        return feeds
-
     def _ca_pick_sentinel_dir(self, ct: Controller,
                               tx: int | None = None,
                               ty: int | None = None) -> Direction:
@@ -239,7 +217,7 @@ class ConveyorAttackMixin:
         if ty is None:
             ty = pos.y
         src = Position(tx, ty)
-        feed_dirs = self._ca_feed_directions(tx, ty)
+        feed_dirs = self._feed_directions(tx, ty)
 
         bots, turrets, convs, _barriers = self._ca_scan_visible_enemies(ct)
         core_group: list[tuple[int, int]] = []

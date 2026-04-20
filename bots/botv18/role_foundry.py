@@ -78,8 +78,7 @@ from constants import (
     _DELTA_TO_DIRECTION, _DIRECTION_TO_DELTA,
     T_UNKNOWN, T_WALL,
     E_NONE, E_CORE, E_CONVEYOR, E_SPLITTER, E_BRIDGE, E_ROAD,
-    E_ARMOURED_CONVEYOR, ENEMY_OFFSET,
-    _ENEMY_PASSABLE, _ENEMY_MARKER,
+    E_ARMOURED_CONVEYOR,
 )
 from pathfinding import dbg
 
@@ -384,94 +383,41 @@ class FoundryBuilderMixin:
 
         tx, ty = self._fb_target_pos
         target_pos = Position(tx, ty)
-        dx, dy = tx - pos.x, ty - pos.y
-        dist_sq = dx * dx + dy * dy
-        ent = self.entity_map.get((tx, ty), E_NONE)
 
-        # --- On target tile (dist² == 0) ---
-        if dist_sq == 0:
-            # Enemy building on tile we're standing on → fire at it
-            if ent >= ENEMY_OFFSET and ent != _ENEMY_MARKER:
-                if ct.can_fire(target_pos):
-                    ct.fire(target_pos)
-                return
-            # Friendly building → destroy it
-            if E_NONE < ent < ENEMY_OFFSET:
-                if ct.can_destroy(target_pos):
-                    ct.destroy(target_pos)
-                else:
-                    return
-            # Clear → check funds, step off + build same turn
-            splitter_dir = self._fb_target_dir
-            if splitter_dir is None:
-                return
-            split_ti, _ = ct.get_splitter_cost()
-            if ct.get_action_cooldown() != 0 or not self._check_ti_reserve(ct, split_ti):
-                return
-            ti, _ = ct.get_global_resources()
-            if ti < split_ti:
-                return
-            for d in DIRECTIONS:
-                if ct.can_move(d):
-                    ct.move(d)
-                    if ct.can_build_splitter(target_pos, splitter_dir):
-                        ct.build_splitter(target_pos, splitter_dir)
-                        print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=1 splitter OK at=({tx},{ty}) dir={splitter_dir} -> phase=2")
-                        self._fb_phase = 2
-                    return
+        # Early-out: a splitter is already on the target tile (placed by us a
+        # previous round, or by another foundry builder). Don't ask
+        # _execute_build to tear it down and rebuild — just advance.
+        ent_now = self.entity_map.get((tx, ty), E_NONE)
+        if ent_now == E_SPLITTER:
+            print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=1 splitter already present at=({tx},{ty}) -> phase=2")
+            self._fb_phase = 2
             return
 
-        # --- Adjacent (dist² ≤ 2) ---
-        if dist_sq <= 2:
-            bid = ct.get_tile_building_id(target_pos)
-            if bid is not None:
-                etype = ct.get_entity_type(bid)
-                if etype == EntityType.SPLITTER:
-                    print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=1 splitter already present at=({tx},{ty}) -> phase=2")
-                    self._fb_phase = 2
-                    return
-                # Still a conveyor — detect upstream BEFORE destroying
-                if etype == EntityType.CONVEYOR and ct.get_team(bid) == ct.get_team():
-                    original_dir = self._fb_target_dir
-                    upstream_dir = self._fb_find_upstream_dir(ct, tx, ty)
-                    if upstream_dir is not None:
-                        self._fb_target_dir = upstream_dir
-                    else:
-                        self._fb_target_dir = original_dir
-                    if ct.can_destroy(target_pos):
-                        ct.destroy(target_pos)
-                    return
-                # Enemy passable → walk onto it (fire from on top next round)
-                if ent in _ENEMY_PASSABLE or ent == _ENEMY_MARKER:
-                    move_dir = pos.direction_to(target_pos)
-                    if ct.can_move(move_dir):
-                        ct.move(move_dir)
-                    return
-                # Enemy impassable → can't reach, retarget
-                if ent >= ENEMY_OFFSET:
-                    self._fb_target_pos = None
-                    self._astar_saved = None
-                    return
-                # Other friendly building — destroy it
-                if ct.can_destroy(target_pos):
-                    ct.destroy(target_pos)
-                return
+        # Refresh splitter direction from the LIVE upstream conveyor each round
+        # while the target conveyor still exists. _execute_build will destroy
+        # it (CASE 3a) once we're adjacent and can afford the splitter, after
+        # which the upstream info on this exact tile is gone — so we must
+        # capture it before delegating. Sticky cache: if no upstream visible
+        # we keep whatever we had (initialized to the conveyor's own output
+        # direction in _fb_find_raw_ax_conveyor).
+        if ent_now in (E_CONVEYOR, E_ARMOURED_CONVEYOR):
+            upstream_dir = self._fb_find_upstream_dir(ct, tx, ty)
+            if upstream_dir is not None:
+                self._fb_target_dir = upstream_dir
 
-            # Tile is now empty — place splitter
-            splitter_dir = self._fb_target_dir
-            if splitter_dir is None:
-                return
-            split_ti, _ = ct.get_splitter_cost()
-            if self._check_ti_reserve(ct, split_ti) and ct.can_build_splitter(target_pos, splitter_dir):
-                ct.build_splitter(target_pos, splitter_dir)
-                print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=1 splitter OK (adj) at=({tx},{ty}) dir={splitter_dir} -> phase=2")
-                self._fb_phase = 2
+        if self._fb_target_dir is None:
             return
 
-        # --- Walk toward target conveyor (dist² > 2) ---
-        if self.walk_toward(ct, tx, ty) is None:
-            print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=1 walk_toward=None target=({tx},{ty}) -> retarget")
+        result = self._execute_build(ct, "splitter", tx, ty,
+                                      build_dir=self._fb_target_dir)
+        if result is True:
+            print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=1 splitter OK at=({tx},{ty}) dir={self._fb_target_dir} -> phase=2")
+            self._fb_phase = 2
+        elif result is None:
+            print(f"[FB r{ct.get_current_round()} ({pos.x},{pos.y})] phase=1 _execute_build=None target=({tx},{ty}) -> retarget")
             self._fb_target_pos = None
+            self._fb_target_dir = None
+            self._astar_saved = None
 
     def _get_splitter_output_tiles(self):
         """Return the 3 output tile positions of the splitter at _fb_target_pos.
