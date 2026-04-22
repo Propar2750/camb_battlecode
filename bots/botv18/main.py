@@ -270,6 +270,9 @@ class Player(
         self._scout_found_symmetry = None # symmetry code once confirmed
         self._scout_reported = False      # True after marker placed
         self._scout_returning = False     # True once symmetry found and returning to bulletin
+        self._scout_spawn_round = None    # first-run round; used for total-rounds give-up
+        self._scout_stall_pos = None      # (x,y) last seen during search phase
+        self._scout_stall_count = 0       # consecutive rounds at _scout_stall_pos
 
         # --- Ax harvester state ---
         self._ax_goal_is_ore = False      # True when goal is an axionite tile
@@ -384,8 +387,6 @@ class Player(
         self._ru_last_hp = None             # last-seen hp across all phases, global attack detection
         self._ru_retreating = False         # sticky: True while retreating + healing back to max
         self._ru_retreat_goal = None        # (x,y) nearest safe tile for retreat, cached
-        self._ru_explore_last_pos = None    # (x,y) at end of previous explore-fallback tick
-        self._ru_explore_stall_count = 0    # consecutive explore ticks with no movement
 
         # --- Flow measurement state ---
         self._flow_target = None       # (x,y) conveyor tile to measure

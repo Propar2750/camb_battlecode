@@ -68,6 +68,7 @@ from constants import (
     T_WALL, T_EMPTY, T_ORE_TI, T_ORE_AX, T_UNKNOWN,
     E_NONE, E_MARKER, ENEMY_OFFSET, E_CORE,
     ROLE_HARVESTER_AX,
+    SCOUT_GIVEUP_STALL_LIMIT, SCOUT_GIVEUP_TOTAL_LIMIT,
     _IMPASSABLE_TERRAIN, _IMPASSABLE_ENTITIES,
 )
 if TYPE_CHECKING:
@@ -270,6 +271,7 @@ class ScoutMixin:
     def _scout_return_and_report(self, ct, pos, map_w, map_h):
         """Navigate back to core and overwrite bulletin marker with symmetry."""
         from constants import BULLETIN_SYM_SHIFT
+        assert self._scout_found_symmetry is not None
         marker_value = self._scout_found_symmetry << BULLETIN_SYM_SHIFT  # role bits = 0 (scout report)
 
         dist_to_bulletin = (pos.x - self.bulletin_tile.x) ** 2 + (pos.y - self.bulletin_tile.y) ** 2
@@ -326,6 +328,26 @@ class ScoutMixin:
         if self._scout_enemy_core is None:
             self._scout_compute_enemy_core(ct)
             print(f"[SCT r{r} ({px},{py})] phase=init sym={self._scout_assumed_sym} enemy_core={self._scout_enemy_core}")
+        if self._scout_spawn_round is None:
+            self._scout_spawn_round = r
+
+        # --- Give-up check: stall or total-rounds while symmetry unknown ---
+        if self._scout_found_symmetry is None:
+            if self._scout_stall_pos == (px, py):
+                self._scout_stall_count += 1
+            else:
+                self._scout_stall_pos = (px, py)
+                self._scout_stall_count = 0
+            rounds_alive = r - self._scout_spawn_round
+            if (self._scout_stall_count >= SCOUT_GIVEUP_STALL_LIMIT
+                    or rounds_alive >= SCOUT_GIVEUP_TOTAL_LIMIT):
+                print(f"[SCT r{r} ({px},{py})] GIVE_UP stall={self._scout_stall_count} "
+                      f"rounds_alive={rounds_alive} -> HARVESTER_AX")
+                self.role = ROLE_HARVESTER_AX
+                self._astar_saved = None
+                self._intermediate_goal = None
+                self._run_harvester_ax(ct)
+                return
 
         # --- Every round: scan for enemy core, validate symmetry ---
         if self._scout_found_symmetry is None:

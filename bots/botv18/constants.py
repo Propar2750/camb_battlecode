@@ -131,6 +131,11 @@ AXC_EXPLORE_INITIAL_RADIUS = 15    # Chebyshev half-width of exploration box aro
 
 MAX_RUSH_ATTACKERS = 1             # rush attackers — spawned at match start before initial harvesters
 
+# Give-up thresholds: scout/rush-attacker converts to ROLE_HARVESTER_AX when it
+# cannot find or reach the enemy core within these bounds.
+SCOUT_GIVEUP_STALL_LIMIT = 40      # rounds at same (px,py) during symmetry search
+SCOUT_GIVEUP_TOTAL_LIMIT = 500     # total rounds scouting without finding symmetry
+
 MAX_CONVEYOR_PATROL = 3            # conveyor-patrol bots (stub role — feature-flagged off)
 CONVEYOR_PATROL_TI_THRESHOLD = 200 # Ti required before spawning a conveyor patrol
 CONVEYOR_PATROL_ROUND_THRESHOLD = 200  # min round before spawning

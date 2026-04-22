@@ -591,6 +591,7 @@ class CoreMixin:
                 self.num_ax_conveyor_spawned += 1
             elif role == ROLE_RUSH_ATTACKER:
                 self.num_rush_attackers_spawned += 1
+                self._last_random_attack_round = ct.get_current_round()
             elif role == ROLE_CONVEYOR_PATROL:
                 self.num_conveyor_patrol_spawned += 1
                 if chosen_line is not None:

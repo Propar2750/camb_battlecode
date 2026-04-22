@@ -71,25 +71,10 @@ _STAGING_ALLOWED_ENTITIES = frozenset((
 ))
 _STAGING_LAUNCHER_EXCLUSION_DIST_SQ = 2
 _STAGING_MAX_DIST_SQ_TO_ENEMY_CORE = 64
-_RU_EXPLORE_MAX_DIST_SQ_FROM_CORE = 64
-_RU_EXPLORE_STALL_LIMIT = 3
-
-_RU_TIER_RANK = {"fed": 3, "harvester": 2, "staging": 1}
-_RU_ETYPE_TO_BUILD = {
-    EntityType.SENTINEL: ("sentinel", True),
-    EntityType.LAUNCHER: ("launcher", False),
-    EntityType.GUNNER:   ("gunner",   True),
-}
 _STAGING_ALLOWED_TERRAIN = frozenset((T_EMPTY, T_ORE_TI, T_ORE_AX))
 _STAGING_BOT_SCAN_R2 = 13
 _STAGING_CLOSE_BOT_DIST_SQ = 9
 _STAGING_TAG_ORDER = {"none": 0, "far": 1, "close": 2}
-_STAGING_CONVEYOR_ENTS = frozenset((
-    E_CONVEYOR + ENEMY_OFFSET,
-    E_SPLITTER + ENEMY_OFFSET,
-    E_ARMOURED_CONVEYOR + ENEMY_OFFSET,
-    E_BRIDGE + ENEMY_OFFSET,
-))
 
 _RU_FAIL_FORGET_ROUNDS = 100
 
@@ -292,33 +277,20 @@ class RushAttackerMixin:
         # adjacent tiles preferred over a far "safer" tile, but within the
         # same distance ring we still pick the one with fewer enemy bots
         # nearby.
-        results.sort(key=lambda r: (
-            _STAGING_TAG_ORDER[r[1]],
-            0 if r[2] in _STAGING_CONVEYOR_ENTS else 1,
-            r[3],
-        ))
+        results.sort(key=lambda r: (r[3], _STAGING_TAG_ORDER[r[1]]))
         return results
 
     def _ru_pick_sentinel_dir(self, ct: Controller, sx: int, sy: int) -> Direction:
         """Pick a sentinel facing direction for placement at (sx, sy).
 
-        Priority:
-          1. Face the enemy core if that direction is allowed (not the single
-             adjacent-harvester blocker, and not the sole ammo-feed dir).
-          2. Otherwise score each allowed direction by (turrets, supply, roads,
-             bots) visible in the sentinel's attack fan; tiebreak by core
-             bearing.
-
-        Exclusions:
-          - Adjacent harvester: if there is exactly one adjacent harvester,
-            don't shoot along it (it blocks our own fire).
-          - Ammo feed: if there is exactly one feeding direction, don't shoot
-            back along it (shoot-the-feed self-harm). Multiple feeds leave us
-            free to fire along any of them — alternate ammo paths still feed.
+        Combines the random-attack scoring heuristic (exclude adjacent-harvester
+        direction, score each direction by enemy content in the sentinel's
+        attack fan as (turrets, supply, roads, bots) lexicographic, tiebreak by
+        core bearing) with a feed-direction exclusion so the sentinel never
+        aims back along its own ammo feed.
         """
         sentinel_pos = Position(sx, sy)
         feed_dirs = self._feed_directions(sx, sy)
-        excluded_feeds = feed_dirs if len(feed_dirs) == 1 else set()
 
         exclude_dir = None
         harv_count = 0
@@ -332,32 +304,13 @@ class RushAttackerMixin:
         if harv_count == 1:
             exclude_dir = harv_dir
 
-        # Priority 1: face the enemy core if allowed AND the core is actually
-        # inside the sentinel's attack fan for that facing.
-        if self.enemy_core_pos is not None:
-            ecx, ecy = self.enemy_core_pos
-            core_dir = sentinel_pos.direction_to(Position(ecx, ecy))
-            if (core_dir != Direction.CENTRE
-                    and core_dir != exclude_dir
-                    and core_dir not in excluded_feeds):
-                fan = ct.get_attackable_tiles_from(sentinel_pos, core_dir,
-                                                   EntityType.SENTINEL)
-                core_footprint = {(ecx + dx, ecy + dy)
-                                  for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
-                if any((t.x, t.y) in core_footprint for t in fan):
-                    print(f"[RU] pick_sentinel_dir ({sx},{sy}) -> {core_dir} "
-                          f"(face core ({ecx},{ecy}), in-fan=True, "
-                          f"feeds={feed_dirs}, excl_feeds={excluded_feeds}, "
-                          f"excl_harv={exclude_dir})")
-                    return core_dir
-
         best_dir = None
         best_score = (-1, -1, -1, -1)
         candidates = []
         enemy_bot = E_BUILDER_BOT + ENEMY_OFFSET
         enemy_road = E_ROAD + ENEMY_OFFSET
         for d in DIRECTIONS:
-            if d == Direction.CENTRE or d == exclude_dir or d in excluded_feeds:
+            if d == Direction.CENTRE or d == exclude_dir or d in feed_dirs:
                 continue
             tiles = ct.get_attackable_tiles_from(sentinel_pos, d, EntityType.SENTINEL)
             turrets = supply = roads = bots = 0
@@ -383,27 +336,16 @@ class RushAttackerMixin:
             ecx, ecy = self.enemy_core_pos
             core_dir = sentinel_pos.direction_to(Position(ecx, ecy))
             if (core_dir != Direction.CENTRE
-                    and core_dir not in excluded_feeds
+                    and core_dir not in feed_dirs
                     and core_dir in candidates):
-                fan = ct.get_attackable_tiles_from(sentinel_pos, core_dir,
-                                                   EntityType.SENTINEL)
-                core_footprint = {(ecx + dx, ecy + dy)
-                                  for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
-                if any((t.x, t.y) in core_footprint for t in fan):
-                    best_dir = core_dir
+                best_dir = core_dir
 
         if best_dir is not None:
-            print(f"[RU] pick_sentinel_dir ({sx},{sy}) -> {best_dir} "
-                  f"score={best_score} candidates={candidates} "
-                  f"feeds={feed_dirs} excl_feeds={excluded_feeds} "
-                  f"excl_harv={exclude_dir}")
             return best_dir
         for d in DIRECTIONS:
-            if d == Direction.CENTRE or d in excluded_feeds:
+            if d == Direction.CENTRE or d in feed_dirs:
                 continue
-            print(f"[RU] pick_sentinel_dir ({sx},{sy}) -> {d} (fallback)")
             return d
-        print(f"[RU] pick_sentinel_dir ({sx},{sy}) -> NORTH (last-resort)")
         return Direction.NORTH
 
     def _reset_attack_target(self) -> None:
@@ -585,7 +527,8 @@ class RushAttackerMixin:
         if pos_on_target and ent != E_NONE and ent < ENEMY_OFFSET and bid is not None:
             ti_cost, _ = cost_fn()
             ti_have, _ax = ct.get_global_resources()
-            reserve_ok = self._check_ti_reserve(ct, ti_cost, discount=0.5)
+            reserve_discount = 0.0 if etype == EntityType.LAUNCHER else 0.5
+            reserve_ok = self._check_ti_reserve(ct, ti_cost, discount=reserve_discount)
             if not reserve_ok:
                 print(f"[RU-BLD r{r} ({pos.x},{pos.y})] destroy-friendly wait: "
                       f"ti={ti_have} need={ti_cost} reserve_ok=False ent={ent}")
@@ -614,9 +557,10 @@ class RushAttackerMixin:
         ti_cost, _ = cost_fn()
         ti, _ax = ct.get_global_resources()
         cd = ct.get_action_cooldown()
-        if cd != 0 or not self._check_ti_reserve(ct, ti_cost, discount=0.5):
+        reserve_discount = 0.0 if etype == EntityType.LAUNCHER else 0.5
+        if cd != 0 or not self._check_ti_reserve(ct, ti_cost, discount=reserve_discount):
             print(f"[RU-BLD r{r} ({pos.x},{pos.y})] wait cost: ti={ti} need={ti_cost} "
-                  f"cd={cd} reserve_ok={self._check_ti_reserve(ct, ti_cost, discount=0.5)}")
+                  f"cd={cd} reserve_ok={self._check_ti_reserve(ct, ti_cost, discount=reserve_discount)}")
             return "Attack in progress"
 
         if pos_on_target:
@@ -671,23 +615,18 @@ class RushAttackerMixin:
         retry them."""
         ent = self.entity_map.get(xy, E_NONE)
         if ent in _RU_FRIENDLY_BLOCK_CODES:
-            print(f"[RU r{cur_round}] blacklist {xy}: friendly_block ent={ent}")
             return True
         if xy in self._ru_unreachable:
-            print(f"[RU r{cur_round}] blacklist {xy}: unreachable")
             return True
         entry = self._ru_goal_history.get(xy)
         if entry is None:
             return False
         result, rnd = entry
         if result == "success":
-            print(f"[RU r{cur_round}] blacklist {xy}: already success")
             return True
         if result == "failed" and rnd is not None and cur_round - rnd > _RU_FAIL_FORGET_ROUNDS:
             del self._ru_goal_history[xy]
-            print(f"[RU r{cur_round}] blacklist {xy}: failed {cur_round - rnd}r ago, forget")
             return False
-        print(f"[RU r{cur_round}] blacklist {xy}: history={result}@r{rnd}")
         return True
 
     def _ru_pick_best_target(self, ct: Controller):
@@ -722,32 +661,17 @@ class RushAttackerMixin:
                 return (x - lx) * (x - lx) + (y - ly) * (y - ly)
             harv.sort(key=d2, reverse=True)
             fed.sort(key=d2, reverse=True)
-            stage.sort(key=lambda r: (
-                -d2(r[0]),
-                _STAGING_TAG_ORDER[r[1]],
-                0 if r[2] in _STAGING_CONVEYOR_ENTS else 1,
-                r[3],
-            ))
+            stage.sort(key=lambda r: (-d2(r[0]), r[3], _STAGING_TAG_ORDER[r[1]]))
 
-        pos = ct.get_position()
-        stage_xy = [row[0] for row in stage[:3]]
-        print(f"[RU r{cur_round} ({pos.x},{pos.y})] pick_best: "
-              f"fed={len(fed)} top={fed[:3]} harv={len(harv)} top={harv[:3]} "
-              f"stage={len(stage)} top={stage_xy} reroute={reroute}")
-        if fed:
-            x, y = fed[0]
-            print(f"[RU r{cur_round} ({pos.x},{pos.y})] pick_best -> fed ({x},{y})")
-            return x, y, "fed"
         if harv:
             x, y = harv[0]
-            print(f"[RU r{cur_round} ({pos.x},{pos.y})] pick_best -> harvester ({x},{y})")
             return x, y, "harvester"
+        if fed:
+            x, y = fed[0]
+            return x, y, "fed"
         if stage:
             (x, y), _tag, _ent, _d = stage[0]
-            print(f"[RU r{cur_round} ({pos.x},{pos.y})] pick_best -> staging ({x},{y}) "
-                  f"tag={_tag} ent={_ent} d_bot={_d}")
             return x, y, "staging"
-        print(f"[RU r{cur_round} ({pos.x},{pos.y})] pick_best -> NONE")
         return None, None, None
 
     def _ru_mark_goal_result(self, ct: Controller, x: int, y: int, result: str) -> None:
@@ -762,28 +686,10 @@ class RushAttackerMixin:
 
     def _ru_etype_for(self, tier: str, gx: int, gy: int) -> EntityType:
         """Map (tier, goal-tile content) to the build entity type.
-        harvester -> SENTINEL.
-        fed -> GUNNER if an enemy bot or enemy core is within dist²≤9 of
-               the goal, otherwise SENTINEL.
+        harvester / fed -> SENTINEL.
         staging empty/ore/road -> LAUNCHER, staging conveyor-family -> GUNNER.
         """
         if tier == "harvester" or tier == "fed":
-            enemy_bot_code = E_BUILDER_BOT + ENEMY_OFFSET
-            for (bx, by), c in self.temp_entity_map.items():
-                if c != enemy_bot_code:
-                    continue
-                if (bx - gx) ** 2 + (by - gy) ** 2 <= 9:
-                    print(f"[RU] etype_for {tier} ({gx},{gy}) -> GUNNER "
-                          f"(enemy bot at ({bx},{by}) dist²={(bx-gx)**2+(by-gy)**2})")
-                    return EntityType.GUNNER
-            if self.enemy_core_pos is not None:
-                ecx, ecy = self.enemy_core_pos
-                d2_core = (ecx - gx) ** 2 + (ecy - gy) ** 2
-                if d2_core <= 9:
-                    print(f"[RU] etype_for {tier} ({gx},{gy}) -> GUNNER "
-                          f"(enemy core at ({ecx},{ecy}) dist²={d2_core})")
-                    return EntityType.GUNNER
-            print(f"[RU] etype_for {tier} ({gx},{gy}) -> SENTINEL (no enemy bot/core ≤9)")
             return EntityType.SENTINEL
         ent = self.entity_map.get((gx, gy), E_NONE)
         if ent in (E_CONVEYOR, E_CONVEYOR + ENEMY_OFFSET,
@@ -806,6 +712,7 @@ class RushAttackerMixin:
         self._ru_target_pos = None
         self._reset_build_target()
         self._reset_attack_target()
+        self._visited_tiles.clear()
 
     def _ru_explore_leash_sq(self, ct: Controller) -> int:
         """Max dist² from enemy core for an exploration goal. (W²+H²)/3."""
@@ -857,35 +764,6 @@ class RushAttackerMixin:
         px, py = pos.x, pos.y
         r = ct.get_current_round()
 
-        # Too-far gate: if we've drifted well away from enemy core, head back.
-        if self.enemy_core_pos is not None:
-            ecx0, ecy0 = self.enemy_core_pos
-            d2_core = (px - ecx0) ** 2 + (py - ecy0) ** 2
-            if d2_core > _RU_EXPLORE_MAX_DIST_SQ_FROM_CORE:
-                print(f"[RU r{r} ({px},{py})] explore too_far dist²={d2_core} "
-                      f"> {_RU_EXPLORE_MAX_DIST_SQ_FROM_CORE} -> walk_to_core")
-                self._ru_explore_goal = None
-                self._ru_explore_stall_count = 0
-                self._ru_explore_last_pos = (px, py)
-                self._debug_goal = (ecx0, ecy0)
-                self.walk_toward(ct, ecx0, ecy0, target_is_e_core=True)
-                return
-
-        # Stall detector: if we haven't moved for K ticks in explore, drop goal.
-        if self._ru_explore_last_pos == (px, py):
-            self._ru_explore_stall_count += 1
-        else:
-            self._ru_explore_stall_count = 0
-        self._ru_explore_last_pos = (px, py)
-
-        if self._ru_explore_stall_count >= _RU_EXPLORE_STALL_LIMIT:
-            print(f"[RU r{r} ({px},{py})] explore stalled "
-                  f"{self._ru_explore_stall_count} ticks -> "
-                  f"drop goal, rotate init_dir")
-            self._ru_explore_goal = None
-            self._ru_explore_stall_count = 0
-            self.init_dir = self._least_explored_dir(ct)
-
         leash_sq = self._ru_explore_leash_sq(ct)
         ecx, ecy = self.enemy_core_pos
 
@@ -903,6 +781,7 @@ class RushAttackerMixin:
         if need_new:
             if self._at_map_edge(ct):
                 self.init_dir = self._least_explored_dir(ct)
+            self._visited_tiles.clear()
             self._ru_pick_explore_goal(ct)
             gx, gy = self._ru_explore_goal
             print(f"[RU r{r} ({px},{py})] explore_no_target new_goal=({gx},{gy}) "
@@ -1024,11 +903,6 @@ class RushAttackerMixin:
             self._ru_logged_init = True
 
         my_hp = ct.get_hp()
-        print(f"[RU r{r} ({px},{py})] tick phase={self._ru_phase} hp={my_hp} "
-              f"retreating={self._ru_retreating} goal={self._ru_current_goal} "
-              f"tier={self._ru_current_tier} etype={self._ru_current_etype} "
-              f"build_started={self._ru_build_started} "
-              f"bld_target={self._ru_bld_target} enemy_core={self.enemy_core_pos}")
         self._ru_check_under_attack(ct)
 
         if self._ru_retreating:
@@ -1065,6 +939,7 @@ class RushAttackerMixin:
                 self._scout_validate_symmetry(ct)
 
             if self._scout_found_symmetry is not None:
+                self._visited_tiles.clear()
                 self._ru_phase = "walking_to_enemy_core"
                 self.known_symmetry = self._scout_found_symmetry
                 self._ensure_enemy_core(ct)
@@ -1091,6 +966,7 @@ class RushAttackerMixin:
             if dist_sq <= ATTACKER_CORE_ARRIVAL_DIST_SQ:
                 print(f"[RU r{r} ({px},{py})] phase=walking_to_enemy_core->attacking "
                       f"enemy_core=({ecx},{ecy}) dist²={dist_sq}")
+                self._visited_tiles.clear()
                 self._ru_phase = "attacking"
                 # fall through to attacking phase this same round
             else:
@@ -1101,78 +977,51 @@ class RushAttackerMixin:
                 return
 
         if self._ru_phase == "attacking":
-            # Re-scan every tick; swap if strictly higher tier (and not
-            # already committed to an in-flight build).
-            new_gx, new_gy, new_tier = self._ru_pick_best_target(ct)
-            commit = (self._ru_build_started
-                      and self._ru_bld_target is not None)
-            cur_tier = self._ru_current_tier
-            cur_rank = _RU_TIER_RANK[cur_tier] if cur_tier else 0
-            if new_gx is not None and not commit and (
-                    self._ru_current_goal is None
-                    or _RU_TIER_RANK[new_tier] > cur_rank):
-                if self._ru_current_goal is not None:
-                    print(f"[RU r{r} ({px},{py})] upgrade goal "
-                          f"{self._ru_current_goal} tier={self._ru_current_tier} "
-                          f"-> ({new_gx},{new_gy}) tier={new_tier}")
-                    self._ru_clear_current_goal()
-                self._ru_current_goal = (new_gx, new_gy)
-                self._ru_current_tier = new_tier
-                self._ru_current_etype = self._ru_etype_for(new_tier, new_gx, new_gy)
-                self._ru_target_pos = Position(new_gx, new_gy)
-                self._ru_build_started = False
-                print(f"[RU r{r} ({px},{py})] new goal=({new_gx},{new_gy}) "
-                      f"tier={new_tier} etype={self._ru_current_etype}")
-
             if self._ru_current_goal is None:
-                self._ru_explore_no_target(ct)
-                return
+                gx, gy, tier = self._ru_pick_best_target(ct)
+                if gx is None:
+                    self._ru_explore_no_target(ct)
+                    return
+                self._ru_current_goal = (gx, gy)
+                self._ru_current_tier = tier
+                self._ru_current_etype = self._ru_etype_for(tier, gx, gy)
+                self._ru_build_started = False
+                print(f"[RU r{r} ({px},{py})] new goal=({gx},{gy}) tier={tier} "
+                      f"etype={self._ru_current_etype}")
 
             gx, gy = self._ru_current_goal
-            assert gx is not None and gy is not None
-            self._debug_goal = (gx, gy)
-            etype = self._ru_current_etype
-            btype, needs_dir = _RU_ETYPE_TO_BUILD[etype]
-            bld_dir = self._ru_pick_sentinel_dir(ct, gx, gy) if needs_dir else None
+            if self._ru_target_pos is None or (self._ru_target_pos.x, self._ru_target_pos.y) != (gx, gy):
+                self._ru_target_pos = Position(gx, gy)
 
-            result = self._execute_build(ct, btype, gx, gy, build_dir=bld_dir,
-                                         is_defender=False)
-            self._ru_build_started = True
-            if result is True:
-                print(f"[RU r{r} ({px},{py})] built {btype} at ({gx},{gy}) "
+            if (px, py) != (gx, gy):
+                print(f"[RU r{r} ({px},{py})] phase=attacking walk goal=({gx},{gy}) "
                       f"tier={self._ru_current_tier}")
+                self._debug_goal = (gx, gy)
+                walk_res = self.walk_toward(ct, gx, gy, strict_goal=True,
+                                            reserve_discount=0.5)
+                if walk_res is None:
+                    print(f"[RU r{r} ({px},{py})] walk A*-None goal=({gx},{gy}) "
+                          f"-> mark unreachable, clear goal")
+                    self._ru_unreachable.add((gx, gy))
+                    self._ru_mark_goal_result(ct, gx, gy, "failed")
+                    self._ru_clear_current_goal()
+                return
+
+            result = self._execute_build_on_tile(
+                ct, self._ru_current_etype, reset=not self._ru_build_started)
+            self._ru_build_started = True
+            print(f"[RU r{r} ({px},{py})] phase=attacking build goal=({gx},{gy}) "
+                  f"tier={self._ru_current_tier} etype={self._ru_current_etype} "
+                  f"result={result}")
+
+            if result == "Attack in progress":
+                return
+            if result == "Attack successful":
                 self._ru_mark_goal_result(ct, gx, gy, "success")
                 self._ru_clear_current_goal()
                 return
-            if result is None:
-                print(f"[RU r{r} ({px},{py})] build unreachable ({gx},{gy}) "
-                      f"tier={self._ru_current_tier}")
-                self._ru_unreachable.add((gx, gy))
+            if result == "Attack failed":
                 self._ru_mark_goal_result(ct, gx, gy, "failed")
                 self._ru_clear_current_goal()
                 return
-            # False: still working. If we're adjacent to an empty goal and
-            # couldn't build this tick, step onto the tile to block the
-            # enemy from claiming it (move cooldown is independent of
-            # action cooldown).
-            dist_sq = (px - gx) ** 2 + (py - gy) ** 2
-            goal_ent = self.entity_map.get((gx, gy), E_NONE)
-            ti_have, ax_have = ct.get_global_resources()
-            print(f"[RU r{r} ({px},{py})] build_working goal=({gx},{gy}) "
-                  f"dist²={dist_sq} goal_ent={goal_ent} btype={btype} "
-                  f"bld_dir={bld_dir} ti={ti_have} ax={ax_have} "
-                  f"action_cd={ct.get_action_cooldown()} move_cd={ct.get_move_cooldown()}")
-            if 0 < dist_sq <= 2:
-                if goal_ent in (E_NONE, E_ROAD):
-                    move_dir = pos.direction_to(Position(gx, gy))
-                    if ct.can_move(move_dir):
-                        ct.move(move_dir)
-                        print(f"[RU r{r} ({px},{py})] block: stepped onto "
-                              f"({gx},{gy}) while waiting to build")
-                    else:
-                        print(f"[RU r{r} ({px},{py})] block: can_move({move_dir})=False "
-                              f"for ({gx},{gy})")
-                else:
-                    print(f"[RU r{r} ({px},{py})] block: skip, goal_ent={goal_ent} "
-                          f"not empty at ({gx},{gy})")
             return

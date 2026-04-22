@@ -1491,6 +1491,11 @@ class HarvesterMixin:
             wx, wy = self._walk_waypoint
             if px == wx and py == wy:
                 # Arrived — resume conveyor building this same round.
+                # If we broke a friendly barrier on this tile to get here,
+                # cancel the restore: the waypoint is about to become part
+                # of the conveyor chain and must not be overwritten.
+                if self._broken_barrier_pos == (wx, wy):
+                    self._broken_barrier_pos = None
                 self._walk_phase = None
                 self._walk_waypoint = None
                 self._bridge_retreat_pos = None
