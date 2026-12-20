@@ -8,3 +8,7 @@ __pycache__/
 # Virtual environments
 .venv/
 venv/
+
+# Logs and OS files
+*.log
+.DS_Store
